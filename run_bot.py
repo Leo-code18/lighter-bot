@@ -1,0 +1,115 @@
+"""Supervisor: keeps `python -m lbot run --mode <mode>` up. Adapted from predictions-cup-bot/run_live.py.
+
+    pythonw.exe run_bot.py --mode paper [--hours 2.5]
+    pythonw.exe run_bot.py --mode testnet
+    pythonw.exe run_bot.py --mode live           (also passes --live to the bot; the bot STILL refuses
+                                                  unless config.yaml has `live: true`)
+
+Start it ONLY through Explorer (double-click the .lnk that tools/make_shortcuts.py creates, or
+`explorer.exe lbot-<mode>.lnk`) so it is not a child of a Claude process: the Claude app kills the
+processes its sessions started when it restarts. Plain Python on purpose: Defender audits scheduled
+tasks and -ExecutionPolicy Bypass shells on this laptop.
+
+It restarts the bot 30 s after a crash, kills and restarts a bot whose logs/bot.log has been quiet for
+5 minutes (the bot logs a status line every 30 s), never starts a second bot (the bot's own named
+mutex), and stops when a STOP file exists, when the bot exits cleanly (exit 0: requested stop, or
+--hours reached), or when the bot reports a config/credential problem (exit 2).
+Notes go to logs/supervisor-<mode>.log; bot output to logs/console-<mode>-out.txt / -err.txt.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from lbot import singleton
+
+ROOT = Path(__file__).resolve().parent
+PY = Path(sys.executable).with_name("python.exe")     # the console interpreter, not pythonw
+QUIET_S = 300
+RESTART_S = 30
+TICK_S = 10
+CREATE_NO_WINDOW = 0x08000000
+
+
+def note(mode: str, msg: str) -> None:
+    with open(ROOT / "logs" / f"supervisor-{mode}.log", "a", encoding="utf-8") as f:
+        f.write(f"{dt.datetime.now():%Y-%m-%dT%H:%M:%S} {msg}\n")
+
+
+def log_age(now: float) -> float:
+    try:
+        return now - (ROOT / "logs" / "bot.log").stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def watch(mode: str, p: subprocess.Popen) -> int | str:
+    started = last = time.time()
+    grace_until = started + QUIET_S
+    while True:
+        code = p.poll()
+        if code is not None:
+            return code
+        time.sleep(TICK_S)
+        now = time.time()
+        if now - last > 6 * TICK_S:          # the laptop slept: give the bot time to write again
+            grace_until = now + 120
+        last = now
+        if now > grace_until and log_age(now) > QUIET_S:
+            note(mode, f"bot.log quiet for {log_age(now):.0f} s; killing pid {p.pid} for a restart")
+            p.kill()
+            p.wait()
+            return "killed (quiet log)"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", choices=["paper", "testnet", "live"], required=True)
+    ap.add_argument("--hours", type=float, default=None)
+    a = ap.parse_args()
+    mode = a.mode
+    (ROOT / "logs").mkdir(exist_ok=True)
+    if not singleton.acquire(singleton.SUPERVISOR[mode]):
+        note(mode, "another supervisor is running; this one exits")
+        return 0
+    note(mode, f"supervisor up (python {sys.executable})")
+    cmd = [str(PY), "-m", "lbot", "run", "--mode", mode]
+    if mode == "live":
+        cmd.append("--live")
+    if a.hours:
+        cmd += ["--hours", str(a.hours)]
+    while True:
+        if (ROOT / "STOP").exists():
+            note(mode, "STOP file present; not starting the bot")
+            return 0
+        if singleton.held_elsewhere(singleton.BOT[mode]):
+            note(mode, f"a {mode} bot is already running outside this supervisor; waiting")
+            time.sleep(RESTART_S)
+            continue
+        with open(ROOT / "logs" / f"console-{mode}-out.txt", "ab") as out, \
+                open(ROOT / "logs" / f"console-{mode}-err.txt", "ab") as err:
+            p = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                 creationflags=CREATE_NO_WINDOW)
+            note(mode, f"bot started, pid {p.pid}: {' '.join(cmd[1:])}")
+            code = watch(mode, p)
+        note(mode, f"bot exited ({code})")
+        if code == 0:
+            note(mode, "clean exit (requested stop or --hours reached); supervisor exits")
+            return 0
+        if code == 2:
+            note(mode, "bot reports a config/key problem (exit 2); supervisor exits")
+            return 0
+        time.sleep(RESTART_S)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:                         # pythonw has no console: leave the reason behind
+        import traceback
+        note("crash", "supervisor crashed:\n" + traceback.format_exc())
+        raise

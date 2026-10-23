@@ -67,7 +67,10 @@ def test_min_edge_holds_even_under_heavy_skew():
 
 
 def test_vol_widens():
-    assert calc(vol=10.0).ask.price - calc(vol=10.0).bid.price > calc(vol=0.0).ask.price - calc(vol=0.0).bid.price
+    wide = calc(vol=10.0, vol_mult=1.0)
+    flat = calc(vol=0.0, vol_mult=1.0)
+    assert wide.ask.price - wide.bid.price > flat.ask.price - flat.bid.price
+    assert calc(vol=10.0, vol_mult=0.0).half_spread_bps == 4.0       # off by default
 
 
 def test_pull_removes_side():

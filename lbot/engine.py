@@ -108,6 +108,9 @@ class Engine:
         self.fills_n = 0
         self.guard_secs: dict[str, float] = {}
         self.disabled: set[str] = set()                 # console `quote off <market>`
+        self._dec: dict[str, object] = {}
+        self._half_sum = {s: 0.0 for s in specs}
+        self._half_n = {s: 0 for s in specs}
         exchange.on_fill = self._on_fill
 
     # ------------------------------------------------------------------ RiskView
@@ -226,6 +229,7 @@ class Engine:
         inv = self.inv_usd(sym)
         dec = compute_quotes(self.specs[sym], fair, bk.best_bid, bk.best_ask, inv, self.vol[sym].sigma_bps(),
                              q, self.rp["max_inventory_usd"], self.rp["soft_inv_frac"], pull_bid, pull_ask)
+        self._dec[sym] = dec
         for is_ask, tgt in ((False, dec.bid), (True, dec.ask)):
             mine = self._own(sym, is_ask)
             for extra in mine[1:]:                                   # never more than one per side
@@ -248,12 +252,13 @@ class Engine:
             # is far off. This keeps updates (and the 60 req/min budget) for moves that matter.
             sign = 1.0 if not is_ask else -1.0
             danger_bps = sign * (lo.price - tgt.price) / fair * 1e4       # >0: quote now too close to fair
+            th_near = max(q["reprice_bps"], q["reprice_frac"] * dec.half_spread_bps)
+            th_far = max(q["reprice_far_bps"], q["reprice_far_frac"] * dec.half_spread_bps)
             size_diff = abs(tgt.size - lo.size) / tgt.size
             too_old = now - lo.modified > q["max_order_age_s"]
             aggressive = ((not is_ask and lo.price > fair * (1 - q["min_edge_bps"] / 1e4) + 1e-9) or
                           (is_ask and lo.price < fair * (1 + q["min_edge_bps"] / 1e4) - 1e-9))
-            want = (danger_bps >= q["reprice_bps"] or -danger_bps >= q["reprice_far_bps"]
-                    or size_diff > 0.5 or too_old)
+            want = (danger_bps >= th_near or -danger_bps >= th_far or size_diff > 0.5 or too_old)
             if want and (aggressive or now - lo.modified >= q["min_rest_s"]):
                 (urg if aggressive else ops).append(Modify(sym, lo.cid, tgt.price, tgt.size, is_ask))
         return urg, ops
@@ -368,6 +373,10 @@ class Engine:
             routine_ops += r
             urgent_ops += self.plan_unwind(sym, now)
         # uptime bookkeeping
+        for sym, dec in self._dec.items():
+            if not self._guards[sym]:
+                self._half_sum[sym] += dec.half_spread_bps
+                self._half_n[sym] += 1
         for sym in self.specs:
             lo = self.live_orders(sym)
             if any(o.tag == "quote" for o in lo):
@@ -449,6 +458,8 @@ class Engine:
             "fills": self.fills_n, "sent": dict(self.sent), "deferred": self.deferred,
             "req_used_60s": self.limiter.used(), "vetoes": dict(self.risk.vetoes),
             "up_pct": {s: round(100 * self.up_ticks[s] / max(1, self.ticks), 1) for s in self.specs},
+            "half_bps": {s: round(self._half_sum[s] / self._half_n[s], 2) for s in self.specs if self._half_n[s]},
+            "sigma_bps": {s: round(self.vol[s].sigma_bps(), 2) for s in self.specs},
         }
         if hasattr(self.ex, "book"):
             d["volume_usd"] = round(self.ex.book.volume(), 2)

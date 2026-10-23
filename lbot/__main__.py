@@ -70,7 +70,7 @@ def main(argv=None) -> int:
         return 2
     except KeyboardInterrupt:
         pass
-    return 0
+    return app.exit_code
 
 
 if __name__ == "__main__":

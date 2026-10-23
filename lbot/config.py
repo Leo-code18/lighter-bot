@@ -40,22 +40,23 @@ DEFAULTS: dict = {
     "quote": {
         "half_spread_bps": 4.0,    # distance of each quote from the skewed fair price
         "min_edge_bps": 1.5,       # never closer to fair than this, whatever else is added
-        "vol_mult": 1.0,           # extra half-spread = vol_mult x 1-minute stdev of fair moves (bps)
+        "vol_mult": 0.0,           # extra half-spread = vol_mult x 1-minute stdev of fair moves (bps)
         "vol_window_s": 60.0,
         "skew_bps": 5.0,           # fair shifted this far (against inventory) at full soft inventory
         "size_usd": 80.0,          # notional of each resting quote
         "size_min_frac": 0.25,     # the side that adds inventory shrinks to this share of size_usd
-        "reprice_bps": 1.5,        # follow fair when it moved this far TOWARD the quote (edge lost)
-        "reprice_far_bps": 4.0,    # follow it when it moved this far AWAY (only fill chance lost)
+        "reprice_bps": 0.8,        # follow fair when it moved this far TOWARD the quote (edge lost) ...
+        "reprice_frac": 0.4,       # ... or this share of the half-spread, whichever is larger
+        "reprice_far_bps": 3.0,    # follow it when it moved this far AWAY (only fill chance lost) ...
+        "reprice_far_frac": 1.0,   # ... or this share of the half-spread, whichever is larger
         "min_rest_s": 2.0,         # least time between modifications of one order
         "max_order_age_s": 240.0,  # refresh an order this old even if the price is right
         "order_expiry_s": 900.0,   # exchange-side expiry on every order: the bot's dead-man switch
         "pull_move_bps": 4.0,      # reference jumped this far ...
         "pull_window_s": 1.0,      # ... within this window: pull the quote on the side it moves toward
         "pull_hold_s": 3.0,        # and stay out this long
-        "by_market": {             # per-market overrides of anything above
-            "SOL": {"half_spread_bps": 6.0},
-        },
+        "half_spread_scale": {"BTC": 1.0, "ETH": 1.1, "SOL": 1.4},   # wider on thinner, jumpier books
+        "by_market": {},           # per-market overrides of anything above
     },
     "risk": {
         "leverage_cap": 2.0,       # hard ceiling 3.0 (design.md)
@@ -149,7 +150,10 @@ def quote_params(cfg: dict, symbol: str, variant: dict | None = None) -> dict:
     if variant:
         q = _merge(q, variant.get("quote", {}))
         q = _merge(q, (variant.get("quote", {}).get("by_market") or {}).get(symbol, {}))
+    scale = (q.get("half_spread_scale") or {}).get(symbol, 1.0)
+    q["half_spread_bps"] = q["half_spread_bps"] * scale
     q.pop("by_market", None)
+    q.pop("half_spread_scale", None)
     return q
 
 

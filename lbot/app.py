@@ -64,6 +64,7 @@ class App:
         self.stop_event = asyncio.Event()
         self.creds: Creds | None = None
         self.extra_stoppers: list = []
+        self.exit_code = 0
 
     # ------------------------------------------------------------------ build
     def _reference(self) -> Reference:
@@ -118,6 +119,7 @@ class App:
 
     async def _build_exchange(self, env: Env) -> None:
         from .lighter_exchange import LighterExchange          # lazy: paper never imports the SDK
+        from .signer_port import SignError
         cfg = self.cfg
         lim = SlidingWindow(cfg["limits"]["requests_per_min"])
         rest = Rest(env.rest, limiter=lim)
@@ -125,11 +127,16 @@ class App:
         self.extra_stoppers.append(rest.close)
         ex = LighterExchange(env=env, creds=self.creds, specs=self.specs, feed=self.feed, rest=rest,
                              limiter=lim, cfg=cfg, mode=self.mode)
-        await ex.start()
+        ex.approver = None                                     # wired to risk.approve below
         self.extra_stoppers.append(ex.stop)
+        try:
+            await ex.start()
+        except SignError as e:                                 # wrong key / env / account: not retryable
+            raise EnvError(str(e)) from None
         day = DayStore(self.root / "state" / f"day-{self.mode}-{env.name}.json")
         risk = RiskManager(cfgmod.risk_params(cfg), cfg["capital_usd"], self.specs, self.root, day_store=day)
         j = Journal(self.root / "logs" / self.mode, prefix="main")
+        ex.approver = risk.approve                             # internal cancels pass the risk gate too
         eng = Engine(name="main", cfg=cfg, mode=self.mode, specs=self.specs, feed=self.feed, ref=self.ref,
                      exchange=ex, risk=risk, journal=j, limiter=lim)
         self.engines["main"] = eng
@@ -167,6 +174,7 @@ class App:
                     bad = [t for t in self.tasks if t.done() and t.get_name().startswith(("feed", "engine"))]
                     for t in bad:
                         log.error("task %s ended: %r", t.get_name(), t.exception() if not t.cancelled() else "cancelled")
+                    self.exit_code = 1                      # abnormal: the supervisor restarts us
                     break
         finally:
             await self.shutdown()
