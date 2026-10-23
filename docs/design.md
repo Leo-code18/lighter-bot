@@ -1,0 +1,122 @@
+# lbot design (short)
+
+A genuine two-sided market maker for Lighter perps. It rests post-only quotes that anyone can hit, carries
+real inventory risk, prices off an external reference, and earns (or loses) the spread. Points on
+Lighter-on-Robinhood are incidental: nothing in the bot targets volume or a points metric.
+
+## 1. Venue and markets
+
+| Item | Choice | Why |
+|---|---|---|
+| Live venue | **Lighter on Robinhood Chain** (`env: rh`, chain 466324, USDG) | The only live points program is there. It is a separate exchange from Lighter mainnet: own accounts, keys, market ids |
+| Test venues | `testnet` (chain 300) first; `rh_testnet` if its funds exist | Same code path; market ids differ, read from `orderBookDetails` at start |
+| Markets | BTC, ETH, SOL perps | Deepest books on RH (BTC $77M/day, ETH $47M, SOL $5.6M on 23 Oct). LIT is too thin (brief s.6) |
+| Account tier | **Standard** (0 / 0 fees) | One budget of **60 REST requests/min** for everything, incl. sendTx. RH Standard has a 200 ms maker delay, 200 ms cancel, 300 ms taker |
+| Env guard | URL, chain id and sentinel market ids travel together (`envs.py`); `LIGHTER_ENV` in `.env` must equal `env:` | RH testnet and testnet share chain id 300: the market ids tell them apart |
+
+## 2. Reference price ("fair")
+
+* **Binance USDT-perp bookTicker** is the price; **Hyperliquid bbo** only cross-checks it (and takes over if Binance goes silent).
+* `fair = binance_mid x basis`, where `basis` is an EMA (tau 120 s) of `lighter_mid / binance_mid`. A flat market gives
+  fair = Lighter mid; a fast Binance move moves fair before Lighter's book catches up.
+* Lead-lag study (15 min, 100 ms grid, 23 Oct 22:17-22:32): Binance leads Lighter-RH by about 100-300 ms
+  (corr of 100 ms returns: 0.48 at lag 0, 0.31 at +100 ms, 0.21 at +200 ms, vs 0.19/0.10 the other way). After a
+  >2 bps 1-second Binance move, Lighter moves 0.18x (BTC) / 0.22x (ETH) of it in the next second. Hyperliquid's bbo
+  stream is too slow at this scale (best lag -0.6 to -0.9 s), so it is not used to price. The lead is about the size
+  of our own cancel latency: it helps, it does not make us fast.
+
+## 3. Quotes
+
+| Parameter | Default | Note |
+|---|---|---|
+| Levels | 1 bid + 1 ask per market | Size = what we are willing to trade; no layering |
+| Order type | Post-only (ALO), expiry 15 min | Expiry is the dead-man switch if the bot dies; never takes liquidity to open risk |
+| Half-spread | see section 10 (chosen from paper run 2) | Scaled x1.0 BTC, x1.1 ETH, x1.4 SOL |
+| Size | $80 per side | Min order ~$16 (BTC 0.0002) |
+| Repricing | Asymmetric: follow fair at once when it moves 0.4 half-spreads (>= 0.8 bps) TOWARD the quote; only after a full half-spread (>= 3 bps) AWAY | Saves the request budget for moves that cost money |
+| Min rest | 2 s between modifies of one order (except an order that fair has run into) | No churn |
+| Batching | All markets' changes in one `sendTxBatch`, routine batches at most every 2 s | |
+
+## 4. Inventory and skew
+
+* Reservation price moves against the position by up to `skew_bps` (5 bps) at the per-market cap, so the reducing
+  side fills sooner. The adding side shrinks above 50% of the cap and stops at the cap; an adding order is never larger
+  than the room left under the per-market cap and the gross cap (worst case: every resting order filled).
+* Above 90% of the cap a **reduce-only IOC** cuts the position to 50%. Our own quotes on the side it would hit are
+  cancelled first and the IOC waits until none is left (so it can never trade with us).
+
+## 5. Adverse-selection controls (paper run 1 showed this is where the money goes)
+
+| Control | Trigger | Action |
+|---|---|---|
+| Slow pull | Binance moved >= 4 bps in 1 s | Pull the threatened side for 3 s |
+| Fast pull (`fast_move_bps`) | Binance moved >= 1 bp in 0.3 s | Pull the threatened side for 1.5 s |
+| Tape-flow guard (`flow_k`) | Signed Lighter taker flow in 1 s >= 3x its recent typical size (and >= $1.5k) | Pull the side the flow runs into for 2 s |
+| Post-fill widening (`post_fill_bps`) | A fill on one side | That side 3 bps wider for 5 s (fills come in runs) |
+
+## 6. Hedge: no
+
+| | No hedge (chosen) | Hedge on Hyperliquid |
+|---|---|---|
+| Cost per $1M of Lighter volume | 0 extra | Taker hedge 4.5 bps = **$450**; maker hedge 1.5 bps = $150 plus leg risk (brief s.5) |
+| Edge available to pay for it | Paper: the spread captured after adverse selection is about 0 or negative (section 9) | Same edge; the hedge cost comes on top |
+| Capital | All $500 on Lighter | Split across two venues: half the inventory capacity each |
+| Other | | Second account and fund transfers; Hyperliquid is on MAS's investor alert list |
+
+Inventory risk is bounded instead: $200 per market, $400 gross. A 3% move against the full $400 is $12, inside the
+$15 daily stop.
+
+## 7. Risk limits (pilot: $500)
+
+| Limit | Value | Where |
+|---|---|---|
+| Leverage | 2x set on the exchange; config refuses > 3x | `risk.leverage_cap`, `config.validate` |
+| Gross exposure (worst case, all resting orders filled) | $400 (0.8x of $500) | `risk.max_gross_usd` |
+| Per-market net position | $200 | `risk.max_inventory_usd` |
+| Per order | $150 | `risk.max_order_usd` |
+| Daily loss | $15 (3%), from 00:00 UTC equity incl. open P&L, persisted across restarts | `risk.daily_loss_usd` |
+| Liquidation distance | >= 20% or no new risk | `risk.min_liq_distance_pct` |
+| Price sanity | Post-only order >= 60 bps from fair is refused; IOC limit <= 10 bps through the mark | `risk.max_dev_bps`, `unwind.max_slippage_bps` |
+
+Every create/modify must pass `RiskManager.approve()`; exchanges accept only the `Approved` objects it mints. An order
+that does not raise worst-case exposure (a reducing quote) is always allowed, so an over-cap account can still quote its
+way down.
+
+## 8. Kill conditions
+
+| Condition | Response |
+|---|---|
+| `STOP` file present | Hard stop: cancel everything (native cancel-all, then per-order cancels for anything still alive after 4 s), place nothing, not even exits |
+| Console `kill` | Same as STOP until `resume` |
+| Daily loss reached | Halt, cancel, flatten with reduce-only IOC; `resume` and restarts do not clear it; clears at 00:00 UTC |
+| Reference stale (> 3 s) / sources disagree (> 12 bps) / reference vs Lighter mid > 30 bps / basis not warm | Pull that market's quotes; resume 3 s after it clears |
+| Lighter book stale (> 5 s), crossed, or spread > 25 bps | Pull that market |
+| Liquidation distance < 20% | No new risk on that market |
+| 3 rate-limit answers (429/405/23000) in 10 min | Halt until `resume`; every 429 backs off 60 s |
+| Error 52002 (Standard trading limit) | Halt new quotes; reduce-only exits allowed |
+| Account WebSocket down or REST reconcile > 2 min old | Pull all quotes |
+| Clock > 20 s off the exchange's | Refuse to start (order expiries would be wrong) |
+| 5 consecutive engine errors | Pause |
+
+## 9. Points terms: how the bot stays inside them
+
+| Term (Lighter-on-Robinhood points, 10 Aug 2026) | How |
+|---|---|
+| Wash trading, self-trading | One account. Gate refuses any order that could cross our own resting order (incl. cancelling ones); IOC unwinds wait until no own opposite order exists; self-trade mode "expire taker" as a second net |
+| "Artificially inflating volume or liquidity" | No volume target anywhere. Quotes are real size at real prices and are only moved when fair moves; no timer churn |
+| Multiple accounts | One account, one API key, one process (named mutex). No sub-accounts |
+| Spoofing / layering | One order per side, sized to be filled; pulls only on measured risk (reference move, tape flow) |
+| "Bots ... to manipulate Program metrics" / "primarily intended to farm points" | The bot does not read or optimise points. It would run the same with no points program. Evidence of intent: P&L-driven parameters, documented here |
+| Eligibility | Lighter's points terms list Singapore as restricted; Jenson holds Lighter support's written reply (23 Oct 2026) saying he is eligible. Keep that reply; never use a VPN |
+
+## 10. Paper results and chosen defaults
+
+Filled in from paper run 2 (see docs/report.md).
+
+## 11. Paper fill model (and how it can be wrong)
+
+Fills come only from real trades on the live RH tape. An order rests `maker delay + 100 ms` after sending, is cancelled
+`cancel delay + 100 ms` after the cancel (trades in between still fill it), joins the back of the queue at its price
+(queue only shrinks with real trades or a shrinking level), and is filled completely by any trade through its price.
+Biases: queue position is unknown (pessimistic for joins, optimistic when others cancel ahead); our own orders would
+change other participants' behaviour (ignored); WS receive time is used for both trades and our latency; no funding.
