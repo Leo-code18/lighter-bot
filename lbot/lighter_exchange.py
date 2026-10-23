@@ -167,7 +167,7 @@ class LighterExchange(Exchange):
 
     # ------------------------------------------------------------------ nonce
     async def _fetch_nonce(self) -> int:
-        await self.limiter.acquire(1)
+        await self._budget()
         d = await self.rest.get("/api/v1/nextNonce", {"account_index": self.creds.account_index,
                                                       "api_key_index": self.creds.api_key_index})
         return int(d["nonce"])
@@ -288,7 +288,7 @@ class LighterExchange(Exchange):
                     self._nonce_dirty = e.code in NONCE_CODES or e.code is None
                     self.errors += 1
                     return [OpResult(False, f"rejected:{e.code}:{e.message}"[:160], e.code) for _ in chunk]
-                except (asyncio.TimeoutError, ConnectionError, OSError) as e:
+                except Exception as e:  # noqa: BLE001 - timeouts, resets, aiohttp ClientErrors, bad bodies
                     # outcome unknown: do NOT guess. Keep the orders pending (reconcile resolves them) and
                     # re-read the nonce before anything else is signed.
                     self._nonce_dirty = True
@@ -358,7 +358,14 @@ class LighterExchange(Exchange):
                         o.status = getattr(o, "_prev_status", "open")
 
     # ------------------------------------------------------------------ account data
+    async def _budget(self) -> None:
+        """One request of budget for a housekeeping read, unless the Rest client already counts its own
+        calls against the same limiter (the production wiring): never count a call twice."""
+        if getattr(self.rest, "limiter", None) is not self.limiter:
+            await self.limiter.acquire(1, max_wait=65.0)
+
     async def _get_account(self) -> dict | None:
+        await self._budget()
         d = await self.rest.get("/api/v1/account", {"by": "index", "value": str(self.creds.account_index)})
         accts = d.get("accounts") or []
         return accts[0] if accts else None
@@ -405,7 +412,7 @@ class LighterExchange(Exchange):
 
     async def _active_orders_rest(self) -> list[dict]:
         tok = self.signer.auth_token(600)
-        await self.limiter.acquire(1)
+        await self._budget()
         d = await self.rest.get("/api/v1/accountActiveOrders", {"account_index": self.creds.account_index},
                                 headers={"Authorization": tok})
         out = []

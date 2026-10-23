@@ -367,3 +367,30 @@ async def test_secret_never_appears_in_signer_calls_or_repr(ex):
     await ex.submit([place(1)])
     assert SECRET not in repr(ex.creds) and SECRET not in str(ex.creds)
     assert SECRET not in json.dumps(ex.signer.signed)
+
+
+
+@pytest.mark.asyncio
+async def test_any_unexpected_send_exception_is_an_unknown_outcome(ex):
+    class ServerDisconnected(Exception):            # aiohttp's is not an OSError
+        pass
+    ex.signer.script = [ServerDisconnected("Server disconnected")]
+    rep = await ex.submit([place(1)])
+    assert rep.results[0].detail == "unknown-outcome"
+    assert ex._nonce_dirty and ex.orders[1].status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_rest_calls_are_counted_once(ex, feed, cfg, clock):
+    class CountingRest(FakeRest):
+        def __init__(self, limiter):
+            super().__init__()
+            self.limiter = limiter
+
+        async def get(self, path, params=None, headers=None):
+            self.limiter.try_acquire(1)
+            return await FakeRest.get(self, path, params, headers)
+    ex.rest = CountingRest(ex.limiter)
+    used0 = ex.limiter.used()
+    await ex.reconcile()                             # account + active orders = 2 requests
+    assert ex.limiter.used() - used0 == 2
