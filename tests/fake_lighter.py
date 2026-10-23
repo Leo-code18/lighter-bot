@@ -106,8 +106,11 @@ class FakeLighter:
         if k == "cancel_all":
             if not self.native_cancel_all_works:
                 return None
-            gone = [{**o, "status": "canceled"} for o in self.orders.values()]
-            self.orders.clear()
+            mi = tx.get("market_index")
+            sel = [c for c, o in self.orders.items() if mi is None or o["market_index"] == mi]
+            gone = [{**self.orders[c], "status": "canceled"} for c in sel]
+            for c in sel:
+                del self.orders[c]
             if gone and self.push:
                 self.push({"type": "update/account_all_orders", "orders": {"0": gone}})
             return None
@@ -159,6 +162,8 @@ class FakeLighter:
 
     # ------------------------------------------------------------------ REST
     async def get(self, path, params=None, headers=None):
+        if path == "/":
+            return {"status": 200, "network_id": 1, "timestamp": int(self.clock()) if self.clock else 0}
         if path == "/api/v1/nextNonce":
             return {"code": 200, "nonce": self.nonce}
         if path == "/api/v1/account":

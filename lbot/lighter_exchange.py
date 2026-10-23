@@ -80,6 +80,7 @@ class LighterExchange(Exchange):
         self._nonce_dirty = True
         self._lock = asyncio.Lock()
         self._seen_trades: set[int] = set()
+        self._mismatch: dict[str, int] = {}
         self._ws_task: asyncio.Task | None = None
         self._poll_task: asyncio.Task | None = None
         self._ws_connected = False
@@ -97,6 +98,11 @@ class LighterExchange(Exchange):
         if self.signer is None:
             from .signer_port import SdkSigner
             self.signer = SdkSigner(self.env, self.creds)
+        st = await self.rest.get("/")
+        skew = abs(self.clock() - float(st.get("timestamp", self.clock())))
+        if skew > 20:
+            raise SignError(f"this computer's clock is {skew:.0f} s off the exchange's: order expiries and "
+                            "transaction deadlines would be rejected. Fix the Windows clock first.")
         err = self.signer.check_client()
         if err:
             raise SignError(f"API key check failed on {self.env.name}: {err} "
@@ -194,12 +200,25 @@ class LighterExchange(Exchange):
             elif isinstance(op, Cancel):
                 sp = self.specs[op.symbol]
                 out.append(sg.cancel_order(market_index=sp.market_id, cid=op.cid, nonce=n))
+            elif isinstance(op, CancelAll):
+                mi = None if op.symbol is None else self.specs[op.symbol].market_id
+                out.append(sg.cancel_all(market_index=mi, nonce=n))
             else:
                 raise TypeError(f"unexpected op {op!r}")
             n += 1
         return out, ops
 
-    # CancelAll is executed as one Cancel per order we know of (reliable semantics; see design.md)
+    # CancelAll is ONE native immediate cancel-all transaction. Orders that are still alive 4 s later
+    # (the transaction failed, or the WebSocket never confirmed) get individual cancels from
+    # stuck_cancels(): the kill path does not depend on a single mechanism working.
+
+    def stuck_cancels(self, now: float, after_s: float = 4.0) -> list[Approved]:
+        out: list[Approved] = []
+        for o in self.orders.values():
+            if o.status == "cancelling" and o.cancel_at is not None and now - o.cancel_at > after_s:
+                o.cancel_at = now
+                out.append(self._approve(Cancel(o.symbol, o.cid)))
+        return out
 
     def _approve(self, op):
         if self.approver is None:
@@ -209,34 +228,29 @@ class LighterExchange(Exchange):
     async def submit(self, ops: list[Approved]) -> SubmitReport:
         self.require_approved(ops)
         rep = SubmitReport(requests_used=1)
-        by_in: dict[int, list[OpResult]] = {i: [] for i in range(len(ops))}
+        results: dict[int, OpResult] = {}
         flat: list[tuple[int, Approved]] = []
         for i, a in enumerate(ops):
             op = a.op
             if isinstance(op, CancelAll):
-                for o in list(self.orders.values()):
-                    if op.symbol is None or o.symbol == op.symbol:
-                        flat.append((i, self._approve(Cancel(o.symbol, o.cid))))
+                if any(op.symbol is None or o.symbol == op.symbol for o in self.orders.values()):
+                    flat.append((i, a))
+                else:
+                    results[i] = OpResult(True, "nothing-to-cancel")
             elif isinstance(op, (Modify, Cancel)) and op.cid not in self.orders:
-                by_in[i].append(OpResult(False, "unknown-order"))      # already gone: harmless
+                results[i] = OpResult(False, "unknown-order")           # already gone: harmless
             else:
                 flat.append((i, a))
         for k in range(0, len(flat), 12):
             chunk = flat[k:k + 12]
             res = await self._send_chunk([a for _, a in chunk], rep)
             for (i, _), r in zip(chunk, res):
-                by_in[i].append(r)
+                results[i] = r
             if rep.rate_limited or self.fatal:
                 for i, _ in flat[k + 12:]:
-                    by_in[i].append(OpResult(False, "skipped-after-error"))
+                    results[i] = OpResult(False, "skipped-after-error")
                 break
-        for i, a in enumerate(ops):
-            rs = by_in[i]
-            if not rs:
-                rep.results.append(OpResult(True, "nothing-to-cancel"))
-            else:
-                bad = [r for r in rs if not r.ok]
-                rep.results.append(bad[0] if bad else rs[0])
+        rep.results = [results[i] for i in range(len(ops))]
         return rep
 
     async def _send_chunk(self, chunk: list[Approved], rep: SubmitReport) -> list[OpResult]:
@@ -311,8 +325,18 @@ class LighterExchange(Exchange):
                     o.price, o.size, o.modified = op.price, op.size, now
             elif isinstance(op, Cancel):
                 o = self.orders.get(op.cid)
-                if o:
+                if o and o.status != "cancelling":
+                    o._prev_status = o.status                         # type: ignore[attr-defined]
                     o.status = "cancelling"
+                if o:
+                    o.cancel_at = now
+            elif isinstance(op, CancelAll):
+                for o in self.orders.values():
+                    if op.symbol is None or o.symbol == op.symbol:
+                        if o.status != "cancelling":
+                            o._prev_status = o.status                 # type: ignore[attr-defined]
+                            o.status = "cancelling"
+                        o.cancel_at = now
 
     def _unmark(self, chunk: list[Approved]) -> None:
         """The API server rejected the batch: nothing executed, restore local state."""
@@ -327,7 +351,11 @@ class LighterExchange(Exchange):
             elif isinstance(op, Cancel):
                 o = self.orders.get(op.cid)
                 if o and o.status == "cancelling":
-                    o.status = "open"
+                    o.status = getattr(o, "_prev_status", "open")
+            elif isinstance(op, CancelAll):
+                for o in self.orders.values():
+                    if o.status == "cancelling" and (op.symbol is None or o.symbol == op.symbol):
+                        o.status = getattr(o, "_prev_status", "open")
 
     # ------------------------------------------------------------------ account data
     async def _get_account(self) -> dict | None:
@@ -357,13 +385,23 @@ class LighterExchange(Exchange):
                 self.liq_price[sym] = lp
             else:
                 self.liq_price.pop(sym, None)
-            if abs(self.positions.get(sym, 0.0) - units) > self.specs[sym].step * 1.5:
-                log.warning("position mismatch %s: ws %.6f vs rest %.6f; trusting REST", sym,
-                            self.positions.get(sym, 0.0), units)
-            self.positions[sym] = units
+            self._adopt_rest_position(sym, units)
         for s in self.specs:
             if s not in self._rest_pos:
-                self.positions[s] = 0.0          # REST lists every market with a position
+                self._adopt_rest_position(s, 0.0)    # REST lists every market with a position
+
+    def _adopt_rest_position(self, sym: str, units: float) -> None:
+        """The WebSocket is faster than REST, so one disagreement can just be REST lagging a fill; a
+        second one in a row (a poll later) means our view is wrong and REST wins."""
+        if abs(self.positions.get(sym, 0.0) - units) > self.specs[sym].step * 1.5:
+            self._mismatch[sym] = self._mismatch.get(sym, 0) + 1
+            log.warning("position mismatch %s: ws %.6f vs rest %.6f (%d)", sym, self.positions.get(sym, 0.0),
+                        units, self._mismatch[sym])
+            if self._mismatch[sym] >= 2 or not self._first_snapshot.is_set():
+                self.positions[sym] = units
+                self._mismatch[sym] = 0
+        else:
+            self._mismatch[sym] = 0
 
     async def _active_orders_rest(self) -> list[dict]:
         tok = self.signer.auth_token(600)

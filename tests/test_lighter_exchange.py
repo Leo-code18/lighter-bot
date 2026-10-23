@@ -181,16 +181,46 @@ async def test_non_200_code_is_a_failure(ex):
 
 
 @pytest.mark.asyncio
-async def test_cancel_all_expands_to_per_order_cancels(ex):
+async def test_cancel_all_is_one_native_transaction(ex):
     await ex.submit([place(1), place(2, is_ask=True, price=80100.0), place(3, sym="ETH", price=2399.0, size=0.04)])
     ex.signer.signed.clear()
     rep = await ex.submit([A(CancelAll(None))])
     assert rep.results[0].ok
-    assert sorted(kw["cid"] for k, kw in ex.signer.signed if k == "cancel") == [1, 2, 3]
+    assert [(k, kw["market_index"]) for k, kw in ex.signer.signed] == [("cancel_all", None)]
     assert all(o.status == "cancelling" for o in ex.orders.values())
     ex.signer.signed.clear()
     await ex.submit([A(CancelAll("ETH"))])
-    assert [kw["cid"] for k, kw in ex.signer.signed] == [3]
+    assert [(k, kw["market_index"]) for k, kw in ex.signer.signed] == [("cancel_all", ETH.market_id)]
+
+
+@pytest.mark.asyncio
+async def test_cancel_all_with_nothing_resting_sends_nothing(ex):
+    rep = await ex.submit([A(CancelAll(None))])
+    assert rep.results[0].detail == "nothing-to-cancel" and ex.signer.batches == []
+
+
+@pytest.mark.asyncio
+async def test_orders_still_alive_after_cancel_all_get_individual_cancels(ex, clock):
+    await ex.submit([place(1), place(2, is_ask=True, price=80100.0)])
+    await ex.submit([A(CancelAll(None))])
+    clock.advance(1.0)
+    assert ex.stuck_cancels(clock.t) == []                       # give the venue a moment first
+    clock.advance(4.0)
+    stuck = ex.stuck_cancels(clock.t)
+    assert sorted(a.op.cid for a in stuck) == [1, 2]
+    ex.signer.signed.clear()
+    await ex.submit(stuck)
+    assert sorted(kw["cid"] for k, kw in ex.signer.signed if k == "cancel") == [1, 2]
+    clock.advance(1.0)
+    assert ex.stuck_cancels(clock.t) == []                       # throttled: not re-sent every tick
+
+
+@pytest.mark.asyncio
+async def test_failed_cancel_all_restores_open_status(ex):
+    await ex.submit([place(1)])
+    ex.signer.script = [SendError(400, 21106, "bad")]
+    rep = await ex.submit([A(CancelAll(None))])
+    assert not rep.results[0].ok and ex.orders[1].status == "pending"
 
 
 @pytest.mark.asyncio
@@ -324,11 +354,12 @@ async def test_reconcile_cancels_orphans_and_drops_ghosts(ex, clock):
 
 
 @pytest.mark.asyncio
-async def test_internal_cancels_require_the_risk_gate(ex):
+async def test_internal_cancels_require_the_risk_gate(ex, clock):
+    await ex.submit([place(1)])
+    await ex.submit([A(CancelAll(None))])
     ex.approver = None
-    await ex.submit([place(1), place(2, is_ask=True, price=80100.0)])
     with pytest.raises(RuntimeError):
-        await ex.submit([A(CancelAll(None))])
+        ex.stuck_cancels(clock.t + 10)
 
 
 @pytest.mark.asyncio

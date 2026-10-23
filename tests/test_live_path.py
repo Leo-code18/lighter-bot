@@ -76,6 +76,18 @@ async def test_stop_file_cancels_order_by_order_on_the_venue(feed, cfg, clock, t
 
 
 @pytest.mark.asyncio
+async def test_kill_still_works_when_the_native_cancel_all_does_nothing(feed, cfg, clock, tmp_path):
+    eng, ex, fl = await build(cfg, feed, clock, tmp_path)
+    await settle(eng, clock, feed, 25)
+    fl.native_cancel_all_works = False                           # the venue ignores it
+    (tmp_path / "STOP").write_text("")
+    await settle(eng, clock, feed, 60)                           # 12 s: stuck-cancel fallback after 4 s
+    assert fl.orders == {} and ex.live_orders() == []
+    kinds = [tx["kind"] for b in fl.sent for tx in b]
+    assert "cancel_all" in kinds and kinds.count("cancel") >= 6
+
+
+@pytest.mark.asyncio
 async def test_standard_limit_error_halts_new_quotes(feed, cfg, clock, tmp_path):
     eng, ex, fl = await build(cfg, feed, clock, tmp_path)
     await settle(eng, clock, feed, 25)

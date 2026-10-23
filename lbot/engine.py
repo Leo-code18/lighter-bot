@@ -361,6 +361,9 @@ class Engine:
             self.max_abs_inv[sym] = max(self.max_abs_inv[sym], abs(iv))
             self.min_inv[sym] = min(self.min_inv[sym], iv)
             self.max_inv[sym] = max(self.max_inv[sym], iv)
+        stuck = self.ex.stuck_cancels(now) if hasattr(self.ex, "stuck_cancels") else []
+        if stuck:
+            await self.dispatch([a.op for a in stuck], urgent=True, now=now)
         h = self.risk.halted()
         if h is not None:
             await self._halt_actions(h, now)
@@ -439,6 +442,10 @@ class Engine:
                 while self.live_orders() and time.monotonic() - t0 < wait_s:
                     if hasattr(self.ex, "advance"):
                         self.ex.advance(self.clock())
+                    if hasattr(self.ex, "stuck_cancels"):
+                        retry = self.ex.stuck_cancels(self.clock(), after_s=2.0)
+                        if retry:
+                            await self.ex.submit(retry)
                     await asyncio.sleep(0.2)
         except Exception:  # noqa: BLE001
             log.exception("[%s] shutdown cancel-all failed", self.name)
