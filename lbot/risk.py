@@ -114,6 +114,7 @@ class RiskManager:
         self.flatten = False                   # console `flatten`: reduce-only exits allowed while paused
         self.loss_halt: str | None = None
         self.rate_halt: str | None = None
+        self.exchange_halt: str | None = None  # set by the engine from exchange.fatal (e.g. error 52002)
         self.start_equity: float | None = None
         self.day_key: str | None = None
         self.vetoes: dict[str, int] = {}
@@ -131,6 +132,8 @@ class RiskManager:
             return self.paused, self.flatten
         if self.rate_halt:
             return self.rate_halt, False
+        if self.exchange_halt:
+            return self.exchange_halt, True       # reduce-only exits stay possible
         if self.loss_halt:
             return self.loss_halt, bool(self.p.get("flatten_on_loss_halt", True))
         return None

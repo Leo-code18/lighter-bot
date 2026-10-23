@@ -173,6 +173,8 @@ class Engine:
                           liq_distance_pct=self.liq_distance_pct(sym))
         if sym in self.disabled:
             r = ["disabled"] + r
+        if not self.ex.healthy():
+            r = r + ["exchange-unhealthy"]
         prev = self._guards[sym]
         if r:
             self._bad_until[sym] = now + 3.0
@@ -194,21 +196,23 @@ class Engine:
         return sorted((o for o in self.live_orders(sym) if o.is_ask == is_ask and o.tag == "quote"),
                       key=lambda o: o.created)
 
-    def plan_market(self, sym: str, now: float) -> tuple[list[Op], bool]:
-        """(ops, urgent) for one market."""
+    def plan_market(self, sym: str, now: float) -> tuple[list[Op], list[Op]]:
+        """(urgent_ops, routine_ops) for one market. Urgent = removing quotes that are unsafe right
+        now (kill conditions, toxic move, quote inside min_edge): sent at once, from the reserve."""
         ops: list[Op] = []
+        urg: list[Op] = []
         orders = [o for o in self.live_orders(sym)]
         guards = self._guards[sym]
         if guards:
             for o in orders:
                 if o.status != "cancelling" and o.tag == "quote":
-                    ops.append(Cancel(sym, o.cid))
-            return ops, True
+                    urg.append(Cancel(sym, o.cid))
+            return urg, ops
         fair = self._fair[sym]
         bk = self.feed.books[sym]
         mid = bk.mid
         if fair is None or mid is None:
-            return ops, False
+            return urg, ops
         q = self.qp[sym]
         self.vol[sym].update(now, fair)
         # toxicity guard: the reference just jumped toward one of our quotes
@@ -222,12 +226,11 @@ class Engine:
         inv = self.inv_usd(sym)
         dec = compute_quotes(self.specs[sym], fair, bk.best_bid, bk.best_ask, inv, self.vol[sym].sigma_bps(),
                              q, self.rp["max_inventory_usd"], self.rp["soft_inv_frac"], pull_bid, pull_ask)
-        urgent = False
         for is_ask, tgt in ((False, dec.bid), (True, dec.ask)):
             mine = self._own(sym, is_ask)
             for extra in mine[1:]:                                   # never more than one per side
                 if extra.status != "cancelling":
-                    ops.append(Cancel(sym, extra.cid))
+                    urg.append(Cancel(sym, extra.cid))
             lo = mine[0] if mine else None
             if lo is None:
                 if tgt is not None:
@@ -236,8 +239,7 @@ class Engine:
             if lo.status == "cancelling":
                 continue
             if tgt is None:
-                ops.append(Cancel(sym, lo.cid))
-                urgent = urgent or (pull_ask if is_ask else pull_bid)
+                (urg if (pull_ask if is_ask else pull_bid) else ops).append(Cancel(sym, lo.cid))
                 continue
             if lo.status == "pending":
                 continue
@@ -250,13 +252,11 @@ class Engine:
             too_old = now - lo.modified > q["max_order_age_s"]
             aggressive = ((not is_ask and lo.price > fair * (1 - q["min_edge_bps"] / 1e4) + 1e-9) or
                           (is_ask and lo.price < fair * (1 + q["min_edge_bps"] / 1e4) - 1e-9))
-            if aggressive:
-                urgent = True
             want = (danger_bps >= q["reprice_bps"] or -danger_bps >= q["reprice_far_bps"]
                     or size_diff > 0.5 or too_old)
             if want and (aggressive or now - lo.modified >= q["min_rest_s"]):
-                ops.append(Modify(sym, lo.cid, tgt.price, tgt.size, is_ask))
-        return ops, urgent
+                (urg if aggressive else ops).append(Modify(sym, lo.cid, tgt.price, tgt.size, is_ask))
+        return urg, ops
 
     def plan_unwind(self, sym: str, now: float, *, full: bool = False) -> list[Op]:
         """Reduce-only taker order, only when inventory is near the cap (or `full` = flatten).
@@ -347,6 +347,7 @@ class Engine:
             self.ex.advance(now)
         eq = self.equity()
         self.risk.tick_day(eq)
+        self.risk.exchange_halt = getattr(self.ex, "fatal", None)
         for sym in self.specs:
             self._eval_guards(sym, now)
         self._process_markouts(now)
@@ -359,15 +360,13 @@ class Engine:
         if h is not None:
             await self._halt_actions(h, now)
             return
-        all_ops: list[Op] = []
-        urgent_any = False
+        urgent_ops: list[Op] = []
+        routine_ops: list[Op] = []
         for sym in self.specs:
-            ops, urgent = self.plan_market(sym, now)
-            all_ops += ops
-            urgent_any = urgent_any or urgent
-            unwind = self.plan_unwind(sym, now)
-            all_ops += unwind
-            urgent_any = urgent_any or bool(unwind)
+            u, r = self.plan_market(sym, now)
+            urgent_ops += u
+            routine_ops += r
+            urgent_ops += self.plan_unwind(sym, now)
         # uptime bookkeeping
         for sym in self.specs:
             lo = self.live_orders(sym)
@@ -376,7 +375,10 @@ class Engine:
             if any(o.tag == "quote" and o.is_ask and o.status == "open" for o in lo) and \
                     any(o.tag == "quote" and not o.is_ask and o.status == "open" for o in lo):
                 self.up_ticks[sym] += 1
-        await self.dispatch(all_ops, urgent=urgent_any, now=now)
+        if urgent_ops:
+            await self.dispatch(urgent_ops, urgent=True, now=now)
+        if routine_ops:
+            await self.dispatch(routine_ops, urgent=False, now=now)
         if now - self.last_status >= 30.0:
             self.last_status = now
             self.journal.write("status", **self.status_dict())
