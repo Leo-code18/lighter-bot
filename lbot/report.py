@@ -126,7 +126,7 @@ def render_md(name: str, s: dict) -> str:
 
 
 def write_paper_summary(app, final: bool = False) -> None:
-    folder = Path(app.root) / "logs" / "paper"
+    folder = app.paper_dir
     parts = []
     allsum = {}
     for name in app.engines:

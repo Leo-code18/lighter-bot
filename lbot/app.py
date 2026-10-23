@@ -82,7 +82,9 @@ class App:
             install_secret_filter(self.creds)
         else:
             install_secret_filter(None)
-        if not singleton.acquire(singleton.BOT[mode]):
+        # paper bots send nothing, so one per data source may run side by side; testnet/live: one per machine
+        mutex = singleton.BOT[mode] + (f"-{cfg['env']}" if mode == "paper" else "")
+        if not singleton.acquire(mutex):
             raise EnvError(f"another {mode} bot is already running on this machine (named mutex held)")
         readonly = bool(mode == "paper" and cfg["paper"]["readonly_ws"])
         async with Rest(env.rest) as rest:
@@ -96,6 +98,11 @@ class App:
         else:
             await self._build_exchange(env)
 
+    @property
+    def paper_dir(self) -> Path:
+        env = self.cfg["env"]
+        return self.root / "logs" / ("paper" if env == "rh" else f"paper-{env}")
+
     def _build_paper(self, env: Env) -> None:
         cfg = self.cfg
         pc = cfg["paper"]
@@ -108,7 +115,7 @@ class App:
             ex = PaperExchange(self.feed, self.specs, cfg["capital_usd"], lat_p, lat_c, pc["fee_bps"],
                                latency_taker_s=lat_t)
             risk = RiskManager(cfgmod.risk_params(cfg, v), cfg["capital_usd"], self.specs, self.root)
-            j = Journal(self.root / "logs" / "paper", prefix=name)
+            j = Journal(self.paper_dir, prefix=name)
             lim = SlidingWindow(cfg["limits"]["requests_per_min"])
             eng = Engine(name=name, cfg=cfg, mode="paper", specs=self.specs, feed=self.feed, ref=self.ref,
                          exchange=ex, risk=risk, journal=j, limiter=lim, variant=v, observe_ref=(i == 0))

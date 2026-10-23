@@ -70,14 +70,16 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["paper", "testnet", "live"], required=True)
     ap.add_argument("--hours", type=float, default=None)
+    ap.add_argument("--config", default=None, help="config file (default config.yaml)")
     a = ap.parse_args()
     mode = a.mode
     (ROOT / "logs").mkdir(exist_ok=True)
-    if not singleton.acquire(singleton.SUPERVISOR[mode]):
+    tag = f"-{Path(a.config).stem}" if a.config else ""
+    if not singleton.acquire(singleton.SUPERVISOR[mode] + tag):
         note(mode, "another supervisor is running; this one exits")
         return 0
     note(mode, f"supervisor up (python {sys.executable})")
-    cmd = [str(PY), "-m", "lbot", "run", "--mode", mode]
+    cmd = [str(PY), "-m", "lbot"] + (["--config", a.config] if a.config else []) + ["run", "--mode", mode]
     if mode == "live":
         cmd.append("--live")
     if a.hours:
@@ -86,7 +88,7 @@ def main() -> int:
         if (ROOT / "STOP").exists():
             note(mode, "STOP file present; not starting the bot")
             return 0
-        if singleton.held_elsewhere(singleton.BOT[mode]):
+        if mode != "paper" and singleton.held_elsewhere(singleton.BOT[mode]):
             note(mode, f"a {mode} bot is already running outside this supervisor; waiting")
             time.sleep(RESTART_S)
             continue

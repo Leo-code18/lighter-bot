@@ -8,4 +8,5 @@ state/
 STOP
 *.lnk
 config.yaml
+config.*-paper.yaml
 tmp/
