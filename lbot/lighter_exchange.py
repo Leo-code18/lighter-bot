@@ -91,7 +91,9 @@ class LighterExchange(Exchange):
         self.expiry_s = float(cfg["quote"]["order_expiry_s"])
 
     # ------------------------------------------------------------------ lifecycle
-    async def start(self) -> None:
+    async def start(self, background: bool = True) -> None:
+        """Check the key, read the account, clear orphans, set leverage, then (background=True) start the
+        account WebSocket and the REST reconcile loop. background=False is for tests with a fake venue."""
         if self.signer is None:
             from .signer_port import SdkSigner
             self.signer = SdkSigner(self.env, self.creds)
@@ -108,6 +110,10 @@ class LighterExchange(Exchange):
                  self.l1_hint, self.rest_equity)
         await self._clear_orphans()
         await self._ensure_leverage(acct)
+        if not background:
+            self._ws_connected = True
+            self._first_snapshot.set()
+            return
         self._ws_task = asyncio.create_task(self._ws_loop(), name="account-ws")
         self._poll_task = asyncio.create_task(self._poll_loop(), name="account-poll")
         try:
