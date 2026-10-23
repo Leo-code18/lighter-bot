@@ -77,7 +77,7 @@ class Engine:
         self.root = cfg["_root"]
         self.rp = cfgmod.risk_params(cfg, variant)
         self.qp = {s: cfgmod.quote_params(cfg, s, variant) for s in specs}
-        self.lim = cfg["limits"]
+        self.lim = {**cfg["limits"], **((variant or {}).get("limits") or {})}   # paper variants may override
         risk.view = self
         self.vol = {s: VolEst(self.qp[s]["vol_window_s"]) for s in specs}
         self._fair: dict[str, float | None] = {s: None for s in specs}
