@@ -1,0 +1,31 @@
+# Copy to config.yaml (git-ignored). Everything not listed here uses the defaults in lbot/config.py.
+#
+# THREE modes, one code path:
+#   paper    reads public market data only; simulates fills against the real tape. No account, no keys.
+#   testnet  signs and sends real orders to a TEST exchange (fake money) with keys from .env
+#   live     real money. Needs BOTH `live: true` below AND the --live flag (the lbot-live.lnk shortcut passes it).
+mode: testnet
+env: testnet           # testnet | rh_testnet | rh (real, points program) | mainnet (real)
+live: false            # key 1 of 2 for real money. Leave false until the go-live checklist is done.
+capital_usd: 500       # pilot cap; the risk limits below are sized against it
+markets: [BTC, ETH, SOL]
+
+risk:
+  leverage_cap: 2.0        # hard ceiling 3.0 (config refuses more)
+  max_inventory_usd: 200   # |net position| per market
+  max_gross_usd: 400       # sum over markets; must be <= leverage_cap x capital_usd
+  max_order_usd: 150
+  daily_loss_usd: 15       # 3% of $500: halt + cancel + flatten until 00:00 UTC; cannot be disabled
+
+# quote shape (see docs/design.md for why these numbers)
+quote:
+  half_spread_bps: 4.0
+  size_usd: 80
+
+# To run several parameter sets side by side on one live feed (PAPER mode only):
+# paper:
+#   variants:
+#     - name: w3
+#       quote: {half_spread_bps: 3.0}
+#     - name: w6
+#       quote: {half_spread_bps: 6.0}

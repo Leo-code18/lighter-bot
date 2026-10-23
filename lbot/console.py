@@ -9,6 +9,7 @@
   resume                     clear a pause / rate halt (NOT the daily-loss halt, NOT the STOP file)
   flatten                    pause + reduce-only exit of every position
   quote off|on <MARKET>      stop / restart quoting one market
+  rebase                     after YOU deposited/withdrew: today's loss limit counts from the current equity
   engine <name> <command>    address one paper variant (default: the first engine)
   help
 
@@ -239,6 +240,8 @@ async def handle(app, line: str) -> str:
         a = eng.risk.approve(CancelAll(None))
         await eng.ex.submit([a])
         return "paused, cancel-all sent, reduce-only exit of every position under way (watch `pos`)"
+    if cmd == "rebase":
+        return eng.risk.rebase(eng.equity())
     if cmd == "pos":
         rows = []
         for s in eng.specs:

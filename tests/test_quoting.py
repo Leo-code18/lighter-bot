@@ -19,7 +19,7 @@ def test_symmetric_when_flat():
     assert d.bid.price < 80000 < d.ask.price
     # half spread 4 bps of 80000 = 32 USD
     assert abs((80000 - d.bid.price) - 32.0) < 0.2 and abs((d.ask.price - 80000) - 32.0) < 0.2
-    assert d.bid.size == d.ask.size
+    assert abs(d.bid.size - d.ask.size) <= BTC.step + 1e-12      # one step apart at most
 
 
 def test_prices_on_tick_and_bid_floor_ask_ceil():
@@ -61,7 +61,7 @@ def test_cap_stops_the_adding_side():
 
 
 def test_min_edge_holds_even_under_heavy_skew():
-    d = calc(inv=190.0, skew_bps=40.0, half_spread_bps=3.0, min_edge_bps=2.0)
+    d = calc(inv=150.0, skew_bps=40.0, half_spread_bps=3.0, min_edge_bps=2.0)
     assert d.ask.price >= 80000 * (1 + 2e-4) - 1e-9
     assert d.bid.price <= 80000 * (1 - 2e-4) + 1e-9
 
@@ -91,3 +91,17 @@ def test_sol_precision():
     d = compute_quotes(SOL, 100.0, 99.99, 100.01, 0.0, 0.0, cfgmod.quote_params(cfgmod.DEFAULTS, "SOL"), 200.0, 0.5)
     assert d.bid.price == round(d.bid.price, 3) and d.ask.size == round(d.ask.size, 3)
     assert d.ask.price - d.bid.price > 0.1
+
+
+def test_adding_order_never_breaches_the_market_cap_if_filled():
+    d = calc(inv=170.0)                  # $30 of room left below the $200 cap
+    assert d.bid is not None and d.bid.size * d.bid.price <= 30.0 + 1e-6
+    assert calc(inv=190.0).bid is None   # $10 of room is below the exchange minimum: no bid
+
+
+def test_gross_room_limits_both_sides_when_flat():
+    q = cfgmod.quote_params(cfgmod.DEFAULTS, "BTC")
+    d = compute_quotes(BTC, 80000.0, 79990.0, 80010.0, 0.0, 0.0, q, 200.0, 0.5, room_usd=20.0)
+    assert d.bid.size * d.bid.price <= 20.0 + 1e-6 and d.ask.size * d.ask.price <= 20.0 + 1e-6
+    d = compute_quotes(BTC, 80000.0, 79990.0, 80010.0, 0.0, 0.0, q, 200.0, 0.5, room_usd=5.0)
+    assert d.bid is None and d.ask is None

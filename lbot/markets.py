@@ -162,6 +162,14 @@ class Book:
         side = self.asks if is_ask else self.bids
         return self.spec.sz_f(side.get(self.spec.px_i(price), 0))
 
+    def imbalance(self, n: int = 3) -> float | None:
+        """(bid - ask) / (bid + ask) size over the best n levels: +1 all bids, -1 all asks."""
+        if not self.bids or not self.asks:
+            return None
+        b = sum(self.bids[p] for p in sorted(self.bids, reverse=True)[:n])
+        a = sum(self.asks[p] for p in sorted(self.asks)[:n])
+        return (b - a) / (b + a) if (a + b) else None
+
     def depth_usd(self, within_bps: float) -> tuple[float, float]:
         """(bid, ask) notional resting within `within_bps` of the mid."""
         m = self.mid

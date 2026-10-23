@@ -158,6 +158,20 @@ class RiskManager:
             self.loss_halt = f"daily loss {pnl:.2f} USD <= -{self.p['daily_loss_usd']:.2f}"
             log.error("HALT: %s", self.loss_halt)
 
+    def rebase(self, equity: float | None, reason: str = "deposit/withdrawal") -> str:
+        """Console `rebase`: after YOU moved money in or out, make today's start equity the current one so a
+        deposit does not look like profit and a withdrawal does not trip the loss limit. Refused while the
+        daily-loss halt is on (that would be a way round the limit)."""
+        if equity is None:
+            return "no equity reading yet"
+        if self.loss_halt:
+            return "refused: the daily-loss halt is on (it clears at 00:00 UTC)"
+        old = self.start_equity
+        self.start_equity = equity
+        self.day.save(self.utc_day(), equity)
+        log.warning("day start equity rebased %s -> %.2f (%s)", old, equity, reason)
+        return f"day start equity {old} -> {equity:.2f}"
+
     def day_pnl(self, equity: float | None) -> float | None:
         if equity is None or self.start_equity is None:
             return None
@@ -200,6 +214,10 @@ class RiskManager:
         elif extra_side is True:
             ask += extra_usd
         return max(abs(pos + bid), abs(pos - ask))
+
+    def worst_abs_usd(self, sym: str) -> float:
+        """Public: the largest |inventory| (USD) this market could reach if one whole side filled."""
+        return self._worst_abs_usd(sym)
 
     def approve(self, op: Op) -> Approved:
         """Mint an Approved for `op` or raise Veto. This is the ONLY way to reach an exchange."""

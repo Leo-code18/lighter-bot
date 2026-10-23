@@ -30,14 +30,16 @@ class QuoteDecision:
 
 def compute_quotes(spec: MarketSpec, fair: float, best_bid: float | None, best_ask: float | None,
                    inv_usd: float, vol_bps: float, q: dict, max_inv_usd: float,
-                   soft_inv_frac: float, pull_bid: bool = False, pull_ask: bool = False) -> QuoteDecision:
+                   soft_inv_frac: float, pull_bid: bool = False, pull_ask: bool = False,
+                   bid_extra_bps: float = 0.0, ask_extra_bps: float = 0.0,
+                   room_usd: float | None = None) -> QuoteDecision:
     notes = []
     inv_frac = max(-1.0, min(1.0, inv_usd / max_inv_usd)) if max_inv_usd > 0 else 0.0
     skew = q["skew_bps"] * inv_frac
     half = max(q["min_edge_bps"], q["half_spread_bps"] + q["vol_mult"] * vol_bps)
     res = fair * (1.0 - skew / 1e4)
-    bid_px = res * (1.0 - half / 1e4)
-    ask_px = res * (1.0 + half / 1e4)
+    bid_px = res * (1.0 - (half + bid_extra_bps) / 1e4)
+    ask_px = res * (1.0 + (half + ask_extra_bps) / 1e4)
     # never closer to fair than min_edge, even when skew pulls the reducing side in
     bid_px = min(bid_px, fair * (1.0 - q["min_edge_bps"] / 1e4))
     ask_px = max(ask_px, fair * (1.0 + q["min_edge_bps"] / 1e4))
@@ -58,7 +60,14 @@ def compute_quotes(spec: MarketSpec, fair: float, best_bid: float | None, best_a
             mult = 1.0 - over * (1.0 - q["size_min_frac"])
         else:
             mult = 1.0 + 0.5 * f
-        s = spec.floor_sz(q["size_usd"] * mult / fair)          # same base size on both sides
+        usd = q["size_usd"] * mult
+        if adding:
+            usd = min(usd, max(0.0, max_inv_usd - abs(inv_usd)))     # never past this market's cap if filled
+            if room_usd is not None:                                   # nor past the gross budget
+                usd = min(usd, max(0.0, room_usd))
+        # base size from fair so both sides match; an adding order is sized at its own (higher) price
+        # when that is above fair, so its notional never exceeds the room it was given
+        s = spec.floor_sz(usd / (max(fair, px) if adding else fair))
         return s if s >= spec.min_size(px) else 0.0
 
     long_ = inv_usd > 0

@@ -25,6 +25,7 @@ from .marketdata import LighterFeed
 from .markets import MarketSpec
 from .orders import Cancel, CancelAll, Fill, LiveOrder, Modify, Op, Place, Veto
 from .quoting import compute_quotes
+from .marketdata import Trade
 from .ratelimit import SlidingWindow
 from .reference import Reference, RefQuote
 from .risk import RiskManager, guard_reasons
@@ -109,6 +110,13 @@ class Engine:
         self.guard_secs: dict[str, float] = {}
         self.disabled: set[str] = set()                 # console `quote off <market>`
         self._dec: dict[str, object] = {}
+        self._tape: dict[str, deque] = {sym: deque() for sym in specs}     # (t, signed USD) of Lighter trades
+        self._flow_abs = {sym: 0.0 for sym in specs}
+        self._flow_t = {sym: 0.0 for sym in specs}
+        self._post_fill_until: dict[tuple[str, bool], float] = {}
+        self.pulls = {"slow": 0, "fast": 0, "flow": 0}
+        self._veto_logged: dict[tuple, float] = {}
+        feed.on_trades.append(self._on_tape)
         self._half_sum = {s: 0.0 for s in specs}
         self._half_n = {s: 0 for s in specs}
         exchange.on_fill = self._on_fill
@@ -123,6 +131,22 @@ class Engine:
     def liq_distance_pct(self, sym): return self.ex.liq_distance_pct(sym)
     def guard_reasons(self, sym): return self._guards.get(sym, ["unknown"])
     def order(self, cid): return self.ex.order(cid)
+
+    # ------------------------------------------------------------------ tape
+    def _on_tape(self, sym: str, trades: list[Trade]) -> None:
+        if sym not in self._tape:
+            return
+        now = self.clock()
+        d = self._tape[sym]
+        for t in trades:
+            d.append((now, (1.0 if t.taker_is_buy else -1.0) * t.price * t.size))
+        while d and d[0][0] < now - 30.0:
+            d.popleft()
+
+    def flow(self, sym: str, window_s: float) -> float:
+        """Signed taker flow on Lighter over the last window (USD): + buyers lifting, - sellers hitting."""
+        lim = self.clock() - window_s
+        return sum(v for t, v in self._tape[sym] if t >= lim)
 
     # ------------------------------------------------------------------ helpers
     def new_cid(self) -> int:
@@ -147,10 +171,18 @@ class Engine:
         if self.cfg["paper"]["mark_outs_s"]:
             for h in self.cfg["paper"]["mark_outs_s"]:
                 self._markouts.append((f.ts + h, h, f))
+        q = self.qp.get(f.symbol)
+        if q and q["post_fill_bps"] > 0 and f.maker:
+            self._post_fill_until[(f.symbol, f.is_ask)] = f.ts + q["post_fill_s"]
+        bk = self.feed.books.get(f.symbol)
         self.journal.write("fill", sym=f.symbol, side="sell" if f.is_ask else "buy", px=f.price,
                            size=f.size, usd=round(f.price * f.size, 4), fee=f.fee_usd, cid=f.cid,
                            maker=f.maker, fair=fair, edge_bps=edge_bps,
-                           pos=self.pos_units(f.symbol), engine=self.name)
+                           pos=self.pos_units(f.symbol), engine=self.name,
+                           refmv250=round(self.ref.move_bps(f.symbol, 0.25), 3),
+                           refmv1s=round(self.ref.move_bps(f.symbol, 1.0), 3),
+                           flow1s=round(self.flow(f.symbol, 1.0), 1) if f.symbol in self._tape else None,
+                           imb=None if bk is None or bk.imbalance() is None else round(bk.imbalance(), 3))
 
     def _process_markouts(self, now: float) -> None:
         while self._markouts and self._markouts[0][0] <= now:
@@ -222,13 +254,41 @@ class Engine:
         mv = self.ref.move_bps(sym, q["pull_window_s"])
         if mv >= q["pull_move_bps"]:
             self._pull_until[(sym, True)] = now + q["pull_hold_s"]       # price rising: asks in danger
+            self.pulls["slow"] += 1
         elif mv <= -q["pull_move_bps"]:
             self._pull_until[(sym, False)] = now + q["pull_hold_s"]
+            self.pulls["slow"] += 1
+        if q["fast_move_bps"] > 0:                                       # same idea, much faster and finer
+            fv = self.ref.move_bps(sym, q["fast_window_s"])
+            if abs(fv) >= q["fast_move_bps"]:
+                key = (sym, fv > 0)
+                if now >= self._pull_until.get(key, 0.0):
+                    self.pulls["fast"] += 1
+                self._pull_until[key] = max(self._pull_until.get(key, 0.0), now + q["fast_hold_s"])
+        if q["flow_k"] > 0:                                              # Lighter's own tape runs one way
+            f1 = self.flow(sym, q["flow_window_s"])
+            dt = max(0.0, now - self._flow_t[sym]) if self._flow_t[sym] else 0.0
+            self._flow_t[sym] = now
+            thr = max(q["flow_min_usd"], q["flow_k"] * self._flow_abs[sym])
+            if abs(f1) >= thr:
+                key = (sym, f1 > 0)
+                if now >= self._pull_until.get(key, 0.0):
+                    self.pulls["flow"] += 1
+                self._pull_until[key] = max(self._pull_until.get(key, 0.0), now + q["flow_hold_s"])
+            a = 1.0 - math.exp(-dt / 300.0) if dt else 0.0
+            self._flow_abs[sym] += a * (abs(f1) - self._flow_abs[sym])
         pull_ask = now < self._pull_until.get((sym, True), 0.0)
         pull_bid = now < self._pull_until.get((sym, False), 0.0)
         inv = self.inv_usd(sym)
+        # the per-market cap shrinks as the other markets use up the gross budget, so the quoting
+        # maths (not a stream of vetoes) stops the side that would breach it
+        others = sum(self.risk.worst_abs_usd(s2) for s2 in self.specs if s2 != sym)
+        room = max(0.0, self.rp["max_gross_usd"] - others - abs(inv))
+        cap = self.rp["max_inventory_usd"]
+        bid_x = q["post_fill_bps"] if now < self._post_fill_until.get((sym, False), 0.0) else 0.0
+        ask_x = q["post_fill_bps"] if now < self._post_fill_until.get((sym, True), 0.0) else 0.0
         dec = compute_quotes(self.specs[sym], fair, bk.best_bid, bk.best_ask, inv, self.vol[sym].sigma_bps(),
-                             q, self.rp["max_inventory_usd"], self.rp["soft_inv_frac"], pull_bid, pull_ask)
+                             q, cap, self.rp["soft_inv_frac"], pull_bid, pull_ask, bid_x, ask_x, room)
         self._dec[sym] = dec
         for is_ask, tgt in ((False, dec.bid), (True, dec.ask)):
             mine = self._own(sym, is_ask)
@@ -311,8 +371,12 @@ class Engine:
             try:
                 approved.append(self.risk.approve(op))
             except Veto as v:
-                self.journal.write("veto", reason=v.reason, op=type(op).__name__,
-                                   sym=getattr(op, "symbol", None), engine=self.name)
+                k = (v.reason, getattr(op, "symbol", None))
+                if now - self._veto_logged.get(k, -1e9) >= 10.0:          # counted always, logged at most every 10 s
+                    self._veto_logged[k] = now
+                    self.journal.write("veto", reason=v.reason, op=type(op).__name__,
+                                       sym=getattr(op, "symbol", None), engine=self.name,
+                                       n=self.risk.vetoes.get(v.reason, 0))
         if not approved:
             return
         only_cancels = all(isinstance(a.op, (Cancel, CancelAll)) for a in approved)
@@ -465,6 +529,7 @@ class Engine:
             "fills": self.fills_n, "sent": dict(self.sent), "deferred": self.deferred,
             "req_used_60s": self.limiter.used(), "vetoes": dict(self.risk.vetoes),
             "up_pct": {s: round(100 * self.up_ticks[s] / max(1, self.ticks), 1) for s in self.specs},
+            "pulls": dict(self.pulls),
             "half_bps": {s: round(self._half_sum[s] / self._half_n[s], 2) for s in self.specs if self._half_n[s]},
             "sigma_bps": {s: round(self.vol[s].sigma_bps(), 2) for s in self.specs},
         }

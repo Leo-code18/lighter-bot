@@ -52,6 +52,15 @@ DEFAULTS: dict = {
         "min_rest_s": 2.0,         # least time between modifications of one order
         "max_order_age_s": 240.0,  # refresh an order this old even if the price is right
         "order_expiry_s": 900.0,   # exchange-side expiry on every order: the bot's dead-man switch
+        "fast_move_bps": 0.0,      # 0 = off. Reference moved this far within fast_window_s: pull that side
+        "fast_window_s": 0.3,
+        "fast_hold_s": 1.5,
+        "flow_k": 0.0,             # 0 = off. Lighter tape: signed 1 s flow beyond flow_k x its recent typical
+        "flow_window_s": 1.0,      #   size (and >= flow_min_usd) pulls the side the flow is running into
+        "flow_min_usd": 1500.0,
+        "flow_hold_s": 2.0,
+        "post_fill_bps": 0.0,      # 0 = off. After a fill, that side quotes this much wider ...
+        "post_fill_s": 3.0,        # ... for this long (fills cluster in runs)
         "pull_move_bps": 4.0,      # reference jumped this far ...
         "pull_window_s": 1.0,      # ... within this window: pull the quote on the side it moves toward
         "pull_hold_s": 3.0,        # and stay out this long
