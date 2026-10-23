@@ -1,0 +1,283 @@
+"""Config: secrets from .env, everything else from config.yaml (deep-merged over DEFAULTS).
+
+Live trading sits behind TWO deliberately separate keys: `live: true` in config.yaml AND the
+`--live` command-line flag (see check_live_gate). Neither alone is enough.
+"""
+from __future__ import annotations
+
+import copy
+import logging
+import os
+from pathlib import Path
+
+import yaml
+from dotenv import dotenv_values
+
+from .envs import ENVS, REAL_ENVS, TEST_ENVS, EnvError
+
+ROOT = Path(__file__).resolve().parent.parent
+MODES = ("paper", "testnet", "live")
+
+DEFAULTS: dict = {
+    "mode": "paper",               # paper | testnet | live (the CLI --mode overrides)
+    "live": False,                 # key 1 of 2 for real money; key 2 is the --live flag
+    "env": "rh",                   # exchange to trade (testnet/live) or to read (paper)
+    "markets": ["BTC", "ETH", "SOL"],
+    "capital_usd": 500.0,          # the pilot cap; every limit below is sized against this
+    "tick_ms": 200,                # strategy evaluation period per market
+    "ref": {
+        "sources": ["binance", "hyperliquid"],
+        "max_age_s": 3.0,          # a source silent this long is dropped
+        "max_div_bps": 12.0,       # two live sources further apart than this: stop quoting
+        "basis_tau_s": 120.0,      # EMA time constant of lighter_mid / reference_mid
+        "basis_max_bps": 60.0,     # |basis| beyond this: the reference is not usable
+        "symbols": {
+            "BTC": {"binance": "BTCUSDT", "hyperliquid": "BTC"},
+            "ETH": {"binance": "ETHUSDT", "hyperliquid": "ETH"},
+            "SOL": {"binance": "SOLUSDT", "hyperliquid": "SOL"},
+        },
+    },
+    "quote": {
+        "half_spread_bps": 4.0,    # distance of each quote from the skewed fair price
+        "min_edge_bps": 1.5,       # never closer to fair than this, whatever else is added
+        "vol_mult": 1.0,           # extra half-spread = vol_mult x 1-minute stdev of fair moves (bps)
+        "vol_window_s": 60.0,
+        "skew_bps": 5.0,           # fair shifted this far (against inventory) at full soft inventory
+        "size_usd": 80.0,          # notional of each resting quote
+        "size_min_frac": 0.25,     # the side that adds inventory shrinks to this share of size_usd
+        "reprice_bps": 1.5,        # follow fair when it moved this far TOWARD the quote (edge lost)
+        "reprice_far_bps": 4.0,    # follow it when it moved this far AWAY (only fill chance lost)
+        "min_rest_s": 2.0,         # least time between modifications of one order
+        "max_order_age_s": 240.0,  # refresh an order this old even if the price is right
+        "order_expiry_s": 900.0,   # exchange-side expiry on every order: the bot's dead-man switch
+        "pull_move_bps": 4.0,      # reference jumped this far ...
+        "pull_window_s": 1.0,      # ... within this window: pull the quote on the side it moves toward
+        "pull_hold_s": 3.0,        # and stay out this long
+        "by_market": {             # per-market overrides of anything above
+            "SOL": {"half_spread_bps": 6.0},
+        },
+    },
+    "risk": {
+        "leverage_cap": 2.0,       # hard ceiling 3.0 (design.md)
+        "max_inventory_usd": 200.0,   # |net position| per market
+        "max_gross_usd": 400.0,       # sum of |net positions|
+        "max_order_usd": 150.0,       # one order
+        "soft_inv_frac": 0.5,         # skew / shrink starts here, adding side stops at 1.0
+        "daily_loss_usd": 15.0,       # realised + unrealised since 00:00 UTC; halt + cancel (+ flatten)
+        "flatten_on_loss_halt": True,
+        "min_liq_distance_pct": 20.0,
+        "book_stale_s": 5.0,
+        "max_spread_bps": 25.0,       # Lighter spread wider than this: pause that market
+        "max_dev_bps": 60.0,          # an order priced further than this from fair is refused
+        "rate_breaches_halt": 3,      # 429/405 answers inside 10 minutes before the bot halts
+        "kill_file": "STOP",
+        "unwind": {"enabled": True, "trigger_frac": 0.9, "target_frac": 0.5, "max_slippage_bps": 10.0},
+    },
+    "limits": {
+        "requests_per_min": 60,    # Standard tier: ONE budget for every REST call incl. sendTx
+        "reserve": 12,             # held back for cancels, kill, reconcile
+        "reconcile_s": 60.0,
+        "min_batch_gap_s": 2.0,    # routine order batches at most this often (urgent ones bypass)
+    },
+    "paper": {
+        "latency_place_ms": None,  # None = the env's Standard-tier delay + 100 ms network
+        "latency_cancel_ms": None,
+        "fee_bps": 0.0,            # Standard tier: 0 / 0
+        "variants": [],            # [{name:, quote:{...}, risk:{...}}] run side by side on one feed
+        "mark_outs_s": [1, 5, 30],
+        "readonly_ws": True,       # wss://...?readonly=true : market data only, for restricted regions
+    },
+    "console": {"file": True, "poll_s": 0.1},
+    "supervisor": {"quiet_s": 300, "restart_s": 30},
+}
+
+
+class ConfigError(Exception):
+    pass
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def load_config(path: str | os.PathLike | None = None, *, root: Path | None = None) -> dict:
+    root = Path(root) if root else ROOT
+    cfg_path = Path(path) if path else root / "config.yaml"
+    user = {}
+    if cfg_path.exists():
+        user = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+    cfg = _merge(DEFAULTS, user)
+    cfg["_root"] = str(root)
+    validate(cfg)
+    return cfg
+
+
+def validate(cfg: dict) -> None:
+    if cfg["mode"] not in MODES:
+        raise ConfigError(f"mode must be one of {MODES}")
+    if cfg["env"] not in ENVS:
+        raise ConfigError(f"env must be one of {sorted(ENVS)}")
+    r = cfg["risk"]
+    if not 0 < r["leverage_cap"] <= 3.0:
+        raise ConfigError("risk.leverage_cap must be in (0, 3]")
+    cap = cfg["capital_usd"]
+    if cap <= 0:
+        raise ConfigError("capital_usd must be positive")
+    if r["max_gross_usd"] > r["leverage_cap"] * cap + 1e-9:
+        raise ConfigError(f"risk.max_gross_usd {r['max_gross_usd']} exceeds leverage_cap x capital "
+                          f"= {r['leverage_cap'] * cap}")
+    if r["max_inventory_usd"] > r["max_gross_usd"]:
+        raise ConfigError("risk.max_inventory_usd cannot exceed risk.max_gross_usd")
+    if r["daily_loss_usd"] <= 0:
+        raise ConfigError("risk.daily_loss_usd must be positive (the loss limit cannot be disabled)")
+    if not cfg["markets"]:
+        raise ConfigError("markets is empty")
+    for m in cfg["markets"]:
+        if m not in cfg["ref"]["symbols"]:
+            raise ConfigError(f"no reference symbols configured for {m}")
+
+
+def quote_params(cfg: dict, symbol: str, variant: dict | None = None) -> dict:
+    q = copy.deepcopy(cfg["quote"])
+    q = _merge(q, (cfg["quote"].get("by_market") or {}).get(symbol, {}))
+    if variant:
+        q = _merge(q, variant.get("quote", {}))
+        q = _merge(q, (variant.get("quote", {}).get("by_market") or {}).get(symbol, {}))
+    q.pop("by_market", None)
+    return q
+
+
+def risk_params(cfg: dict, variant: dict | None = None) -> dict:
+    return _merge(cfg["risk"], (variant or {}).get("risk", {}))
+
+
+# ---------------------------------------------------------------------------------------------
+# credentials and the live gate
+
+class Creds:
+    """API key triple for ONE exchange. The private key never leaves this object: repr and str are
+    masked, and register_secrets() teaches the logging filter its value."""
+    __slots__ = ("env", "account_index", "api_key_index", "_pk")
+
+    def __init__(self, env: str, account_index: int, api_key_index: int, private_key: str):
+        self.env = env
+        self.account_index = account_index
+        self.api_key_index = api_key_index
+        self._pk = private_key
+
+    def private_key(self) -> str:
+        return self._pk
+
+    def __repr__(self) -> str:
+        return f"Creds(env={self.env!r}, account_index={self.account_index}, " \
+               f"api_key_index={self.api_key_index}, private_key=<hidden>)"
+
+    __str__ = __repr__
+
+
+def load_creds(root: Path | None = None) -> Creds:
+    """Read .env WITHOUT touching os.environ (child processes and crash dumps never see the key)."""
+    root = Path(root) if root else ROOT
+    vals = dotenv_values(root / ".env")
+    env = (vals.get("LIGHTER_ENV") or "").strip()
+    acct = (vals.get("LIGHTER_ACCOUNT_INDEX") or "").strip()
+    kidx = (vals.get("LIGHTER_API_KEY_INDEX") or "").strip()
+    pk = (vals.get("LIGHTER_API_PRIVATE_KEY") or "").strip()
+    if not (env and acct and kidx and pk):
+        raise ConfigError("missing credentials: .env needs LIGHTER_ENV, LIGHTER_ACCOUNT_INDEX, "
+                          "LIGHTER_API_KEY_INDEX and LIGHTER_API_PRIVATE_KEY (see .env.example)")
+    if env not in ENVS:
+        raise ConfigError(f"LIGHTER_ENV={env!r} is not one of {sorted(ENVS)}")
+    try:
+        acct_i, kidx_i = int(acct), int(kidx)
+    except ValueError:
+        raise ConfigError("LIGHTER_ACCOUNT_INDEX and LIGHTER_API_KEY_INDEX must be integers") from None
+    if not 4 <= kidx_i <= 254:
+        raise ConfigError("LIGHTER_API_KEY_INDEX must be 4..254 (0-3 belong to Lighter's own apps)")
+    return Creds(env, acct_i, kidx_i, pk)
+
+
+def check_live_gate(cfg: dict, mode: str, live_flag: bool) -> None:
+    """The single choke point deciding whether real orders may EVER be built.
+
+    paper   -> never sends anything.
+    testnet -> env must be a test exchange; --live is refused (it would mean the wrong thing).
+    live    -> env must be a real-money exchange AND config live: true AND the --live flag.
+    Raises EnvError otherwise."""
+    env = cfg["env"]
+    if mode == "paper":
+        return
+    if mode == "testnet":
+        if env not in TEST_ENVS:
+            raise EnvError(f"mode testnet needs env in {sorted(TEST_ENVS)}, config says {env!r}")
+        if live_flag:
+            raise EnvError("--live is for mode live only; a testnet run must not carry it")
+        return
+    if mode == "live":
+        if env not in REAL_ENVS:
+            raise EnvError(f"mode live needs env in {sorted(REAL_ENVS)}, config says {env!r}")
+        if not cfg.get("live") is True:
+            raise EnvError("live trading is OFF: set `live: true` in config.yaml (key 1 of 2)")
+        if not live_flag:
+            raise EnvError("live trading is OFF: start with the --live flag (key 2 of 2)")
+        return
+    raise EnvError(f"unknown mode {mode!r}")
+
+
+def check_creds_match(cfg: dict, creds: Creds) -> None:
+    if creds.env != cfg["env"]:
+        raise EnvError(f".env is for {creds.env!r} but config.yaml env is {cfg['env']!r}: "
+                       "credentials from one exchange must never be used on another")
+
+
+# ---------------------------------------------------------------------------------------------
+# keeping secrets out of logs
+
+class SecretFilter(logging.Filter):
+    """Replaces any registered secret (and its 0x-stripped form) in every log record."""
+    _secrets: set[str] = set()
+
+    @classmethod
+    def register(cls, secret: str) -> None:
+        s = secret.strip()
+        if len(s) >= 8:
+            cls._secrets.add(s)
+            cls._secrets.add(s[2:] if s.startswith("0x") else "0x" + s)
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            msg = record.getMessage()
+        except Exception:
+            return True
+        hit = False
+        for s in self._secrets:
+            if s in msg:
+                msg = msg.replace(s, "<redacted>")
+                hit = True
+        if hit:
+            record.msg, record.args = msg, ()
+        return True
+
+
+def install_secret_filter(creds: Creds | None = None) -> None:
+    if creds is not None:
+        SecretFilter.register(creds.private_key())
+    flt = SecretFilter()
+    root = logging.getLogger()
+    root.addFilter(flt)
+    for h in root.handlers:
+        h.addFilter(flt)
+
+
+def scrub(text: str) -> str:
+    """Apply the registered secrets to arbitrary text (journal lines, console replies, exceptions)."""
+    for s in SecretFilter._secrets:
+        if s in text:
+            text = text.replace(s, "<redacted>")
+    return text

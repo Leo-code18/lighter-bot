@@ -1,0 +1,55 @@
+"""One bot per mode per machine: a named Windows mutex that the OS frees when its process dies.
+
+(Copied from predictions-cup-bot, mutex names changed.) Two bots on one account would double every
+order, so a run refuses to start while another process holds the mutex, whoever launched it
+(supervisor, terminal, by hand). Live and testnet have their own names so a testnet run can never
+block, or be mistaken for, the live bot.
+"""
+from __future__ import annotations
+
+import sys
+
+BOT = {"live": "Local\\lbot-live-bot", "testnet": "Local\\lbot-testnet-bot",
+       "paper": "Local\\lbot-paper-bot"}
+SUPERVISOR = {"live": "Local\\lbot-live-supervisor", "testnet": "Local\\lbot-testnet-supervisor",
+              "paper": "Local\\lbot-paper-supervisor"}
+_ERROR_ALREADY_EXISTS = 183
+_SYNCHRONIZE = 0x00100000
+_held: list[int] = []        # handles stay open for the life of the process
+
+
+def _kernel32():
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateMutexW.restype = ctypes.c_void_p
+    k.OpenMutexW.restype = ctypes.c_void_p
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    return k, ctypes
+
+
+def acquire(name: str) -> bool:
+    """True when this process now holds `name`; False when another holder exists.
+    Off Windows, or when the call itself fails, it returns True rather than block trading."""
+    if sys.platform != "win32":
+        return True
+    k, ctypes = _kernel32()
+    h = k.CreateMutexW(None, False, name)
+    if not h:
+        return True
+    if ctypes.get_last_error() == _ERROR_ALREADY_EXISTS:
+        k.CloseHandle(h)
+        return False
+    _held.append(h)
+    return True
+
+
+def held_elsewhere(name: str) -> bool:
+    """True when some process holds `name` (for the supervisor, which never takes BOT)."""
+    if sys.platform != "win32":
+        return False
+    k, _ = _kernel32()
+    h = k.OpenMutexW(_SYNCHRONIZE, False, name)
+    if not h:
+        return False
+    k.CloseHandle(h)
+    return True

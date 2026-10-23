@@ -1,0 +1,464 @@
+"""The market-making engine: one instance per account (live/testnet) or per paper variant.
+
+Each tick, per market: evaluate kill conditions -> compute fair from the reference -> compute target
+quotes (quoting.py) -> diff against our resting orders -> every resulting op passes
+RiskManager.approve() -> one batch to the exchange under the request budget.
+
+What it never does: cross its own orders, take liquidity except reduce-only unwinds, open a position
+with a taker order, trade a market whose reference is stale or in conflict, or send anything while
+halted. Quotes rest until the price moves; there is no timer-driven cancel/replace.
+"""
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import logging
+import math
+import time
+from collections import deque
+from typing import Callable
+
+from . import config as cfgmod
+from .exchange import Exchange
+from .journal import Journal
+from .marketdata import LighterFeed
+from .markets import MarketSpec
+from .orders import Cancel, CancelAll, Fill, LiveOrder, Modify, Op, Place, Veto
+from .quoting import compute_quotes
+from .ratelimit import SlidingWindow
+from .reference import Reference, RefQuote
+from .risk import RiskManager, guard_reasons
+
+log = logging.getLogger("lbot.engine")
+CID_EPOCH_MS = 1_767_225_600_000        # 2026-01-01T00:00:00Z
+
+
+class VolEst:
+    """EWMA of squared fair-price moves, scaled to a 1-minute standard deviation in bps."""
+
+    def __init__(self, tau_s: float):
+        self.tau = max(1.0, tau_s)
+        self.var_per_s = 0.0
+        self.last: tuple[float, float] | None = None
+        self.n = 0
+
+    def update(self, t: float, fair: float) -> None:
+        if self.last is not None:
+            dt = t - self.last[0]
+            if dt > 0:
+                r = (fair / self.last[1] - 1.0) * 1e4
+                a = 1.0 - math.exp(-dt / self.tau)
+                self.var_per_s += a * (r * r / dt - self.var_per_s)
+                self.n += 1
+        self.last = (t, fair)
+
+    def sigma_bps(self, horizon_s: float = 60.0) -> float:
+        return math.sqrt(max(0.0, self.var_per_s) * horizon_s) if self.n >= 20 else 0.0
+
+
+class Engine:
+    def __init__(self, *, name: str, cfg: dict, mode: str, specs: dict[str, MarketSpec],
+                 feed: LighterFeed, ref: Reference, exchange: Exchange, risk: RiskManager,
+                 journal: Journal, limiter: SlidingWindow, variant: dict | None = None,
+                 clock: Callable[[], float] = time.time, observe_ref: bool = True):
+        self.name = name
+        self.cfg = cfg
+        self.mode = mode
+        self.specs = specs
+        self.feed = feed
+        self.ref = ref
+        self.ex = exchange
+        self.risk = risk
+        self.journal = journal
+        self.limiter = limiter
+        self.clock = clock
+        self.observe_ref = observe_ref
+        self.root = cfg["_root"]
+        self.rp = cfgmod.risk_params(cfg, variant)
+        self.qp = {s: cfgmod.quote_params(cfg, s, variant) for s in specs}
+        self.lim = cfg["limits"]
+        risk.view = self
+        self.vol = {s: VolEst(self.qp[s]["vol_window_s"]) for s in specs}
+        self._fair: dict[str, float | None] = {s: None for s in specs}
+        self._rq: dict[str, RefQuote | None] = {s: None for s in specs}
+        self._guards: dict[str, list[str]] = {s: ["start"] for s in specs}
+        self._bad_until: dict[str, float] = {s: 0.0 for s in specs}
+        self._pull_until: dict[tuple[str, bool], float] = {}
+        self._unwind_after: dict[str, float] = {s: 0.0 for s in specs}
+        self._cancel_all_at = 0.0
+        self._last_batch = 0.0
+        self._last_cid = 0
+        self._stop = False
+        self._errors = 0
+        self._markouts: deque = deque()
+        self.mo_sum: dict[int, float] = {}
+        self.mo_n: dict[int, int] = {}
+        self.edge_sum = 0.0
+        self.edge_n = 0
+        self.t_start = clock()
+        self.ticks = 0
+        self.up_ticks = {s: 0 for s in specs}          # ticks with both sides resting
+        self.live_ticks = {s: 0 for s in specs}
+        self.sent = {"place": 0, "modify": 0, "cancel": 0, "batches": 0}
+        self.deferred = 0
+        self.last_status = 0.0
+        self.max_abs_inv = {s: 0.0 for s in specs}
+        self.min_inv = {s: 0.0 for s in specs}
+        self.max_inv = {s: 0.0 for s in specs}
+        self.fills_n = 0
+        self.guard_secs: dict[str, float] = {}
+        self.disabled: set[str] = set()                 # console `quote off <market>`
+        exchange.on_fill = self._on_fill
+
+    # ------------------------------------------------------------------ RiskView
+    def now(self) -> float: return self.clock()
+    def fair(self, sym): return self._fair.get(sym)
+    def mark(self, sym): return self.feed.books[sym].mid
+    def pos_units(self, sym): return self.ex.pos_units(sym)
+    def live_orders(self, sym=None): return self.ex.live_orders(sym)
+    def equity(self): return self.ex.equity()
+    def liq_distance_pct(self, sym): return self.ex.liq_distance_pct(sym)
+    def guard_reasons(self, sym): return self._guards.get(sym, ["unknown"])
+    def order(self, cid): return self.ex.order(cid)
+
+    # ------------------------------------------------------------------ helpers
+    def new_cid(self) -> int:
+        c = (int(self.clock() * 1000) - CID_EPOCH_MS) * 1000
+        self._last_cid = max(self._last_cid + 1, c)
+        return self._last_cid
+
+    def inv_usd(self, sym: str) -> float:
+        m = self.mark(sym)
+        return self.pos_units(sym) * m if m else 0.0
+
+    def _on_fill(self, f: Fill) -> None:
+        fair = self._fair.get(f.symbol)
+        f = dataclasses.replace(f, fair=fair)
+        self.fills_n += 1
+        side = -1 if f.is_ask else 1
+        edge_bps = None
+        if fair and f.maker:
+            edge_bps = side * (fair - f.price) / f.price * 1e4
+            self.edge_sum += edge_bps
+            self.edge_n += 1
+        if self.cfg["paper"]["mark_outs_s"]:
+            for h in self.cfg["paper"]["mark_outs_s"]:
+                self._markouts.append((f.ts + h, h, f))
+        self.journal.write("fill", sym=f.symbol, side="sell" if f.is_ask else "buy", px=f.price,
+                           size=f.size, usd=round(f.price * f.size, 4), fee=f.fee_usd, cid=f.cid,
+                           maker=f.maker, fair=fair, edge_bps=edge_bps,
+                           pos=self.pos_units(f.symbol), engine=self.name)
+
+    def _process_markouts(self, now: float) -> None:
+        while self._markouts and self._markouts[0][0] <= now:
+            _, h, f = self._markouts.popleft()
+            mid = self.mark(f.symbol)
+            if not mid:
+                continue
+            side = -1 if f.is_ask else 1
+            mo = side * (mid - f.price) / f.price * 1e4
+            self.mo_sum[h] = self.mo_sum.get(h, 0.0) + mo
+            self.mo_n[h] = self.mo_n.get(h, 0) + 1
+            self.journal.write("markout", sym=f.symbol, h=h, bps=round(mo, 3), engine=self.name)
+
+    # ------------------------------------------------------------------ guards
+    def _eval_guards(self, sym: str, now: float) -> None:
+        bk = self.feed.books[sym]
+        if self.observe_ref and bk.ready and bk.mid:
+            self.ref.observe_lighter(sym, bk.mid)
+        rq = self.ref.quote(sym)
+        self._rq[sym] = rq
+        gp = {**self.rp, "max_div_bps_ref": self.cfg["ref"]["max_div_bps"]}
+        r = guard_reasons(book=bk, ref=rq, now=now, book_now=self.feed.clock(), p=gp,
+                          liq_distance_pct=self.liq_distance_pct(sym))
+        if sym in self.disabled:
+            r = ["disabled"] + r
+        prev = self._guards[sym]
+        if r:
+            self._bad_until[sym] = now + 3.0
+            self._guards[sym] = r
+        elif now < self._bad_until[sym]:
+            self._guards[sym] = ["hold"]
+        else:
+            self._guards[sym] = []
+        if bool(prev) != bool(self._guards[sym]) or (prev and self._guards[sym] and prev[0] != self._guards[sym][0]):
+            self.journal.write("guard", sym=sym, reasons=self._guards[sym], engine=self.name)
+            log.info("[%s] %s guard: %s", self.name, sym, self._guards[sym] or "clear")
+        for g in self._guards[sym]:
+            self.guard_secs[f"{sym}:{g}"] = self.guard_secs.get(f"{sym}:{g}", 0.0) + self.cfg["tick_ms"] / 1000
+        self._fair[sym] = rq.fair if (rq and not any(x for x in self._guards[sym] if x not in ("hold",))) else \
+            (rq.fair if rq else None)
+
+    # ------------------------------------------------------------------ planning
+    def _own(self, sym: str, is_ask: bool) -> list[LiveOrder]:
+        return sorted((o for o in self.live_orders(sym) if o.is_ask == is_ask and o.tag == "quote"),
+                      key=lambda o: o.created)
+
+    def plan_market(self, sym: str, now: float) -> tuple[list[Op], bool]:
+        """(ops, urgent) for one market."""
+        ops: list[Op] = []
+        orders = [o for o in self.live_orders(sym)]
+        guards = self._guards[sym]
+        if guards:
+            for o in orders:
+                if o.status != "cancelling" and o.tag == "quote":
+                    ops.append(Cancel(sym, o.cid))
+            return ops, True
+        fair = self._fair[sym]
+        bk = self.feed.books[sym]
+        mid = bk.mid
+        if fair is None or mid is None:
+            return ops, False
+        q = self.qp[sym]
+        self.vol[sym].update(now, fair)
+        # toxicity guard: the reference just jumped toward one of our quotes
+        mv = self.ref.move_bps(sym, q["pull_window_s"])
+        if mv >= q["pull_move_bps"]:
+            self._pull_until[(sym, True)] = now + q["pull_hold_s"]       # price rising: asks in danger
+        elif mv <= -q["pull_move_bps"]:
+            self._pull_until[(sym, False)] = now + q["pull_hold_s"]
+        pull_ask = now < self._pull_until.get((sym, True), 0.0)
+        pull_bid = now < self._pull_until.get((sym, False), 0.0)
+        inv = self.inv_usd(sym)
+        dec = compute_quotes(self.specs[sym], fair, bk.best_bid, bk.best_ask, inv, self.vol[sym].sigma_bps(),
+                             q, self.rp["max_inventory_usd"], self.rp["soft_inv_frac"], pull_bid, pull_ask)
+        urgent = False
+        for is_ask, tgt in ((False, dec.bid), (True, dec.ask)):
+            mine = self._own(sym, is_ask)
+            for extra in mine[1:]:                                   # never more than one per side
+                if extra.status != "cancelling":
+                    ops.append(Cancel(sym, extra.cid))
+            lo = mine[0] if mine else None
+            if lo is None:
+                if tgt is not None:
+                    ops.append(Place(sym, is_ask, tgt.price, tgt.size, self.new_cid(), "post_only", False, "quote"))
+                continue
+            if lo.status == "cancelling":
+                continue
+            if tgt is None:
+                ops.append(Cancel(sym, lo.cid))
+                urgent = urgent or (pull_ask if is_ask else pull_bid)
+                continue
+            if lo.status == "pending":
+                continue
+            # Asymmetric repricing: a quote that fair has moved TOWARD loses edge, so it follows
+            # quickly; one that fair has moved AWAY from only costs fill chance, so it waits until it
+            # is far off. This keeps updates (and the 60 req/min budget) for moves that matter.
+            sign = 1.0 if not is_ask else -1.0
+            danger_bps = sign * (lo.price - tgt.price) / fair * 1e4       # >0: quote now too close to fair
+            size_diff = abs(tgt.size - lo.size) / tgt.size
+            too_old = now - lo.modified > q["max_order_age_s"]
+            aggressive = ((not is_ask and lo.price > fair * (1 - q["min_edge_bps"] / 1e4) + 1e-9) or
+                          (is_ask and lo.price < fair * (1 + q["min_edge_bps"] / 1e4) - 1e-9))
+            if aggressive:
+                urgent = True
+            want = (danger_bps >= q["reprice_bps"] or -danger_bps >= q["reprice_far_bps"]
+                    or size_diff > 0.5 or too_old)
+            if want and (aggressive or now - lo.modified >= q["min_rest_s"]):
+                ops.append(Modify(sym, lo.cid, tgt.price, tgt.size, is_ask))
+        return ops, urgent
+
+    def plan_unwind(self, sym: str, now: float, *, full: bool = False) -> list[Op]:
+        """Reduce-only taker order, only when inventory is near the cap (or `full` = flatten).
+        Our own quotes on the side it would hit are cancelled FIRST, and the IOC is only sent once
+        none of them is left: an unwind must never trade against our own resting order."""
+        u = self.rp["unwind"]
+        if not full and not u["enabled"]:
+            return []
+        bk = self.feed.books[sym]
+        mid = bk.mid
+        if not bk.ready or mid is None or bk.crossed or self.feed.clock() - bk.updated > self.rp["book_stale_s"]:
+            return []
+        pos = self.pos_units(sym)
+        inv = pos * mid
+        cap = self.rp["max_inventory_usd"]
+        if full:
+            if abs(inv) < 1e-9 or abs(pos) < self.specs[sym].min_base:
+                return []
+            reduce_units = abs(pos)
+        else:
+            if abs(inv) < u["trigger_frac"] * cap:
+                return []
+            reduce_units = (abs(inv) - u["target_frac"] * cap) / mid
+        if now < self._unwind_after[sym]:
+            return []
+        sp = self.specs[sym]
+        size = min(sp.floor_sz(reduce_units), sp.floor_sz(abs(pos)))
+        if size < sp.min_base:
+            return []
+        is_ask = pos > 0                       # long -> sell
+        slip = u["max_slippage_bps"] * 0.5
+        limit = sp.floor_px(mid * (1 - slip / 1e4)) if is_ask else sp.ceil_px(mid * (1 + slip / 1e4))
+        opp = [o for o in self.live_orders(sym) if o.is_ask != is_ask]
+        if opp:
+            return [Cancel(sym, o.cid) for o in opp if o.status != "cancelling"]
+        # any quote on our own side stays: it cannot be hit by our sell
+        self._unwind_after[sym] = now + 30.0
+        return [Place(sym, is_ask, limit, size, self.new_cid(), "ioc", True, "flatten" if full else "unwind")]
+
+    # ------------------------------------------------------------------ dispatch
+    async def dispatch(self, ops: list[Op], *, urgent: bool, now: float) -> None:
+        if not ops:
+            return
+        approved = []
+        for op in sorted(ops, key=lambda o: 0 if isinstance(o, (Cancel, CancelAll)) else
+                         1 if isinstance(o, Modify) else 2):
+            try:
+                approved.append(self.risk.approve(op))
+            except Veto as v:
+                self.journal.write("veto", reason=v.reason, op=type(op).__name__,
+                                   sym=getattr(op, "symbol", None), engine=self.name)
+        if not approved:
+            return
+        only_cancels = all(isinstance(a.op, (Cancel, CancelAll)) for a in approved)
+        if not urgent and not only_cancels and now - self._last_batch < self.lim["min_batch_gap_s"]:
+            return
+        reserve = 0 if (urgent or only_cancels) else self.lim["reserve"]
+        if not self.limiter.try_acquire(1, reserve=reserve):
+            self.deferred += 1
+            return
+        self._last_batch = now
+        for chunk_start in range(0, len(approved), 12):
+            chunk = approved[chunk_start:chunk_start + 12]
+            rep = await self.ex.submit(chunk)
+            self.sent["batches"] += 1
+            for a, r in zip(chunk, rep.results):
+                kind = type(a.op).__name__.lower()
+                self.sent["cancel" if kind.startswith("cancel") else kind] += 1
+                self.journal.write("op", what=kind, sym=getattr(a.op, "symbol", None),
+                                   cid=getattr(a.op, "cid", None), px=getattr(a.op, "price", None),
+                                   size=getattr(a.op, "size", None),
+                                   side=("ask" if getattr(a.op, "is_ask", None) else "bid")
+                                   if hasattr(a.op, "is_ask") else None,
+                                   ok=r.ok, detail=r.detail, engine=self.name)
+            if rep.rate_limited:
+                n = self.limiter.note_breach()
+                self.risk.note_rate_breach(n)
+                break
+            if chunk_start + 12 < len(approved):
+                if not self.limiter.try_acquire(1, reserve=0):
+                    break
+
+    # ------------------------------------------------------------------ the tick
+    async def tick(self) -> None:
+        now = self.clock()
+        self.ticks += 1
+        if hasattr(self.ex, "advance"):
+            self.ex.advance(now)
+        eq = self.equity()
+        self.risk.tick_day(eq)
+        for sym in self.specs:
+            self._eval_guards(sym, now)
+        self._process_markouts(now)
+        for sym in self.specs:
+            iv = self.inv_usd(sym)
+            self.max_abs_inv[sym] = max(self.max_abs_inv[sym], abs(iv))
+            self.min_inv[sym] = min(self.min_inv[sym], iv)
+            self.max_inv[sym] = max(self.max_inv[sym], iv)
+        h = self.risk.halted()
+        if h is not None:
+            await self._halt_actions(h, now)
+            return
+        all_ops: list[Op] = []
+        urgent_any = False
+        for sym in self.specs:
+            ops, urgent = self.plan_market(sym, now)
+            all_ops += ops
+            urgent_any = urgent_any or urgent
+            unwind = self.plan_unwind(sym, now)
+            all_ops += unwind
+            urgent_any = urgent_any or bool(unwind)
+        # uptime bookkeeping
+        for sym in self.specs:
+            lo = self.live_orders(sym)
+            if any(o.tag == "quote" for o in lo):
+                self.live_ticks[sym] += 1
+            if any(o.tag == "quote" and o.is_ask and o.status == "open" for o in lo) and \
+                    any(o.tag == "quote" and not o.is_ask and o.status == "open" for o in lo):
+                self.up_ticks[sym] += 1
+        await self.dispatch(all_ops, urgent=urgent_any, now=now)
+        if now - self.last_status >= 30.0:
+            self.last_status = now
+            self.journal.write("status", **self.status_dict())
+
+    async def _halt_actions(self, h: tuple[str, bool], now: float) -> None:
+        reason, allow_reduce = h
+        live = [o for o in self.live_orders() if o.status != "cancelling"]
+        if live and now - self._cancel_all_at >= 5.0:
+            self._cancel_all_at = now
+            await self.dispatch([CancelAll(None)], urgent=True, now=now)
+        if allow_reduce and not self.live_orders():
+            ops: list[Op] = []
+            for sym in self.specs:
+                ops += self.plan_unwind(sym, now, full=True)
+            await self.dispatch(ops, urgent=True, now=now)
+        if now - self.last_status >= 30.0:
+            self.last_status = now
+            self.journal.write("status", halted=reason, **self.status_dict())
+
+    async def run(self) -> None:
+        tick_s = self.cfg["tick_ms"] / 1000.0
+        while not self._stop:
+            t0 = time.monotonic()
+            try:
+                await self.tick()
+                self._errors = 0
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                self._errors += 1
+                log.exception("[%s] tick failed (%d in a row)", self.name, self._errors)
+                self.journal.write("error", where="tick", err=repr(e)[:300], engine=self.name)
+                if self._errors >= 5 and not self.risk.paused:
+                    self.risk.paused = f"engine fault: {e!r}"[:120]
+                    log.error("[%s] PAUSED after repeated tick failures", self.name)
+            await asyncio.sleep(max(0.0, tick_s - (time.monotonic() - t0)))
+
+    def request_stop(self) -> None:
+        self._stop = True
+
+    async def shutdown(self, wait_s: float = 8.0) -> None:
+        """Cancel everything we have resting and wait (briefly) for the venue to confirm."""
+        self._stop = True
+        try:
+            if self.live_orders():
+                a = self.risk.approve(CancelAll(None))
+                await self.ex.submit([a])
+                t0 = time.monotonic()
+                while self.live_orders() and time.monotonic() - t0 < wait_s:
+                    if hasattr(self.ex, "advance"):
+                        self.ex.advance(self.clock())
+                    await asyncio.sleep(0.2)
+        except Exception:  # noqa: BLE001
+            log.exception("[%s] shutdown cancel-all failed", self.name)
+        self.journal.write("stop", **self.status_dict())
+
+    # ------------------------------------------------------------------ reporting
+    def status_dict(self) -> dict:
+        eq = self.equity()
+        marks = {s: self.mark(s) for s in self.specs}
+        dt = max(1e-9, self.clock() - self.t_start)
+        d = {
+            "engine": self.name, "mode": self.mode, "uptime_s": round(dt),
+            "equity": None if eq is None else round(eq, 4),
+            "day_pnl": None if self.risk.day_pnl(eq) is None else round(self.risk.day_pnl(eq), 4),
+            "inv_usd": {s: round(self.inv_usd(s), 2) for s in self.specs},
+            "guards": {s: g for s, g in self._guards.items() if g},
+            "fills": self.fills_n, "sent": dict(self.sent), "deferred": self.deferred,
+            "req_used_60s": self.limiter.used(), "vetoes": dict(self.risk.vetoes),
+            "up_pct": {s: round(100 * self.up_ticks[s] / max(1, self.ticks), 1) for s in self.specs},
+        }
+        if hasattr(self.ex, "book"):
+            d["volume_usd"] = round(self.ex.book.volume(), 2)
+            d["pnl_net"] = round(self.ex.book.net_pnl({s: m for s, m in marks.items() if m}), 4)
+            d["realized"] = round(sum(p.realized for p in self.ex.book.pos.values()), 4)
+            d["fees"] = round(sum(p.fees for p in self.ex.book.pos.values()), 4)
+        return d
+
+    def status_line(self) -> str:
+        d = self.status_dict()
+        h = self.risk.halted()
+        inv = " ".join(f"{s}:{v:+.0f}" for s, v in d["inv_usd"].items())
+        return (f"[{self.name}] {'HALTED ' + h[0] if h else 'quoting'} eq={d['equity']} "
+                f"day={d['day_pnl']} inv[{inv}] fills={d['fills']} req60={d['req_used_60s']} "
+                f"guards={d['guards'] or '-'}")

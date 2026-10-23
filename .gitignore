@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+logs/
+state/
+STOP
+*.lnk
+config.yaml
+tmp/

@@ -1,0 +1,65 @@
+"""The four Lighter exchanges the bot can talk to, with everything that must travel together:
+base URL, WebSocket URL, signing chain id, and whether orders there cost real money.
+
+Lighter on Robinhood Chain is a SEPARATE exchange from Lighter mainnet (own accounts, keys, market
+ids, collateral). Its testnet shares chain id 300 with the mainnet testnet, so the chain id alone
+cannot tell the two apart: `sentinel` market ids (read from orderBookDetails at startup) do.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Env:
+    name: str
+    rest: str
+    ws: str
+    chain_id: int
+    real_money: bool
+    collateral: str
+    sentinel: dict          # symbol -> market_id that MUST match orderBookDetails, or we refuse to run
+    maker_delay_ms: int     # Standard-tier post-only delay (docs: mainnet 0, RH 200)
+    cancel_delay_ms: int
+    taker_delay_ms: int
+
+
+ENVS: dict[str, Env] = {
+    "testnet": Env("testnet", "https://testnet.zklighter.elliot.ai",
+                   "wss://testnet.zklighter.elliot.ai/stream", 300, False, "USDC",
+                   {"ETH": 4095, "BTC": 4096, "SOL": 4097}, 0, 300, 300),
+    "rh_testnet": Env("rh_testnet", "https://api.rh-testnet.lighter.xyz",
+                      "wss://api.rh-testnet.lighter.xyz/stream", 300, False, "USDG",
+                      {"ETH": 4095, "BTC": 4096, "SOL": 4097}, 200, 200, 300),
+    "rh": Env("rh", "https://api.rh.lighter.xyz", "wss://api.rh.lighter.xyz/stream",
+              466324, True, "USDG", {"ETH": 0, "BTC": 1, "SOL": 3}, 200, 200, 300),
+    "mainnet": Env("mainnet", "https://mainnet.zklighter.elliot.ai",
+                   "wss://mainnet.zklighter.elliot.ai/stream", 304, True, "USDC",
+                   {"ETH": 0, "BTC": 1, "SOL": 2}, 0, 300, 300),
+}
+
+REAL_ENVS = frozenset(n for n, e in ENVS.items() if e.real_money)
+TEST_ENVS = frozenset(n for n, e in ENVS.items() if not e.real_money)
+
+
+class EnvError(Exception):
+    """Config, credentials and exchange do not agree: refuse to start."""
+
+
+def get_env(name: str) -> Env:
+    try:
+        return ENVS[name]
+    except KeyError:
+        raise EnvError(f"unknown env {name!r}; choose one of {sorted(ENVS)}") from None
+
+
+def check_sentinels(env: Env, details: list[dict]) -> None:
+    """Every sentinel symbol must exist with exactly the expected market id on this exchange."""
+    by_sym = {d.get("symbol"): d for d in details if d.get("market_type", "perp") == "perp"}
+    for sym, want in env.sentinel.items():
+        d = by_sym.get(sym)
+        if d is None:
+            raise EnvError(f"{env.name}: sentinel market {sym} not listed; is this really {env.name}?")
+        if int(d["market_id"]) != want:
+            raise EnvError(f"{env.name}: {sym} has market_id {d['market_id']}, expected {want}; "
+                           f"this is not the {env.name} exchange")

@@ -1,0 +1,221 @@
+"""Wiring: builds feed, reference, exchange, risk and engines for a mode, and runs them.
+
+paper    reads PUBLIC data only (no account, no keys), simulates fills against the real tape
+testnet  signs and sends real orders to a TEST exchange with test credentials from .env
+live     the same code against a real-money exchange; refuses unless BOTH live keys are present
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import signal
+import sys
+import time
+from pathlib import Path
+
+import aiohttp
+
+from . import config as cfgmod
+from . import singleton
+from .config import Creds, check_creds_match, check_live_gate, install_secret_filter
+from .console import Console
+from .engine import Engine
+from .envs import Env, EnvError, get_env
+from .journal import Journal
+from .marketdata import LighterFeed, Rest, load_specs
+from .paper import PaperExchange
+from .ratelimit import SlidingWindow
+from .reference import Reference, build_sources
+from .risk import DayStore, RiskManager
+
+log = logging.getLogger("lbot.app")
+
+
+def setup_logging(root: Path, mode: str) -> None:
+    logs = root / "logs"
+    logs.mkdir(exist_ok=True)
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    h1 = logging.FileHandler(logs / "bot.log", encoding="utf-8")
+    h1.setFormatter(fmt)
+    h2 = logging.StreamHandler(sys.stderr if sys.stderr else None)
+    h2.setFormatter(fmt)
+    rl = logging.getLogger()
+    rl.handlers.clear()
+    rl.setLevel(logging.INFO)
+    rl.addHandler(h1)
+    if sys.stderr is not None:
+        rl.addHandler(h2)
+    logging.getLogger("websockets").setLevel(logging.WARNING)
+    logging.getLogger("asyncio").setLevel(logging.WARNING)
+
+
+class App:
+    def __init__(self, cfg: dict, mode: str, live_flag: bool):
+        self.cfg = cfg
+        self.mode = mode
+        self.live_flag = live_flag
+        self.root = Path(cfg["_root"])
+        self.engines: dict[str, Engine] = {}
+        self.journal: Journal = Journal(self.root / "logs" / mode, prefix="app")
+        self.feed: LighterFeed | None = None
+        self.ref: Reference | None = None
+        self.tasks: list[asyncio.Task] = []
+        self.stop_event = asyncio.Event()
+        self.creds: Creds | None = None
+        self.extra_stoppers: list = []
+
+    # ------------------------------------------------------------------ build
+    def _reference(self) -> Reference:
+        r = self.cfg["ref"]
+        return Reference(r["sources"], r["max_age_s"], r["max_div_bps"], r["basis_tau_s"], r["basis_max_bps"])
+
+    async def build(self) -> None:
+        cfg, mode = self.cfg, self.mode
+        env = get_env(cfg["env"])
+        check_live_gate(cfg, mode, self.live_flag)          # raises unless the right keys are present
+        if mode != "paper":
+            self.creds = cfgmod.load_creds(self.root)
+            check_creds_match(cfg, self.creds)
+            install_secret_filter(self.creds)
+        else:
+            install_secret_filter(None)
+        if not singleton.acquire(singleton.BOT[mode]):
+            raise EnvError(f"another {mode} bot is already running on this machine (named mutex held)")
+        readonly = bool(mode == "paper" and cfg["paper"]["readonly_ws"])
+        async with Rest(env.rest) as rest:
+            specs = await load_specs(rest, env, cfg["markets"])
+        self.specs = specs
+        self.feed = LighterFeed(env, specs, readonly=readonly)
+        self.ref = self._reference()
+        self.sources = build_sources(self.ref, cfg["ref"], cfg["markets"])
+        if mode == "paper":
+            self._build_paper(env)
+        else:
+            await self._build_exchange(env)
+
+    def _build_paper(self, env: Env) -> None:
+        cfg = self.cfg
+        pc = cfg["paper"]
+        lat_p = (pc["latency_place_ms"] if pc["latency_place_ms"] is not None else env.maker_delay_ms + 100) / 1000
+        lat_c = (pc["latency_cancel_ms"] if pc["latency_cancel_ms"] is not None else env.cancel_delay_ms + 100) / 1000
+        lat_t = (env.taker_delay_ms + 100) / 1000
+        variants = pc["variants"] or [{"name": "base"}]
+        for i, v in enumerate(variants):
+            name = v.get("name", f"v{i}")
+            ex = PaperExchange(self.feed, self.specs, cfg["capital_usd"], lat_p, lat_c, pc["fee_bps"],
+                               latency_taker_s=lat_t)
+            risk = RiskManager(cfgmod.risk_params(cfg, v), cfg["capital_usd"], self.specs, self.root)
+            j = Journal(self.root / "logs" / "paper", prefix=name)
+            lim = SlidingWindow(cfg["limits"]["requests_per_min"])
+            eng = Engine(name=name, cfg=cfg, mode="paper", specs=self.specs, feed=self.feed, ref=self.ref,
+                         exchange=ex, risk=risk, journal=j, limiter=lim, variant=v, observe_ref=(i == 0))
+            self.feed.on_trades.append(ex.on_trades)
+            self.feed.on_book.append(ex.on_book)
+            self.engines[name] = eng
+            j.write("start", engine=name, mode="paper", env=env.name, variant=v, markets=list(self.specs),
+                    capital=cfg["capital_usd"], lat_place=lat_p, lat_cancel=lat_c)
+
+    async def _build_exchange(self, env: Env) -> None:
+        from .lighter_exchange import LighterExchange          # lazy: paper never imports the SDK
+        cfg = self.cfg
+        lim = SlidingWindow(cfg["limits"]["requests_per_min"])
+        rest = Rest(env.rest, limiter=lim)
+        await rest.__aenter__()
+        self.extra_stoppers.append(rest.close)
+        ex = LighterExchange(env=env, creds=self.creds, specs=self.specs, feed=self.feed, rest=rest,
+                             limiter=lim, cfg=cfg, mode=self.mode)
+        await ex.start()
+        self.extra_stoppers.append(ex.stop)
+        day = DayStore(self.root / "state" / f"day-{self.mode}-{env.name}.json")
+        risk = RiskManager(cfgmod.risk_params(cfg), cfg["capital_usd"], self.specs, self.root, day_store=day)
+        j = Journal(self.root / "logs" / self.mode, prefix="main")
+        eng = Engine(name="main", cfg=cfg, mode=self.mode, specs=self.specs, feed=self.feed, ref=self.ref,
+                     exchange=ex, risk=risk, journal=j, limiter=lim)
+        self.engines["main"] = eng
+        j.write("start", engine="main", mode=self.mode, env=env.name, markets=list(self.specs),
+                capital=cfg["capital_usd"], account=self.creds.account_index, api_key_index=self.creds.api_key_index)
+
+    # ------------------------------------------------------------------ run
+    async def run(self, hours: float | None = None) -> None:
+        await self.build()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, self.stop_event.set)
+            except (NotImplementedError, RuntimeError):
+                pass
+        self.tasks = [asyncio.create_task(self.feed.run(), name="feed")]
+        self.tasks += [asyncio.create_task(s.run(), name=f"ref-{s.name}") for s in self.sources]
+        if not await self.feed.wait_ready(40.0):
+            raise EnvError("order books did not arrive within 40 s; check connectivity")
+        log.info("market data ready for %s on %s (%s)", list(self.specs), self.cfg["env"], self.mode)
+        for eng in self.engines.values():
+            self.tasks.append(asyncio.create_task(eng.run(), name=f"engine-{eng.name}"))
+        self.tasks.append(asyncio.create_task(Console().run(self), name="console"))
+        self.tasks.append(asyncio.create_task(self._heartbeat(), name="heartbeat"))
+        if self.mode == "paper":
+            self.tasks.append(asyncio.create_task(self._paper_report_loop(), name="report"))
+        deadline = time.monotonic() + hours * 3600 if hours else None
+        try:
+            while not self.stop_event.is_set():
+                await asyncio.sleep(0.5)
+                if deadline and time.monotonic() >= deadline:
+                    log.info("requested run length reached; stopping")
+                    break
+                if any(t.done() and t.get_name().startswith(("feed", "engine")) for t in self.tasks):
+                    bad = [t for t in self.tasks if t.done() and t.get_name().startswith(("feed", "engine"))]
+                    for t in bad:
+                        log.error("task %s ended: %r", t.get_name(), t.exception() if not t.cancelled() else "cancelled")
+                    break
+        finally:
+            await self.shutdown()
+
+    async def _heartbeat(self) -> None:
+        """One status line to bot.log every 30 s (the supervisor watches this file's mtime)."""
+        while True:
+            await asyncio.sleep(30)
+            for e in self.engines.values():
+                log.info(e.status_line())
+
+    async def _paper_report_loop(self) -> None:
+        from .report import write_paper_summary
+        while True:
+            await asyncio.sleep(60)
+            try:
+                write_paper_summary(self)
+            except Exception:  # noqa: BLE001
+                log.exception("paper summary failed")
+
+    async def shutdown(self) -> None:
+        log.info("shutting down")
+        for e in self.engines.values():
+            e.request_stop()
+        for e in self.engines.values():
+            try:
+                await e.shutdown()
+            except Exception:  # noqa: BLE001
+                log.exception("engine shutdown")
+        if self.feed:
+            self.feed.stop()
+        for s in getattr(self, "sources", []):
+            s.stop()
+        for t in self.tasks:
+            t.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
+        for fn in self.extra_stoppers:
+            try:
+                r = fn()
+                if asyncio.iscoroutine(r):
+                    await r
+            except Exception:  # noqa: BLE001
+                log.exception("stopper")
+        if self.mode == "paper":
+            try:
+                from .report import write_paper_summary
+                write_paper_summary(self, final=True)
+            except Exception:  # noqa: BLE001
+                log.exception("final paper summary failed")
+        for e in self.engines.values():
+            e.journal.close()
+        self.journal.close()
