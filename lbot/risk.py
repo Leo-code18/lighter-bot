@@ -288,21 +288,24 @@ class RiskManager:
                 if (not is_ask and price >= o.price) or (is_ask and price <= o.price):
                     raise self._veto("self-cross")
         if not reduce_only:
+            # Caps bind on the WORST case: every resting order on one side filling. An order that does not
+            # raise that worst case (a reducing quote) is always allowed, even while the account is over a
+            # cap; otherwise an over-cap account could never quote its way back down.
+            before = self._worst_abs_usd(sym, exclude_cid=cid)
             own = self._worst_abs_usd(sym, is_ask, notional, exclude_cid=cid)
-            if own > self.p["max_inventory_usd"] + 1e-6:
-                raise self._veto("max-inventory")
-            gross = own
-            for other in self.specs:
-                if other != sym:
-                    gross += self._worst_abs_usd(other)
-            if gross > self.p["max_gross_usd"] + 1e-6:
-                raise self._veto("max-gross")
-            eq = v.equity()
-            if eq is None or eq <= 0:
-                raise self._veto("no-equity")
-            if gross / eq > self.p["leverage_cap"] + 1e-9:
-                raise self._veto("leverage-cap")
-            ld = v.liq_distance_pct(sym)
-            if ld is not None and ld < self.p["min_liq_distance_pct"]:
-                raise self._veto("liq-distance")
+            adds = own > before + 1e-9
+            if adds:
+                if own > self.p["max_inventory_usd"] + 1e-6:
+                    raise self._veto("max-inventory")
+                gross = own + sum(self._worst_abs_usd(o) for o in self.specs if o != sym)
+                if gross > self.p["max_gross_usd"] + 1e-6:
+                    raise self._veto("max-gross")
+                eq = v.equity()
+                if eq is None or eq <= 0:
+                    raise self._veto("no-equity")
+                if gross / eq > self.p["leverage_cap"] + 1e-9:
+                    raise self._veto("leverage-cap")
+                ld = v.liq_distance_pct(sym)
+                if ld is not None and ld < self.p["min_liq_distance_pct"]:
+                    raise self._veto("liq-distance")
         return _mint(op, tag)

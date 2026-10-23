@@ -69,7 +69,8 @@ class App:
     # ------------------------------------------------------------------ build
     def _reference(self) -> Reference:
         r = self.cfg["ref"]
-        return Reference(r["sources"], r["max_age_s"], r["max_div_bps"], r["basis_tau_s"], r["basis_max_bps"])
+        return Reference(r["sources"], r["max_age_s"], r["max_div_bps"], r["basis_tau_s"], r["basis_max_bps"],
+                         mode=r.get("mode", "first"))
 
     async def build(self) -> None:
         cfg, mode = self.cfg, self.mode

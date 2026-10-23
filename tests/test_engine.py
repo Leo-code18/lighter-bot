@@ -253,3 +253,20 @@ async def test_engine_tick_failures_pause_the_bot(feed, cfg, clock):
     eng.request_stop()
     await task
     assert eng.risk.paused and "engine fault" in eng.risk.paused
+
+
+
+@pytest.mark.asyncio
+async def test_over_budget_account_keeps_quoting_its_way_down(feed, cfg, clock):
+    """Regression (paper run 1, variant w1): with every market long and gross over budget the engine
+    froze (no quotes at all, vetoes every tick). It must keep quoting the reducing side."""
+    eng = build_engine(cfg, feed, clock)
+    await settle(eng, clock, feed, 25)
+    for sym, usd in (("BTC", 172.0), ("ETH", 160.0), ("SOL", 130.0)):
+        mid = feed.books[sym].mid
+        eng.ex.book.apply(Fill(sym, False, mid, usd / mid, clock.t, 0))
+    await settle(eng, clock, feed, 40)
+    for sym in ("BTC", "ETH", "SOL"):
+        bid, ask = quotes(eng, sym)
+        assert ask and ask[0].status == "open", sym                    # the selling side is live
+        assert not bid, sym                                             # nothing adds

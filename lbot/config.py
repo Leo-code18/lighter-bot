@@ -26,7 +26,9 @@ DEFAULTS: dict = {
     "capital_usd": 500.0,          # the pilot cap; every limit below is sized against this
     "tick_ms": 200,                # strategy evaluation period per market
     "ref": {
-        "sources": ["binance", "hyperliquid"],
+        "sources": ["binance", "hyperliquid"],   # order matters in mode `first`
+        "mode": "first",           # first: Binance prices, Hyperliquid cross-checks (its bbo stream is too
+                                   # slow to lead: lead-lag study in docs/design.md); mean: average both
         "max_age_s": 3.0,          # a source silent this long is dropped
         "max_div_bps": 12.0,       # two live sources further apart than this: stop quoting
         "basis_tau_s": 120.0,      # EMA time constant of lighter_mid / reference_mid

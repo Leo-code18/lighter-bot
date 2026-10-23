@@ -34,8 +34,11 @@ class RefQuote:
 
 class Reference:
     def __init__(self, sources: list[str], max_age_s: float, max_div_bps: float, basis_tau_s: float,
-                 basis_max_bps: float, warm_s: float = 20.0, clock: Callable[[], float] = time.time):
+                 basis_max_bps: float, warm_s: float = 20.0, clock: Callable[[], float] = time.time,
+                 mode: str = "first"):
         self.sources = sources
+        self.mode = mode            # first: fair from the first fresh source in `sources` order, the
+                                    # others only cross-check it; mean: average of all fresh sources
         self.max_age_s = max_age_s
         self.max_div_bps = max_div_bps
         self.tau = basis_tau_s
@@ -102,12 +105,14 @@ class Reference:
         if not ests:
             return None
         vals = [e[0] for e in ests]
-        fair = sum(vals) / len(vals)
+        fair = vals[0] if self.mode == "first" else sum(vals) / len(vals)
         div = (max(vals) - min(vals)) / fair * 1e4 if len(vals) > 1 else 0.0
-        return RefQuote(fair, len(ests), max(e[1] for e in ests), div, basis_bps, warm)
+        age = ests[0][1] if self.mode == "first" else max(e[1] for e in ests)
+        return RefQuote(fair, len(ests), age, div, basis_bps, warm)
 
     def move_bps(self, sym: str, window_s: float) -> float:
-        """Largest signed move (bps) of any source's raw mid over the last `window_s`."""
+        """Signed move (bps) of the reference over the last `window_s`: the first fresh source in `first`
+        mode, the largest of any source in `mean` mode."""
         now = self.clock()
         best = 0.0
         for src in self.sources:
@@ -122,6 +127,8 @@ class Reference:
             if past is None:
                 continue
             mv = (h[-1][1] - past) / past * 1e4
+            if self.mode == "first":
+                return mv
             if abs(mv) > abs(best):
                 best = mv
         return best

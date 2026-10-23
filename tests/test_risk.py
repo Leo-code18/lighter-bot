@@ -346,3 +346,23 @@ def test_rebase_after_a_deposit_but_never_to_escape_the_loss_halt(cfg, clock, tm
     assert r.halted()
     assert "refused" in r.rebase(884.0)
     assert r.start_equity == 900.0
+
+
+def test_reducing_quote_allowed_while_over_the_cap(rm):
+    """Regression (paper run 1): long $172 with an $80 resting bid is over the $200 worst-case cap; the
+    selling quote that brings it down must still be allowed, the buying one must not."""
+    rm.view.pos["BTC"] = 172.0 / 80000.0
+    rm.view.add(10, "BTC", False, 79900.0, 0.001)
+    rm.approve(P(is_ask=True, price=80100.0, size=0.001, cid=2))
+    with pytest.raises(Veto):
+        rm.approve(P(price=79800.0, size=0.0005, cid=3))
+
+
+def test_reducing_quote_allowed_while_over_gross(rm):
+    rm.view.pos["ETH"] = 170.0 / 2400.0
+    rm.view.pos["SOL"] = 170.0 / 100.0
+    rm.view.pos["BTC"] = 80.0 / 80000.0                 # gross $420 > $400 already
+    rm.approve(P(is_ask=True, price=80100.0, size=0.0005, cid=2))      # selling BTC lowers it: fine
+    with pytest.raises(Veto) as e:
+        rm.approve(P(price=79900.0, size=0.0005, cid=3))               # buying more is not
+    assert e.value.reason in ("max-gross", "max-inventory")
