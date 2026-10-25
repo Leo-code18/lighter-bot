@@ -37,11 +37,13 @@ processes its sessions started when it restarts.
 
 | Want | Do |
 |---|---|
-| Status / positions / quotes / risk | `.venv\Scripts\python.exe -m lbot.ctl status` (`pos`, `quotes`, `risk`) |
+| Status / positions / quotes / risk | `.venv\Scripts\python.exe -m lbot.ctl status` (`pos`, `quotes`, `risk`). With more than one bot running add `--to live` / `--to testnet` / `--to paper-rh` |
 | Pause + cancel all | `... -m lbot.ctl kill`, then `... resume` |
 | Exit every position (reduce-only) | `... -m lbot.ctl flatten` |
 | Hard stop | create a file named `STOP` in this folder |
-| After a deposit/withdrawal | `... -m lbot.ctl rebase` (today's loss limit counts from the new equity) |
+| Deposit / withdraw | `flatten`, wait until `pos` is flat, move the money, `rebase`, `resume` (rebase is refused unless paused, flat and with no orders, so it can never hide a trading loss) |
+
+Logs: `logsot-<channel>.log` (channel = `live`, `testnet`, `paper-rh`, `paper-testnet`), journals in `logs\<mode>\`.
 
 ## Layout
 
