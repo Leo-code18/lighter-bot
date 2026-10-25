@@ -56,6 +56,10 @@ def main(argv=None) -> int:
         return 0
 
     if a.cmd == "selftest":
+        from .envs import ENVS
+        if cfg["env"] in ENVS and ENVS[cfg["env"]].venue == "txflow":
+            from .txflow_selftest import run_txflow_selftest
+            return asyncio.run(run_txflow_selftest(cfg))
         from .selftest import run_selftest
         return asyncio.run(run_selftest(cfg))
 

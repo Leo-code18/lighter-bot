@@ -81,7 +81,8 @@ class App:
         env = get_env(cfg["env"])
         check_live_gate(cfg, mode, self.live_flag)          # raises unless the right keys are present
         if mode != "paper":
-            self.creds = cfgmod.load_creds(self.root)
+            self.creds = (cfgmod.load_txflow_creds(self.root) if env.venue == "txflow"
+                          else cfgmod.load_creds(self.root))
             check_creds_match(cfg, self.creds)
             install_secret_filter(self.creds)
         else:
@@ -141,6 +142,8 @@ class App:
                     taker_fee_bps=taker_fee)
 
     async def _build_exchange(self, env: Env) -> None:
+        if env.venue == "txflow":
+            return await self._build_txflow_exchange(env)
         from .lighter_exchange import LighterExchange          # lazy: paper never imports the SDK
         from .signer_port import SignError
         cfg = self.cfg
@@ -167,6 +170,33 @@ class App:
         self.engines["main"] = eng
         j.write("start", engine="main", mode=self.mode, env=env.name, markets=list(self.specs),
                 capital=cfg["capital_usd"], account=self.creds.account_index, api_key_index=self.creds.api_key_index)
+
+    async def _build_txflow_exchange(self, env: Env) -> None:
+        from .txflow_exchange import TxFlowExchange
+        from .txflow_signer import SignError
+        cfg = self.cfg
+        lim = SlidingWindow(cfg["limits"]["requests_per_min"])
+        # live_ok is True only here, on the live path, after check_live_gate passed in build()
+        ex = TxFlowExchange(env=env, creds=self.creds, specs=self.specs, feed=self.feed, cfg=cfg, mode=self.mode,
+                            live_ok=(self.mode == "live"))
+        acct = self.creds.account
+        day = DayStore(self.root / "state" / f"day-{self.mode}-{env.name}-{acct[:8]}{acct[-4:]}.json")
+        risk = RiskManager(cfgmod.risk_params(cfg), cfg["capital_usd"], self.specs, self.root, day_store=day)
+        ex.approver = risk.approve            # wired BEFORE start(): orphan cancels at startup need the gate
+        ex.halt_check = risk.halted
+        self.extra_stoppers.append(ex.stop)
+        try:
+            await ex.start()
+        except SignError as e:                                 # wrong agent / account / eligibility
+            raise EnvError(str(e)) from None
+        j = Journal(self.root / "logs" / self.mode, prefix="main")
+        eng = Engine(name="main", cfg=cfg, mode=self.mode, specs=self.specs, feed=self.feed, ref=self.ref,
+                     exchange=ex, risk=risk, journal=j, limiter=lim)
+        self.engines["main"] = eng
+        j.write("start", engine="main", mode=self.mode, env=env.name, markets=list(self.specs),
+                capital=cfg["capital_usd"], account=f"{acct[:6]}...{acct[-4:]}",
+                agent=f"{ex.agent_address[:6]}...{ex.agent_address[-4:]}",
+                permission_reference=(cfg.get("txflow") or {}).get("permission_reference") or None)
 
     # ------------------------------------------------------------------ run
     async def run(self, hours: float | None = None) -> None:
