@@ -23,6 +23,7 @@ import aiohttp
 import websockets
 
 from .envs import EnvError
+from .marketdata import Trade
 from .markets import Book, MarketSpec
 
 log = logging.getLogger("lbot.hl")
@@ -163,7 +164,8 @@ class HlFeed:
         self.last_msg = 0.0
         self.reconnects = 0
         self._nonce = 0
-        self.on_trades: list[Callable] = []            # unused: hedges are IOC, filled by walking the book
+        self.on_trades: list[Callable] = []            # paper: resting maker hedges fill only on real trades
+        self._tids: set[int] = set()
         self.on_book: list[Callable[[str], None]] = []
         self.on_raw: list[Callable[[dict], None]] = []
         self._stop = False
@@ -183,6 +185,23 @@ class HlFeed:
             self.books[sym].snapshot({"bids": bids, "asks": asks, "nonce": self._nonce}, now)
             for cb in self.on_book:
                 cb(sym)
+        elif ch == "trades" and isinstance(data, list):
+            per: dict[str, list[Trade]] = {}
+            for t in data:
+                sym, tid = t.get("coin"), int(t.get("tid", 0))
+                if sym not in self.specs or tid in self._tids:
+                    continue
+                self._tids.add(tid)
+                users = (t.get("users") or ["", ""]) + ["", ""]
+                # `side` is the TAKER's side ("B" printed at the ask in a 25 Oct sample of 82 trades)
+                per.setdefault(sym, []).append(Trade(
+                    symbol=sym, trade_id=tid, price=float(t["px"]), size=float(t["sz"]), ts_ms=int(t.get("time", 0)),
+                    taker_is_buy=t.get("side") == "B", ask_account=users[1], bid_account=users[0]))
+            if len(self._tids) > 20000:
+                self._tids = set(sorted(self._tids)[-10000:])
+            for sym, trs in per.items():
+                for cb in self.on_trades:
+                    cb(sym, trs)
         elif ch == "activeAssetCtx" and isinstance(data, dict):
             sym = data.get("coin")
             if sym in self.specs:
@@ -208,6 +227,7 @@ class HlFeed:
         subs = []
         for s in self.specs:
             subs.append({"type": "l2Book", "coin": s})
+            subs.append({"type": "trades", "coin": s})
             subs.append({"type": "activeAssetCtx", "coin": s})
         return subs
 

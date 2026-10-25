@@ -21,6 +21,9 @@ import statistics
 import sys
 import time
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 TX = "https://rpc.txflow.com/info"
 HL = "https://api.hyperliquid.xyz/info"
@@ -109,7 +112,11 @@ def main(argv=None) -> int:
     ap.add_argument("--hl-slip-bps", type=float, default=0.5, help="HL half-spread + impact per hedge")
     ap.add_argument("--legging-bps", type=float, default=1.0, help="price drift between TxFlow fill and HL hedge")
     ap.add_argument("--platform-fee-bps", type=float, default=3.0, help="average fee the platform earns per $ volume")
+    ap.add_argument("--carry-first", action="store_true",
+                    help="the redesign's view: carry vs cost per market, with the shipped dn config")
     a = ap.parse_args(argv)
+    if a.carry_first:
+        return carry_first(snapshot())
     snap = snapshot()
     rows = market_rows(snap)
     when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(snap["t"]))
@@ -140,6 +147,43 @@ def main(argv=None) -> int:
         print(f"| {name} | {per_week:g} | ${m0['vol_wk']:,.0f} | ${m0['trade_cost']:.2f} | "
               f"{p['volume']:.0f} / {p['OI']:.0f} / {p['fees']:.0f} / **{p['blend']:.0f}** | "
               f"**${cpp0:.2f}** | ${cpp1:.2f} (carry ${m1['carry']:.2f}/wk) |")
+    return 0
+
+
+def carry_first(snap: dict) -> int:
+    """Per market: what the carry earns per day vs what a maker round trip costs per day when amortised over the
+    planner's horizon, at the notional the planner would give one market. Uses the shipped config (dn_config)."""
+    from lbot.strategies.dn_config import default_config
+    from lbot.strategies.delta_neutral import one_way_cost_bps
+    cfg = default_config()
+    d = cfg["dn"]
+    one_way = one_way_cost_bps(d)
+    horizon = float(d["carry"]["horizon_h"])
+    total = min(d["notional_usd"], cfg["capital_usd"] * cfg["risk"]["leverage_cap"] * 0.95)
+    per_mkt = total * d["alloc"]["max_weight"]
+    need = 2 * one_way / 100 / horizon                     # %/h a market must carry to pay its round trip
+    rows = market_rows(snap)
+    when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(snap["t"]))
+    print(f"### Carry first ({when}): ${per_mkt:,.0f} per market (max weight), one way {one_way:.2f} bps "
+          f"(maker-first hedge, {d['costs_bps']['hedge_taker_share']:.0%} escalated), horizon {horizon:.0f} h\n")
+    print(f"A market qualifies when its carry is >= {need:.5f} %/h.\n")
+    print("| Market | Carry %/h (live) | Carry $/day | Round trip $ | Cost $/day over the horizon | Net $/day "
+          "before points | Break-even hold | Qualifies |")
+    print("|---|---|---|---|---|---|---|---|")
+    any_pos = False
+    for r in rows:
+        c = r["carry"]
+        carry_day = per_mkt * c / 100 * 24
+        rt = per_mkt * 2 * one_way / 1e4
+        cost_day = rt / (horizon / 24)
+        net = carry_day - cost_day
+        be = rt / (per_mkt * c / 100) if c > 0 else float("inf")
+        ok = c >= need
+        any_pos = any_pos or ok
+        print(f"| {r['sym']} | {c:.5f} ({r['dir'].split(' / ')[0]}) | ${carry_day:.2f} | ${rt:.2f} | ${cost_day:.2f} | "
+              f"**${net:+.2f}** | {'never' if be == float('inf') else f'{be:.0f} h'} | {'yes' if ok else 'no'} |")
+    print(f"\nNet-positive before points right now: {'YES' if any_pos else 'NO'} (live funding snapshot; TxFlow "
+          f"publishes no funding history, so persistence is unknown until the paper runs record it)")
     return 0
 
 

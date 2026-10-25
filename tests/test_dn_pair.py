@@ -202,7 +202,7 @@ async def test_hedge_gate_rules(tmp_path, clock):
         (Place("BTC", False, mid * 1.0005, n, 2, tif="ioc", tag="hedge"), "hedge-wrong-way"),
         (Place("BTC", True, mid * 0.9995, n * 3, 3, tif="ioc", tag="hedge"), "hedge-overshoot"),
         (Place("BTC", True, mid * 0.98, n, 4, tif="ioc", tag="hedge"), "hedge-slippage"),
-        (Place("BTC", True, mid * 0.9995, n, 5, tif="post_only", tag="hedge"), "hedge-must-be-ioc"),
+        (Place("BTC", True, mid * 0.9995, n, 5, tif="gtc", tag="hedge"), "hedge-must-be-ioc-or-post-only"),
     ]:
         with pytest.raises(Exception) as e:
             hr.approve(op)

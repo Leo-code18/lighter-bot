@@ -1,6 +1,6 @@
 # Pair bot (delta-neutral TxFlow + Hyperliquid) config. Copy to config.dn.yaml (git-ignored).
-# Everything not set here uses lbot/strategies/dn_config.py DN_DEFAULTS. Sized for the $500 PILOT:
-# $250 collateral on EACH venue, $600 per leg (2.4x), losses capped at $10 a day for the pair.
+# Everything not set here uses lbot/strategies/dn_config.py DN_DEFAULTS. Sized for the $500 PILOT, with the
+# "profitable or least downside" rules: carry first, maker-first hedges, 2x, little margin left on TxFlow.
 #
 # Real money needs ALL of: live: true below, the --live flag (dn-live.lnk passes it),
 # txflow.bot_permission_confirmed: true AND txflow.permission_reference (TxFlow Terms of Use 3.1(l)),
@@ -9,25 +9,30 @@ mode: paper
 env: txflow                 # txflow (real) | txflow_testnet
 live: false
 markets: [BTC, ETH, SOL]
-capital_usd: 250            # collateral on EACH venue
+capital_usd: 175            # collateral on TxFlow: only what 2x needs (TxFlow is new)
 
 txflow:
   bot_permission_confirmed: false
   permission_reference: ""  # e.g. "TxFlow support email, 2026-11-02, ticket 1234"
 
 risk:
-  leverage_cap: 3.0         # gross / equity on each venue (config refuses more)
-  max_gross_usd: 750
-  max_inventory_usd: 450
-  max_order_usd: 300
-  daily_loss_usd: 10        # pair: combined equity of both venues since 00:00 UTC
+  leverage_cap: 2.0         # gross / equity on each venue (config refuses more than 3)
+  max_gross_usd: 350        # <= leverage_cap x capital_usd
+  max_inventory_usd: 200
+  max_order_usd: 150
+  daily_loss_usd: 10        # pair: combined equity of both venues since 00:00 UTC (2% of $500)
   min_liq_distance_pct: 12
 
 dn:
   hedge_env: hl             # hl (real) | hl_testnet
-  notional_usd: 600         # per leg, summed over markets
-  turnover: daily           # hold | daily | active   (docs/delta-neutral.md, cost per point)
-  entry: {slice_usd: 150}
-  legging: {tolerance_usd: 15, max_s: 10, max_gap_bps: 25}
+  hedge_capital_usd: 325    # collateral on Hyperliquid ($500 in all)
+  notional_usd: 325         # most per leg; only markets whose carry pays are held at all
+  budget: {weekly_cost_usd: 2.5}   # net cost (fees + legging - funding) per week above this: hold-only
+  turnover: daily           # min hold 4 h; sizes checked daily (only ever UP into free room)
+  entry: {slice_usd: 100}
+  hedge:
+    mode: maker_first       # rest at the Hyperliquid touch; IOC only after 15 s or a 4 bps run
+    taker_cap_usd_day: 400  # IOC hedge notional per UTC day above this: hold-only until tomorrow
+  legging: {tolerance_usd: 15, max_s: 30, max_gap_bps: 15}
   outage: {flatten_after_min: 60}   # 0 = never flatten the reachable leg in an outage
   tuning: {enabled: false}          # loop 1 (cost self-tuning): on only after the paper A/B says it helps

@@ -203,7 +203,7 @@ class HlExchange(Exchange):
         self.approver: Callable | None = None
         self.halt_check: Callable[[], tuple | None] | None = None
         self.max_approval_age_s = 2.0
-        self.send_timeout_s = 10.0
+        self.send_timeout_s = 4.0                         # the safety loop must not sit in one send
         self.max_skew_ms = 2500
         self._tasks: list[asyncio.Task] = []
         self._lock = asyncio.Lock()
@@ -475,6 +475,11 @@ class HlExchange(Exchange):
                 self._oid_cid.pop(old, None)
                 self._booked_resp.pop(old, None)
         cid = self._oid_cid.get(oid) or (int(f["cloid"], 16) if f.get("cloid") else 0)
+        o = self.orders.get(cid)
+        if o is not None and o.tif != "ioc":                 # a resting maker hedge: what is left of it
+            o.size -= sz
+            if o.size <= self.specs[s].step / 2:
+                self.orders.pop(cid, None)
         fill = Fill(s, is_ask, px, sz, self.clock(), cid, fee_usd=float(f.get("fee") or 0.0),
                     maker=not bool(f.get("crossed", True)), mid=self.feed.books[s].mid)
         if self.on_fill:

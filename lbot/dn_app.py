@@ -71,8 +71,8 @@ class DnApp:
         mutex = DN_BOT[mode] + (self.channel[len("dn-paper"):] if mode == "paper" else "")
         if not singleton.acquire(mutex, fail_closed=(mode != "paper")):
             raise EnvError(f"another {self.channel} pair bot is already running on this machine (named mutex held)")
-        # take our own mutex FIRST, then look for the market maker's: whatever order the two bots start in, at
-        # least one of them sees the other (the market maker checks ours before it takes its own; audit 2)
+        # take our own mutex FIRST, then look for the market maker's (it does the same with ours): whatever order
+        # the two bots start in, at least one of them sees the other
         if mode != "paper" and singleton.held_elsewhere(singleton.BOT[mode]):
             raise EnvError(f"the market maker's {mode} bot is running: one bot per TxFlow account (self-matching risk)")
 
@@ -84,7 +84,8 @@ class DnApp:
         self.tx_feed = TxFlowFeed(tx_env, tx_specs)
         self.hl_feed = HlFeed(hl_env, hl_specs)
         rp = dncfg.leg_risk_params(cfg)
-        cap = cfg["capital_usd"]
+        cap = cfg["capital_usd"]                        # TxFlow collateral
+        hl_cap = cfg["dn"]["hedge_capital_usd"]         # Hyperliquid collateral
         if mode == "paper":
             pc = cfg["paper"]
             tx_ex = PaperExchange(self.tx_feed, tx_specs, cap, (tx_env.maker_delay_ms + 100) / 1000,
@@ -92,10 +93,11 @@ class DnApp:
                                   latency_taker_s=(tx_env.taker_delay_ms + 100) / 1000,
                                   taker_fee_bps=tx_env.taker_fee_bps, modify_keeps_queue=True, mmr=0.012)
             lat_h = pc.get("latency_hedge_ms", 300) / 1000
-            hl_ex = PaperExchange(self.hl_feed, hl_specs, cap, lat_h, lat_h, hl_env.maker_fee_bps,
+            hl_ex = PaperExchange(self.hl_feed, hl_specs, hl_cap, lat_h, lat_h, hl_env.maker_fee_bps,
                                   latency_taker_s=lat_h, taker_fee_bps=hl_env.taker_fee_bps, mmr=0.0125)
             self.tx_feed.on_trades.append(tx_ex.on_trades)
             self.tx_feed.on_book.append(tx_ex.on_book)
+            self.hl_feed.on_trades.append(hl_ex.on_trades)        # maker hedges fill on real Hyperliquid trades
             self.hl_feed.on_book.append(hl_ex.on_book)
         else:
             tx_ex = await self._txflow_exchange(tx_env, tx_creds, tx_specs)
@@ -104,8 +106,8 @@ class DnApp:
                                mode=mode, live_ok=(mode == "live"))
         acct = "paper" if mode == "paper" else tx_creds.account[-8:]
         tx_risk = LegRisk(rp, cap, tx_specs, self.root, leg=TX, dn=cfg["dn"])
-        hl_risk = LegRisk(rp, cap, hl_specs, self.root, leg=HEDGE, dn=cfg["dn"])
-        pair = RiskManager(rp, 2 * cap, tx_specs, self.root,
+        hl_risk = LegRisk(rp, hl_cap, hl_specs, self.root, leg=HEDGE, dn=cfg["dn"])
+        pair = RiskManager(rp, cap + hl_cap, tx_specs, self.root,
                            day_store=DayStore(None if mode == "paper" else
                                               self.root / "state" / f"{self.channel}-day-{cfg['env']}-{acct}.json"))
         for ex, r in ((tx_ex, tx_risk), (hl_ex, hl_risk)):
@@ -129,7 +131,8 @@ class DnApp:
         if mode != "paper":
             self.tx_feed.on_trades.append(self.ctl.on_tape)       # loop 3: a self-trade on the tape pauses the bot
         self.journal.write("start", mode=mode, env=cfg["env"], hedge_env=hl_env.name, markets=cfg["markets"],
-                           capital_per_leg=cap, notional=cfg["dn"]["notional_usd"], turnover=cfg["dn"]["turnover"],
+                           capital_txflow=cap, capital_hedge=hl_cap, notional=cfg["dn"]["notional_usd"],
+                           hedge_mode=cfg["dn"]["hedge"]["mode"], turnover=cfg["dn"]["turnover"],
                            alloc=cfg["dn"]["alloc"]["mode"], tuning=cfg["dn"]["tuning"]["enabled"],
                            config=cfg.get("_path"),
                            tx_account=None if mode == "paper" else tx_creds.account,      # one-account check
@@ -334,7 +337,10 @@ async def handle(app: DnApp, line: str) -> str:
             amount = float(args[0]) if args else None
         except ValueError:
             amount = None
-        return pr.rebase(amount)
+        msg = pr.rebase(amount)
+        if msg.startswith("day start equity") and amount is not None and c.ledger.start_equity is not None:
+            c.ledger.start_equity += amount             # the weekly scorecard's P&L ignores transfers too
+        return msg
     return "unknown command; type help"
 
 

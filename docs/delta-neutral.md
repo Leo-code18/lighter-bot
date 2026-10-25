@@ -5,15 +5,33 @@ Date: 25 Oct 2026. Code: `lbot/strategies/delta_neutral.py` (strategy), `lbot/st
 Brief: [HANDOFF-delta-neutral.md](HANDOFF-delta-neutral.md). Tags: **C** = read on an official page or by
 my own API read today; **E** = my estimate; **U** = unknown.
 
+## 0. Objective (Jenson, 25 Oct): stay profitable, or lose as little as possible
+
+Volume is one points input among several; the market maker's paper run lost $3-17 a day (docs/report.md), so this
+bot earns its points from HOLDING (open interest, TVL) and only trades when the trade pays for itself.
+
+| Priority | Rule | Where in the code |
+|---|---|---|
+| 1. Carry first | Hold a market only while its carry (hedge funding - TxFlow funding, held direction) pays for a maker round trip over `carry.horizon_h` (72 h). Leave only when holding costs more than leaving (`carry.exit_horizon_h`, 24 h), confirmed for 2 h, past the min hold. Nothing pays: nothing is held | `Planner.decide`, `Planner.plan` |
+| 2. Maker-only volume | TxFlow entries and exits are post-only. The hedge rests post-only at the Hyperliquid touch and becomes an IOC only after `hedge.maker_wait_s` (15 s) or a `hedge.maker_max_adverse_bps` (4 bps) run, or in a forced flatten. IOC hedge notional is capped per UTC day (`hedge.taker_cap_usd_day`; breach: hold-only to midnight). Sizes only grow into free room; no re-weighting churn | `_hedge`, `_should_take`, `Planner.plan` |
+| 3. Passive quoting | Off. The paper data says it bleeds, and no taker-free hedge removes the inventory drift | (not built) |
+| 4. Downside caps | Weekly net-cost budget `budget.weekly_cost_usd` ($10 at $2k: fees + legging - funding; breach: hold-only to the next epoch). Pair daily loss stop ($40). Leverage 2x. Collateral $700 TxFlow / $1,300 Hyperliquid (TxFlow is new: only the margin it needs). Liquidation floors on both legs. Legging cap (30 s / 15 bps) | `_budget`, `_set_hold_only`, `dn_config` |
+| 5. Weekly scorecard | Net P&L (pair equity change), funding, maker edge, fees, legging, points, cost per point | `Ledger`, `tools/dn_weekly.py` |
+
+Is anything net-positive before points? `tools/dn_costmodel.py --carry-first` answers it from live funding. At
+14:18 UTC on 25 Oct: **no** (BTC -$0.18/day, ETH -$0.26, SOL -$0.04 at $780 a market; SOL needs 84 h of holding to
+pay its round trip vs the 72 h horizon). Earlier the same day SOL's carry (0.0016-0.0023 %/h) qualified. TxFlow
+publishes no funding history, so the paper runs record how often a market qualifies.
+
 ## 1. What it does
 
 | Piece | As built |
 |---|---|
-| TxFlow leg | BTC, ETH, SOL perps. Opens and closes **only with post-only (ALO) maker orders** near the touch (`entry.offset_ticks`: one tick inside the spread when there is room), one resting order per market, at most $500 each. Holds the position |
-| Hedge leg | Hyperliquid. Every TxFlow fill is hedged by an equal and opposite **IOC** from a separate safety loop (woken by the fill, else every 0.25 s); paper shows the pair flat again within about 0.5 s |
-| Direction | Per market, from the funding carry `hedge funding - TxFlow funding` (EMA, 2 h): long TxFlow where TxFlow funding is lower, short where it is higher. Net funding is >= 0 when chosen |
-| Flips | Only when the carry has held the other sign 2 h, the position is past its min hold, and the carry pays a close + reopen of both legs within 24 h |
-| Size | $3,000 per leg (summed over markets; capped at 95% of 3x each leg's equity). Weights follow the carry, 15-60% per market |
+| TxFlow leg | BTC, ETH, SOL perps. Opens and closes **only with post-only (ALO) maker orders** near the touch (`entry.offset_ticks`: one tick inside the spread when there is room), one resting order per market, at most $300 each. Holds the position |
+| Hedge leg | Hyperliquid. Every TxFlow fill is hedged from a separate safety loop (woken by the fill, else every 0.25 s): a post-only order at the touch first, an IOC only when it must (section 0) |
+| Direction | Per market, the direction that EARNS the carry: long TxFlow where TxFlow funding is lower, short where it is higher |
+| Entries and exits | Section 0, priority 1: only when the carry pays for the round trip; out when holding costs more than leaving |
+| Size | Up to $1,300 per leg (capped at 95% of 2x each leg's own equity: the $700 TxFlow leg binds), shared by the qualifying markets by net carry, at most 60% each |
 | Turnover | Presets: `hold` (flips only), `daily` (re-weight once a day, min hold 4 h), `active` (every 8 h, min hold 2 h). Config refuses a min hold under 1 hour |
 | Basis | TxFlow trades a steady 10-13 bps below Hyperliquid on all three markets (25 Oct, C, own reads; a quote-currency effect). Entries and voluntary exits wait until the basis is within 4 bps of its 1-hour average |
 | No points input | Nothing in the code reads points, volume targets or a points formula. It would trade the same with no points program |

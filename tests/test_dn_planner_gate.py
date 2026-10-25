@@ -22,57 +22,91 @@ def fb_with(clock, carries: dict[str, float]):
     return fb
 
 
-def test_direction_follows_carry_so_net_funding_is_not_negative(tmp_path):
+MIDS = {"BTC": 80000.0, "ETH": 2400.0, "SOL": 100.0}
+
+
+def test_enter_only_where_the_carry_pays_a_maker_round_trip(tmp_path):
     clock = Clock()
-    cfg = make_cfg(tmp_path)
+    cfg = make_cfg(tmp_path, profile="default")       # maker-first: 5.05 bps one way; 72 h -> 0.0014 %/h needed
     pl = Planner(cfg)
-    fb = fb_with(clock, {"BTC": 0.002, "ETH": -0.003, "SOL": 0.0})
+    assert pl.net_rate(0.0014) == pytest.approx(0.0014 - 2 * 0.0505 / 72)
+    fb = fb_with(clock, {"BTC": 0.0005, "ETH": -0.003, "SOL": 0.002})
     plans = {s: MarketPlan() for s in cfg["markets"]}
-    new, reasons, _ = pl.plan(plans, fb, 3000.0, clock(), None, {"BTC": 80000.0, "ETH": 2400.0, "SOL": 100.0})
-    assert new["BTC"].dir == 1 and new["ETH"].dir == -1           # long TxFlow where hedge funding is higher
-    assert new["SOL"].dir == 1                                     # zero carry: either side, picks long
-    assert sum(p.usd for p in new.values()) == pytest.approx(3000.0)
-    assert new["ETH"].units < 0 and new["BTC"].units > 0
+    new, reasons, _ = pl.plan(plans, fb, 1300.0, clock(), None, MIDS)
+    assert new["BTC"].dir == 0 and new["BTC"].usd == 0          # 0.0005 %/h does not pay its round trip
+    assert new["ETH"].dir == -1 and new["SOL"].dir == 1         # each in the direction that EARNS the carry
+    assert new["ETH"].units < 0 < new["SOL"].units
+    assert sum(p.usd for p in new.values()) <= 1300.0 + 1e-6
+    assert all(p.usd <= 0.6 * 1300.0 + 1e-6 for p in new.values())
 
 
-def test_flip_needs_confirmation_min_hold_and_payback(tmp_path):
+def test_nothing_pays_nothing_is_held(tmp_path):
     clock = Clock()
-    cfg = make_cfg(tmp_path)                    # daily: min hold 4 h; flip confirm 2 h; horizon 24 h; cost 7.5 bps
+    cfg = make_cfg(tmp_path, profile="default")
     pl = Planner(cfg)
-    cur = MarketPlan(1, 1000.0, 0.0125, clock())
-    fb = fb_with(clock, {"BTC": -0.01})         # carry now strongly against a long-TxFlow position
-    assert pl.direction("BTC", cur, fb, clock())[1] == "flip-unconfirmed"
-    clock.advance(2.5 * H)
-    fb.update(TX, "BTC", 0.005)
-    assert pl.direction("BTC", cur, fb, clock())[1] == "flip-min-hold"
-    clock.advance(2 * H)
-    fb.update(TX, "BTC", 0.005)
-    assert pl.direction("BTC", cur, fb, clock()) == (-1, "flip")
-    small = fb_with(clock, {"ETH": -0.002})     # 0.002 %/h x 24 h = 0.048% < 0.075% one-way cost
-    cur_eth = MarketPlan(1, 1000.0, 0.4, clock() - 10 * H)
+    fb = fb_with(clock, {"BTC": 0.0003, "ETH": -0.0004, "SOL": 0.0013})
+    new, reasons, _ = pl.plan({s: MarketPlan() for s in cfg["markets"]}, fb, 1300.0, clock(), None, MIDS)
+    assert all(p.dir == 0 and p.usd == 0 for p in new.values())
+
+
+def test_entry_waits_for_the_carry_sign_to_hold(tmp_path):
+    clock = Clock()
+    cfg = make_cfg(tmp_path, profile="default", carry={"entry_confirm_h": 1.0})
+    pl = Planner(cfg)
+    fb = fb_with(clock, {"SOL": 0.003})
+    assert pl.decide("SOL", MarketPlan(), fb, clock())[1] == "entry-unconfirmed"
+    clock.advance(1.1 * H)
+    fb.update(TX, "SOL", fb.get(TX, "SOL"))
+    assert pl.decide("SOL", MarketPlan(), fb, clock()) == (1, "enter")
+
+
+def test_exit_only_when_holding_costs_more_than_leaving(tmp_path):
+    clock = Clock()
+    cfg = make_cfg(tmp_path, profile="default")       # exit below -0.0505 % / 24 h = -0.0021 %/h
+    pl = Planner(cfg)
+    held = MarketPlan(1, 500.0, 5.0, clock() - 10 * H)
+    mild = fb_with(clock, {"SOL": -0.001})           # paying a little: cheaper to hold than to leave
     clock.advance(3 * H)
-    small.update(TX, "ETH", 0.001)
-    assert pl.direction("ETH", cur_eth, small, clock())[1] == "flip-does-not-pay"
+    mild.update(TX, "SOL", mild.get(TX, "SOL"))
+    assert pl.decide("SOL", held, mild, clock()) == (1, "hold")
+    bad = fb_with(clock, {"SOL": -0.005})
+    assert pl.decide("SOL", held, bad, clock())[1] == "exit-unconfirmed"
+    clock.advance(2.5 * H)
+    bad.update(TX, "SOL", bad.get(TX, "SOL"))
+    assert pl.decide("SOL", held, bad, clock()) == (0, "exit")
+    young = MarketPlan(1, 500.0, 5.0, clock() - 1 * H)
+    assert pl.decide("SOL", young, bad, clock())[1] == "exit-min-hold"
 
 
-def test_resize_waits_for_the_schedule_and_the_min_hold(tmp_path):
+def test_hold_only_blocks_entries_and_increases_but_not_exits(tmp_path):
     clock = Clock()
-    cfg = make_cfg(tmp_path)
+    cfg = make_cfg(tmp_path, profile="default")
     pl = Planner(cfg)
-    fb = fb_with(clock, {"BTC": 0.003, "ETH": 0.001, "SOL": 0.001})
-    mids = {"BTC": 80000.0, "ETH": 2400.0, "SOL": 100.0}
-    plans, _, reb = pl.plan({s: MarketPlan() for s in cfg["markets"]}, fb, 3000.0, clock(), None, mids)
-    assert reb
+    fb = fb_with(clock, {"BTC": 0.003, "ETH": -0.006, "SOL": 0.004})
+    plans = {s: MarketPlan() for s in cfg["markets"]}
+    plans["ETH"] = MarketPlan(1, 400.0, 0.16, clock() - 10 * H)  # held long while the carry now pays shorts
+    clock.advance(3 * H)
+    for s in cfg["markets"]:
+        fb.update(TX, s, fb.get(TX, s))
+    new, reasons, _ = pl.plan(plans, fb, 1300.0, clock(), None, MIDS, hold_only=True)
+    assert new["BTC"].dir == 0 and new["SOL"].dir == 0          # no entries while on hold-only
+    assert new["ETH"].dir == 0 and any("ETH:exit" in r for r in reasons)
+
+
+def test_a_held_market_is_only_resized_up_into_free_room(tmp_path):
+    clock = Clock()
+    cfg = make_cfg(tmp_path, profile="default")
+    pl = Planner(cfg)
+    fb = fb_with(clock, {"BTC": 0.0005, "ETH": 0.0005, "SOL": 0.004})
+    plans, _, _ = pl.plan({s: MarketPlan() for s in cfg["markets"]}, fb, 1300.0, clock(), None, MIDS)
+    assert plans["SOL"].usd == pytest.approx(0.6 * 1300.0)         # one market pays: it gets the cap
     t0 = clock()
-    fb2 = fb_with(clock, {"BTC": 0.0005, "ETH": 0.003, "SOL": 0.001})
-    clock.advance(2 * H)
-    same, _, _ = pl.plan(plans, fb2, 3000.0, clock(), t0, mids)
-    assert {s: p.usd for s, p in same.items()} == {s: p.usd for s, p in plans.items()}   # not due yet
-    clock.advance(23 * H)
+    clock.advance(25 * H)
+    fb2 = fb_with(clock, {"BTC": 0.0005, "ETH": 0.0005, "SOL": 0.0016})   # still pays, a bit less
     for s in cfg["markets"]:
         fb2.update(TX, s, fb2.get(TX, s))
-    moved, reasons, reb = pl.plan(plans, fb2, 3000.0, clock(), t0, mids)
-    assert reb and moved["ETH"].usd > plans["ETH"].usd and any("resize" in r for r in reasons)
+    again, reasons, _ = pl.plan(plans, fb2, 1300.0, clock(), t0, MIDS)
+    assert again["SOL"].usd == pytest.approx(plans["SOL"].usd)      # never churned down while it pays
 
 
 def test_weights_are_clamped_and_sum_to_one():

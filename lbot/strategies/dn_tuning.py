@@ -168,24 +168,24 @@ class Tuner:
         cut = self.clock() - self.window_h * 3600
         return [x for x in xs if t_of(x) >= cut]
 
-    def cost_rate(self, sym: str) -> float:
-        """Trading cost per $ held per hour on this market, in %/h, over the window (0 until enough data)."""
+    def cost_rate(self, sym: str) -> float | None:
+        """Trading cost per $ held per hour on this market, in %/h, over the window; None until enough data."""
         ss = self._window([s for s in self.samples if s.sym == sym], lambda s: s.t)
         hh = self._window(self.held.get(sym, []), lambda x: x[0])
         usd_h = sum(x[1] for x in hh)
         if len(ss) < 10 or usd_h < 24 * 100:            # at least 10 hedged fills and 2,400 $-hours
-            return 0.0
+            return None
         return min(MAX_COST_RATE_PCT_H, max(0.0, sum(s.cost_usd for s in ss) / usd_h * 100.0))
 
     def cost_adjustments(self, markets: list[str]) -> dict[str, float]:
         """Planner input: each market's cost rate minus the average over the markets that have enough data, so
         the adjustment moves weight from expensive to cheap markets without pushing every score below zero."""
         rates = {s: self.cost_rate(s) for s in markets}
-        have = [r for r in rates.values() if r > 0]
+        have = [r for r in rates.values() if r is not None]        # a measured zero counts (audit-3 L4)
         if len(have) < 2:
             return {s: 0.0 for s in markets}
         mean = sum(have) / len(have)
-        return {s: (r - mean if r > 0 else 0.0) for s, r in rates.items()}
+        return {s: (r - mean if r is not None else 0.0) for s, r in rates.items()}
 
     # ------------------------------------------------------------------ the loop
     def step(self) -> list[str]:
@@ -292,6 +292,8 @@ class Tuner:
             return
         try:
             d = json.loads(self.state_path.read_text(encoding="utf-8"))
+            if not isinstance(d, dict):
+                raise ValueError("not an object")
         except (OSError, ValueError):
             log.error("tuning state %s unreadable: starting from the config's values", self.state_path)
             return
@@ -308,7 +310,10 @@ class Tuner:
                 continue
             try:
                 lo, hi = self.bounds(name)
-                val = min(hi, max(lo, float(v)))
+                val = float(v)
+                if not math.isfinite(val):
+                    raise ValueError("not finite")
+                val = min(hi, max(lo, val))
                 if isinstance(self.base[name], int) and not isinstance(self.base[name], bool):
                     val = int(round(val))
             except (TypeError, ValueError):
@@ -319,10 +324,20 @@ class Tuner:
             if val != self.base[name]:
                 self.overrides[name] = val
         cl = d.get("climb") or {}
-        if cl.get("best") is not None and saved_base.get("entry.offset_ticks") == self.base["entry.offset_ticks"]:
-            self.climb.update({k: cl[k] for k in ("phase", "best", "best_cost", "best_se", "dir", "need", "reversals")
-                               if k in cl})
-            self.climb["since"] = self.clock()
+        if (isinstance(cl, dict) and cl.get("best") is not None
+                and saved_base.get("entry.offset_ticks") == self.base["entry.offset_ticks"]):
+            try:
+                restored = {"phase": str(cl.get("phase", "best")), "best": int(cl["best"]),
+                            "best_cost": None if cl.get("best_cost") is None else float(cl["best_cost"]),
+                            "best_se": float(cl.get("best_se", 0.0)), "dir": 1 if int(cl.get("dir", 1)) > 0 else -1,
+                            "need": max(self.min_samples, min(self.max_samples, int(cl.get("need", self.min_samples)))),
+                            "reversals": int(cl.get("reversals", 0))}
+                if restored["phase"] not in ("best", "trial"):
+                    raise ValueError("phase")
+                self.climb.update(restored)
+                self.climb["since"] = self.clock()
+            except (KeyError, TypeError, ValueError):
+                log.error("tuning climb state unreadable: the climb starts over")
 
     def text(self) -> str:
         rows = [f"tuning {'ON' if self.enabled else 'OFF'}; samples {len(self.samples)}; climb {self.climb}"]

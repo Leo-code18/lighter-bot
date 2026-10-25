@@ -3,7 +3,8 @@
 Every order either venue will ever see still goes through approve() and comes out as an Approved (the
 adapters accept nothing else). What this subclass adds:
 
-  hedge   (Hyperliquid IOC that may OPEN a position) is the one non-reduce IOC the bot sends. It is approved
+  hedge   (Hyperliquid post-only or IOC that may OPEN a position): the only order on the hedge leg that may
+          open risk, and the only non-reduce IOC the bot sends. It is approved
           only when it shrinks the pair's net delta and does not overshoot it, stays within dn.hedge.slip_bps
           of the touch it takes, within risk.max_dev_bps of the mid, under the per-market inventory cap and
           the hedge leverage cap, and the hedge leg is not near liquidation. A STOP file
@@ -73,8 +74,8 @@ class LegRisk(RiskManager):
             raise self._veto("no-pair")
         if self.stop_file():
             raise self._veto("halted:stop")
-        if op.tif != "ioc":
-            raise self._veto("hedge-must-be-ioc")
+        if op.tif not in ("ioc", "post_only"):
+            raise self._veto("hedge-must-be-ioc-or-post-only")    # maker first, IOC when it must cross
         spec = self.specs.get(op.symbol)
         if spec is None:
             raise self._veto("unknown-market")

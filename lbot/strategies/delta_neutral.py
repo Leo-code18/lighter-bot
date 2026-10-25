@@ -1,14 +1,16 @@
 """Delta-neutral TxFlow points strategy: real TxFlow perp positions, hedged 1:1 on Hyperliquid.
 
-What it does (docs/delta-neutral.md has the why and the numbers):
-  * holds `dn.notional_usd` of BTC/ETH/SOL perps on TxFlow, opened and closed ONLY with post-only (maker)
-    orders, one resting order per market at a time, at most `entry.slice_usd` each;
-  * every TxFlow fill is hedged at once with an equal and opposite Hyperliquid IOC, so the pair's net delta
-    stays about 0;
-  * the TxFlow side of each market follows the funding carry: long TxFlow where TxFlow funding is below
-    Hyperliquid's (the pair then earns the difference), short where it is above;
-  * positions are held for hours (`min_hold_h`); volume comes only from real entries, exits, carry flips that
-    pay back their cost, and scheduled re-weighting by carry. There is no volume or points target anywhere.
+What it does (docs/delta-neutral.md has the why and the numbers). Objective: stay profitable, or lose as little
+as possible; points come from holding open interest, not from volume.
+  * CARRY FIRST: a market is held only while the funding carry (hedge funding - TxFlow funding, in the held
+    direction) pays for a maker round trip over the expected holding time; it is left only when holding costs
+    more than leaving. Nothing pays: nothing is held;
+  * MAKER-ONLY volume: TxFlow entries and exits are post-only; each TxFlow fill is hedged by a post-only order
+    at the Hyperliquid touch, escalated to an IOC only after hedge.maker_wait_s or a hedge.maker_max_adverse_bps
+    move, within a daily taker cap;
+  * DOWNSIDE CAPS: weekly net-cost budget (breach -> hold-only), pair daily loss stop, 2x leverage, collateral
+    kept mostly on the hedge venue, liquidation floors, legging cap;
+  * positions are held for hours (`min_hold_h`); there is no volume or points target anywhere.
 
 Who decides what: this script places, hedges, cancels and checks every order, deterministically. LLM agents
 only read its status and journal (tools/dn_status.py) and propose config diffs; Jenson approves them.
@@ -58,7 +60,8 @@ log = logging.getLogger("lbot.dn")
 TX, HEDGE = "txflow", "hedge"
 # Entry blockers that also cancel a resting TxFlow order. The others (a fill being hedged, the basis drifting
 # out of its band) only stop NEW orders and modifies: cancelling on every partial fill would churn.
-HARD_BLOCKERS = {"txflow-down", "hedge-down", "legging-cooldown", "exiting", "funding-stale", "hedge-no-book",
+HARD_BLOCKERS = {"txflow-down", "hedge-down", "legging-cooldown", "exiting", "hold-only", "funding-stale",
+                 "hedge-no-book",
                  "hedge-book", "hedge-spread", "hedge-leverage", "hedge-liq-distance", "liq-reduce"}
 
 
@@ -183,7 +186,18 @@ class MarketPlan:
 
 
 class Planner:
-    """Pure: carry + current plans -> new plans. No volume or points input exists here on purpose."""
+    """Pure: carry + current plans -> new plans. CARRY FIRST (orchestrator, 25 Oct): a market is held only while
+    its funding carry pays for a maker round trip over the expected holding time; nothing pays -> nothing is held.
+    No volume or points input exists here on purpose.
+
+      enter   carry in the better direction, net of a round trip amortised over carry.horizon_h, is >= 0
+              (after carry.entry_confirm_h of that sign)
+      exit    the held direction's carry is below -(one-way exit cost / carry.exit_horizon_h): holding would cost
+              more than leaving; confirmed for carry.flip_confirm_h and past the min hold. If the other direction
+              then pays, a later plan enters it (a flip is an exit + an entry, each justified on its own)
+      size    eligible markets share dn.notional_usd by net carry (alloc.min/max_weight among the eligible);
+              a held market is only resized UP into free room, never churned down while it still pays
+    """
 
     def __init__(self, cfg: dict):
         d = cfg["dn"]
@@ -191,75 +205,117 @@ class Planner:
         self.alloc = d["alloc"]
         self.carry_p = d["carry"]
         self.turn = turnover(cfg)
-        c = d["costs_bps"]
-        self.one_way_pct = (c["tx_maker"] + c["hl_taker"] + c["hl_slip"] + c["legging"]) / 100.0
+        self.one_way_pct = one_way_cost_bps(d) / 100.0
+        self.horizon_h = float(self.carry_p["horizon_h"])
 
-    def direction(self, sym: str, cur: MarketPlan, fb: FundingBook, now: float) -> tuple[int, str]:
+    def net_rate(self, carry_dir: float) -> float:
+        """%/h left after amortising a full round trip (enter + exit, both legs) over the holding horizon."""
+        return carry_dir - 2.0 * self.one_way_pct / self.horizon_h
+
+    def exit_threshold(self) -> float:
+        return -self.one_way_pct / float(self.carry_p["exit_horizon_h"])
+
+    def decide(self, sym: str, cur: MarketPlan, fb: FundingBook, now: float) -> tuple[int, str]:
         c = fb.carry(sym)
         if c is None:
             return cur.dir, "no-carry"
-        want = 1 if c >= 0 else -1
-        if cur.dir == 0:
-            return want, "initial"
-        if want == cur.dir:
-            return cur.dir, "hold"
+        best = 1 if c >= 0 else -1
         s, since = fb.sign_since.get(sym, (0, now))
-        if s != want or now - since < self.carry_p["flip_confirm_h"] * 3600:
-            return cur.dir, "flip-unconfirmed"
+        if cur.dir == 0:
+            if self.net_rate(abs(c)) < 0:
+                return 0, "carry-too-small"
+            if s != best or now - since < self.carry_p["entry_confirm_h"] * 3600:
+                return 0, "entry-unconfirmed"
+            return best, "enter"
+        held = c * cur.dir
+        if held >= self.exit_threshold():
+            return cur.dir, "hold"
+        if s == cur.dir or now - since < self.carry_p["flip_confirm_h"] * 3600:
+            return cur.dir, "exit-unconfirmed"
         if now - cur.changed_at < self.turn["min_hold_h"] * 3600:
-            return cur.dir, "flip-min-hold"
-        # flipping turns -|c| per hour into +|c|: worth it only if that pays a close + reopen of both legs
-        if abs(c) * self.carry_p["flip_horizon_h"] < self.one_way_pct:
-            return cur.dir, "flip-does-not-pay"
-        return want, "flip"
+            return cur.dir, "exit-min-hold"
+        return 0, "exit"
 
     def weights(self, dirs: dict[str, int], fb: FundingBook,
                 cost_adj: dict[str, float] | None = None) -> dict[str, float]:
-        """cost_adj (loop 1, %/h): each market's measured trading cost per $ held, subtracted from its carry."""
-        mode = self.alloc["mode"]
-        n = len(self.markets)
-        if mode == "equal":
-            return {s: 1.0 / n for s in self.markets}
-        score = {s: (fb.carry(s) or 0.0) * (dirs.get(s) or 0) - (cost_adj or {}).get(s, 0.0)
-                 for s in self.markets}
-        if mode == "best":
-            best = max(self.markets, key=lambda s: score[s])
-            return {s: (1.0 if s == best else 0.0) for s in self.markets}
-        return clamp_weights(score, self.alloc["min_weight"], self.alloc["max_weight"])
+        """Weights among the markets with a direction; others get 0. cost_adj (loop 1, %/h) is each market's
+        measured trading cost relative to the others, subtracted from its net carry."""
+        live = [s for s in self.markets if dirs.get(s)]
+        if not live:
+            return {s: 0.0 for s in self.markets}
+        hi = self.alloc["max_weight"]
+        if self.alloc["mode"] == "equal":
+            w = {s: min(hi, 1.0 / len(live)) for s in live}
+        else:
+            score = {s: max(self.net_rate((fb.carry(s) or 0.0) * dirs[s]) - (cost_adj or {}).get(s, 0.0), 0.0)
+                     for s in live}
+            if self.alloc["mode"] == "best":
+                b = max(live, key=lambda s: score[s])
+                w = {b: hi}
+            elif len(live) * hi < 1.0:                     # too few markets to place it all: each gets the cap
+                w = {s: hi for s in live}
+            else:
+                w = clamp_weights(score, min(self.alloc["min_weight"], 1.0 / len(live)), hi)
+        return {s: w.get(s, 0.0) for s in self.markets}
 
     def plan(self, plans: dict[str, MarketPlan], fb: FundingBook, total_usd: float, now: float,
-             last_rebalance: float | None, mids: dict[str, float],
-             cost_adj: dict[str, float] | None = None) -> tuple[dict[str, MarketPlan], list[str], bool]:
-        """Returns (new plans, reasons, rebalanced). A market's target only changes on: first plan, a flip
-        that pays, or a due rebalance whose change is >= rebalance_min_usd and past its min hold."""
+             last_rebalance: float | None, mids: dict[str, float], cost_adj: dict[str, float] | None = None,
+             hold_only: bool = False) -> tuple[dict[str, MarketPlan], list[str], bool]:
+        """Returns (new plans, reasons, rebalanced). Hold-only (budget or taker cap hit): exits only."""
         reasons: list[str] = []
         dirs, why = {}, {}
         for s in self.markets:
-            dirs[s], why[s] = self.direction(s, plans[s], fb, now)
+            dirs[s], why[s] = self.decide(s, plans[s], fb, now)
+            if hold_only and why[s] == "enter":
+                dirs[s], why[s] = 0, "hold-only"
         w = self.weights(dirs, fb, cost_adj)
         every = self.turn["rebalance_every_h"]
         due = last_rebalance is None or (every is not None and now - last_rebalance >= every * 3600)
         out = {s: MarketPlan(p.dir, p.usd, p.units, p.changed_at) for s, p in plans.items()}
+        held = sum(p.usd for p in out.values() if p.dir)
         rebalanced = False
         for s in self.markets:
             p, mid = out[s], mids.get(s)
             if not mid:
                 continue
-            want_usd = total_usd * w[s]
-            first = p.dir == 0 and dirs[s] != 0
-            flip = why[s] == "flip"
-            resize = (due and abs(want_usd - p.usd) >= self.alloc["rebalance_min_usd"]
-                      and now - p.changed_at >= self.turn["min_hold_h"] * 3600)
-            if first or flip or resize:
-                p.dir, p.usd = dirs[s], want_usd
-                p.units = p.dir * want_usd / mid
-                p.changed_at = now
-                reasons.append(f"{s}:{'first' if first else 'flip' if flip else 'resize'}"
-                               f"->{'L' if p.dir > 0 else 'S'}${want_usd:.0f}")
-                rebalanced = rebalanced or resize
-            elif why[s] not in ("hold", "initial"):
+            if why[s] == "exit":
+                held -= p.usd
+                out[s] = MarketPlan(0, 0.0, 0.0, now)
+                reasons.append(f"{s}:exit (carry {fb.carry(s):+.5f}%/h)")
+                continue
+            if why[s] == "enter":
+                want = min(total_usd * w[s], max(total_usd - held, 0.0))
+                if want >= self.alloc["rebalance_min_usd"]:
+                    out[s] = MarketPlan(dirs[s], want, dirs[s] * want / mid, now)
+                    held += want
+                    reasons.append(f"{s}:enter->{'L' if dirs[s] > 0 else 'S'}${want:.0f}")
+                continue
+            if p.dir and due and not hold_only and now - p.changed_at >= self.turn["min_hold_h"] * 3600:
+                room = max(total_usd - held, 0.0)
+                want = min(total_usd * w[s], p.usd + room)
+                if want - p.usd >= self.alloc["rebalance_min_usd"]:       # only UP, into free room
+                    held += want - p.usd
+                    out[s] = MarketPlan(p.dir, want, p.dir * want / mid, now)
+                    reasons.append(f"{s}:resize->${want:.0f}")
+                    rebalanced = True
+            if why[s] not in ("hold", "no-carry") and not (why[s] == "carry-too-small" and not p.dir):
                 reasons.append(f"{s}:{why[s]}")
+        if held > total_usd * 1.001:                               # caps shrank (equity fell): scale down
+            k = total_usd / held
+            for s, p in out.items():
+                if p.dir and mids.get(s):
+                    out[s] = MarketPlan(p.dir, p.usd * k, p.units * k, now)
+            reasons.append(f"scaled to cap x{k:.2f}")
         return out, reasons, due and (rebalanced or last_rebalance is None)
+
+
+def one_way_cost_bps(d: dict) -> float:
+    """Planning cost of moving $1 of notional one way on BOTH legs: TxFlow maker + the expected hedge cost
+    (maker, with hedge.taker_share of fills escalated to a taker IOC + slippage) + legging."""
+    c = d["costs_bps"]
+    share = float(c.get("hedge_taker_share", 1.0)) if d["hedge"].get("mode") == "maker_first" else 1.0
+    hedge = share * (c["hl_taker"] + c["hl_slip"]) + (1 - share) * c["hl_maker"]
+    return c["tx_maker"] + hedge + c["legging"]
 
 
 # ------------------------------------------------------------------------------------------------ legs
@@ -388,6 +444,11 @@ class Ledger:
     hours: float = 0.0
     hours_in_market: float = 0.0
     forced_flattens: int = 0
+    maker_edge_usd: float = 0.0        # maker fills vs the mid at the fill (the spread we earned)
+    maker_hedge_usd: float = 0.0       # hedge notional filled as maker / as taker (the taker cap counts the latter)
+    taker_hedge_usd: float = 0.0
+    start_equity: float | None = None  # pair equity when the epoch began (transfers adjust it via `rebase`)
+    pnl_usd: float = 0.0               # pair equity now - start_equity: the scorecard's net P&L
     days_traded: set = field(default_factory=set)
 
     def as_dict(self) -> dict:
@@ -395,6 +456,7 @@ class Ledger:
         d["days_traded"] = sorted(self.days_traded)
         d["avg_oi_usd"] = round(self.oi_usd_h / self.hours, 2) if self.hours else 0.0
         d["cost_usd"] = round(self.tx_fees + self.hl_fees + self.legging_cost - self.funding_tx - self.funding_hl, 4)
+        d["funding_usd"] = round(self.funding_tx + self.funding_hl, 4)
         return d
 
 
@@ -437,13 +499,18 @@ class PairController:
         self.work: dict[str, int | None] = {s: None for s in self.markets}       # resting TxFlow order per market
         self.placed: dict[int, tuple[float, float]] = {}                           # cid -> (placed at, offset arm)
         self.hedge_cid: dict[str, int | None] = {s: None for s in self.markets}  # Hyperliquid IOC in flight
+        self.mhedge: dict[str, int | None] = {s: None for s in self.markets}     # resting maker hedge
+        self.hold_only: dict | None = None             # {"reason", "until"}: no entries/increases until then
+        self.taker_day: list = ["", 0.0]               # [UTC day, taker hedge notional that day]
         self.hedge_at: dict[str, float] = {s: 0.0 for s in self.markets}
         self.hedge_touch: dict[int, float] = {}                                    # hedge cid -> touch at send
         self._stale_hedge_logged: set[int] = set()
         self.unwind_cid: dict[tuple[str, str], int | None] = {}
         self._unwind_busy: set[tuple[str, str]] = set()           # an unwind send is being awaited (audit-2 N3)
+        self.unwind_at: dict[tuple[str, str], float] = {}
         self._send_locks: dict[tuple[str, str], asyncio.Lock] = {}
-        self.beat: dict[str, float] = {"safety": clock(), "main": clock()}
+        self.mono: Callable[[], float] = time.monotonic   # heartbeats: a wall-clock jump is not a stall
+        self.beat: dict[str, float] = {"safety": self.mono(), "main": self.mono()}
         self._restored_down: dict[str, float] = {}
         self._stall_logged = 0.0
         self.naked_since: dict[str, float | None] = {s: None for s in self.markets}
@@ -494,7 +561,10 @@ class PairController:
             self.cooldown_until = float(d.get("cooldown_until", 0.0))
             self.exit_all = bool(d.get("exit_all", False))
             self.disabled = set(d.get("disabled") or [])
-            self._restored_down = {k: float(v) for k, v in (d.get("down_since") or {}).items() if v}
+            self.hold_only = d.get("hold_only")
+            self.taker_day = list(d.get("taker_day") or ["", 0.0])
+            self._restored_down = {k: float(v) for k, v in (d.get("down_since") or {}).items()
+                                   if v and self.clock() - float(v) < 2 * 3600}   # older: stale (audit-3 L2)
             L = d.get("ledger") or {}
             if L.get("epoch") == self.ledger.epoch:         # same points epoch: keep counting (audit-2 N9)
                 for k, v in L.items():
@@ -522,6 +592,7 @@ class PairController:
                                        "exit_all": self.exit_all, "disabled": sorted(self.disabled),
                                        "paused": self.pair_risk.paused, "flatten": self.pair_risk.flatten,
                                        "down_since": {l.name: l.down_since for l in (self.tx, self.hl)},
+                                       "hold_only": self.hold_only, "taker_day": self.taker_day,
                                        "ledger": self.ledger.as_dict()}),
                            encoding="utf-8")
             tmp.replace(self.state_path)
@@ -542,7 +613,19 @@ class PairController:
 
     # ------------------------------------------------------------------ pair views (PairView for LegRisk)
     def net_units(self, sym: str) -> float:
-        return self.tx.exchange.pos_units(sym) + self.hl.exchange.pos_units(sym) + self._hedge_inflight_units(sym)
+        """As if every hedge we have working (an IOC in flight, a resting maker hedge, incl. one being cancelled)
+        filled: a second hedge that would overshoot is refused by the gate."""
+        mk = self.maker_hedge(sym)
+        mku = 0.0 if mk is None else (-mk.size if mk.is_ask else mk.size)
+        return (self.tx.exchange.pos_units(sym) + self.hl.exchange.pos_units(sym) + self._hedge_inflight_units(sym)
+                + mku)
+
+    def maker_hedge(self, sym: str) -> LiveOrder | None:
+        cid = self.mhedge.get(sym)
+        o = self.hl.exchange.order(cid) if cid is not None else None
+        if cid is not None and o is None:
+            self.mhedge[sym] = None
+        return o
 
     def _live_hedge(self, sym: str) -> LiveOrder | None:
         """The in-flight hedge IOC, unless it has been 'in flight' implausibly long (an IOC never rests): then it
@@ -574,7 +657,16 @@ class PairController:
         if key in self._unwind_busy:
             return True
         cid = self.unwind_cid.get(key)
-        return cid is not None and leg.exchange.order(cid) is not None
+        if cid is None or leg.exchange.order(cid) is None:
+            return False
+        age = self.clock() - self.unwind_at.get(key, self.clock())
+        if age > self.d["hedge"]["stale_s"]:            # an IOC never rests: a lost answer must not block (audit-3)
+            if cid not in self._stale_hedge_logged:
+                self._stale_hedge_logged.add(cid)
+                log.critical("unwind %s on %s %s still 'in flight' after %.0f s: ignoring it", cid, leg.name, sym, age)
+                self.journal.write("stale_unwind", leg=leg.name, sym=sym, cid=cid)
+            return False
+        return True
 
     def hedge_busy(self, sym: str) -> bool:
         if self._live_hedge(sym) is not None:
@@ -614,6 +706,8 @@ class PairController:
             out.append("legging-cooldown")
         if self.exit_all or self.urgent_flatten or self.flattening or self._closing:
             out.append("exiting")
+        if self.hold_only:
+            out.append("hold-only")
         if self.fb.age(sym) > self.d["funding"]["stale_s"]:
             out.append("funding-stale")
         if not self.basis.warm(sym):
@@ -695,6 +789,8 @@ class PairController:
         L = self.ledger
         notional = f.price * f.size
         signed = -f.size if f.is_ask else f.size
+        if f.maker and f.mid:                            # the spread a maker fill earned against the mid
+            L.maker_edge_usd += f.size * ((f.mid - f.price) if not f.is_ask else (f.price - f.mid))
         if leg is self.tx:
             L.tx_volume += notional
             L.tx_fees += f.fee_usd
@@ -710,6 +806,10 @@ class PairController:
             L.hl_volume += notional
             L.hl_fees += f.fee_usd
             L.hl_fills += 1
+            if f.maker:
+                L.maker_hedge_usd += notional
+            else:
+                L.taker_hedge_usd += notional
             self._hedged(f, signed, now)
         self.journal.write("fill", leg=leg.name, sym=f.symbol, side="sell" if f.is_ask else "buy", px=f.price,
                            sz=f.size, fee=round(f.fee_usd, 6), maker=f.maker, cid=f.cid,
@@ -874,6 +974,12 @@ class PairController:
         try:
             await self._loop("main", self.tick, self.d["tick_s"], None)
         finally:
+            self._stop_req = True
+            self.wake.set()
+            try:
+                await asyncio.wait_for(asyncio.shield(safety), 12.0)   # finish an in-flight send (audit-3 L3)
+            except (asyncio.TimeoutError, Exception):  # noqa: BLE001
+                pass
             safety.cancel()
             await asyncio.gather(safety, return_exceptions=True)
 
@@ -928,7 +1034,10 @@ class PairController:
         deadline = time.monotonic() + timeout_s
         tol = self.d["legging"]["tolerance_usd"]
         while time.monotonic() < deadline:
-            await self.safety_tick()
+            try:
+                await asyncio.wait_for(self.safety_tick(), max(0.5, deadline - time.monotonic()))
+            except asyncio.TimeoutError:
+                break
             if not self.tx.exchange.live_orders() and all(self.naked_usd(s) <= tol for s in self.markets):
                 return
             await asyncio.sleep(0.25)
@@ -938,7 +1047,7 @@ class PairController:
     async def safety_tick(self) -> bool:
         """Returns True when a stage failed."""
         now = self.clock()
-        self.beat["safety"] = now
+        self.beat["safety"] = self.mono()
         ok = await self._stage("advance", self._advance, now)
         ok &= await self._stage("health", self._update_health, now)
         try:
@@ -954,11 +1063,11 @@ class PairController:
             self.pair_risk.paused = self.pair_risk.paused or "STOP file was present: `resume` when ready"
             self._sync_halts()
             self.save_state()
-        ok &= await self._stage("stuck-cancels", self._stuck_cancels, now)
         for s in self.markets:
             ok &= await self._stage(f"hedge {s}", self._hedge, s, now)
         for s in self.markets:
             ok &= await self._stage(f"legging {s}", self._legging_guard, s, now)
+        ok &= await self._stage("stuck-cancels", self._stuck_cancels, now)   # last: never delays a hedge
         return not ok
 
     async def tick(self) -> bool:
@@ -970,8 +1079,8 @@ class PairController:
             stop = True
         if stop or self.stopped:
             return False                                 # the safety loop owns STOP
-        self.beat["main"] = now
-        lag = now - self.beat["safety"]
+        self.beat["main"] = self.mono()
+        lag = self.beat["main"] - self.beat["safety"]
         if lag > 3.0:
             # the safety loop (hedges, STOP) is stuck: place nothing; after 60 s stop for a restart (audit-2 N6)
             if lag > 60.0 and not self._stop_req:
@@ -986,12 +1095,18 @@ class PairController:
         ok = await self._stage("observe", self._observe, now)
         ok &= await self._stage("day", self._day, now)
         ok &= await self._stage("guards", self._guards, now)
+        ok &= await self._stage("budget", self._budget, now)
         ok &= await self._stage("trade", self._trade, now)
         ok &= await self._stage("tuning", self._tune, now)
         ok &= await self._stage("accrue", self._accrue, now)
         if now - self._last_status >= 30:
             self._last_status = now
             log.info(self.status_line())
+        eq = self.pair_equity()
+        if eq is not None:
+            if self.ledger.start_equity is None:
+                self.ledger.start_equity = eq
+            self.ledger.pnl_usd = eq - self.ledger.start_equity
         if now - self._last_ledger_write >= 300:
             self._last_ledger_write = now
             self.journal.write("ledger", **self.ledger.as_dict())
@@ -1020,6 +1135,29 @@ class PairController:
     def _guards(self, now: float) -> None:
         self._liq_guard(now)
         self._outage_guard(now)
+
+    def _set_hold_only(self, reason: str, until: float) -> None:
+        if self.hold_only and self.hold_only.get("reason") == reason:
+            return
+        self.hold_only = {"reason": reason, "until": until}
+        log.error("HOLD-ONLY until %s UTC: %s (no entries or increases; exits and hedges continue)",
+                  datetime.fromtimestamp(until, timezone.utc).strftime("%Y-%m-%d %H:%M"), reason)
+        self.journal.write("hold_only", reason=reason, until=until)
+        self.save_state()
+
+    def _budget(self, now: float) -> None:
+        """The weekly net-cost budget: fees + legging - funding this epoch above dn.budget.weekly_cost_usd puts the
+        bot on hold-only until the next epoch (Monday 00:00 UTC). Expired holds clear themselves."""
+        self._roll_epoch(now)                            # a new epoch starts a new budget before it is checked
+        if self.hold_only and now >= float(self.hold_only.get("until", 0)):
+            log.warning("hold-only over (%s)", self.hold_only.get("reason"))
+            self.journal.write("hold_only_end", reason=self.hold_only.get("reason"))
+            self.hold_only = None
+            self.save_state()
+        cap = float(self.d["budget"]["weekly_cost_usd"])
+        cost = self.ledger.as_dict()["cost_usd"]
+        if cap > 0 and cost > cap:
+            self._set_hold_only(f"weekly net cost ${cost:.2f} > budget ${cap:.2f}", self.ledger.epoch + 7 * 86400)
 
     async def _trade(self, now: float) -> None:
         pr = self.pair_risk
@@ -1051,6 +1189,9 @@ class PairController:
         reduce (never re-open a leg being closed), so an outage flatten of the hedge leg is not undone (L6)."""
         await self._cancel_work("flatten")
         for s in self.markets:
+            mk = self.maker_hedge(s)
+            if mk is not None and mk.status != "cancelling":
+                await self.send(self.hl, [Cancel(s, mk.cid)])   # flattening hedges with IOCs, not resting orders
             for leg in (self.tx, self.hl):
                 u = leg.exchange.pos_units(s)
                 if u and self.venue_up(leg) and not (leg is self.hl and self.hedge_busy(s)):
@@ -1096,10 +1237,12 @@ class PairController:
         return msg
 
     async def _on_stop(self) -> None:
-        if not self.stopped:
+        first = not self.stopped
+        if first:
             self.stopped = True
+            self._last_status = 0.0                      # say what stays open right away
             log.error("STOP file: cancelling every resting order on both venues; NOTHING is flattened")
-        if self.tx.exchange.live_orders() or self.hl.exchange.live_orders():
+        if any(o.status != "cancelling" for l in (self.tx, self.hl) for o in l.exchange.live_orders()):
             await self.cancel_all("STOP file")
         open_pos = {s: (self.tx.exchange.pos_units(s), self.hl.exchange.pos_units(s)) for s in self.markets
                     if self.tx.exchange.pos_units(s) or self.hl.exchange.pos_units(s)}
@@ -1193,6 +1336,8 @@ class PairController:
 
     # ------------------------------------------------------------------ planning
     def total_target_usd(self) -> float:
+        """dn.notional_usd, capped at 95% of the leverage cap on EACH leg's own equity: the TxFlow leg holds only
+        the margin it needs, so it binds first."""
         cap = self.d["notional_usd"]
         lev = self.cfg["risk"]["leverage_cap"]
         for leg in (self.tx, self.hl):
@@ -1208,7 +1353,8 @@ class PairController:
             return
         adj = self.tuner.cost_adjustments(self.markets) if self.tuner.enabled else None
         new, reasons, rebalanced = self.planner.plan(self.plans, self.fb, self.total_target_usd(), now,
-                                                     self.last_rebalance, mids, cost_adj=adj)
+                                                     self.last_rebalance, mids, cost_adj=adj,
+                                                     hold_only=bool(self.hold_only))
         changed = any(new[s].changed_at != self.plans[s].changed_at for s in self.markets)
         self.plans = new
         if rebalanced:
@@ -1315,6 +1461,25 @@ class PairController:
                     del self.placed[old]
 
     # ------------------------------------------------------------------ hedging (Hyperliquid IOC)
+    def _should_take(self, sym: str, net: float, now: float) -> str | None:
+        """Why the hedge must cross the spread now, or None to keep it as a maker order."""
+        if self.d["hedge"]["mode"] != "maker_first":
+            return "mode taker"
+        if self.flattening or self.urgent_flatten:
+            return "flattening"
+        since = self.naked_since.get(sym)
+        if since is None:
+            return None
+        if now - since >= self.d["hedge"]["maker_wait_s"]:
+            return f"maker hedge unfilled {now - since:.0f} s"
+        mid = self.tx.mid(sym)
+        ref = self.naked_ref.get(sym)
+        if mid and ref:
+            adverse = (ref - mid) / ref * 1e4 if net > 0 else (mid - ref) / ref * 1e4
+            if adverse >= self.d["hedge"]["maker_max_adverse_bps"]:
+                return f"price ran {adverse:.1f} bps"
+        return None
+
     async def _hedge(self, sym: str, now: float) -> None:
         if self.hedge_busy(sym) or not self.venue_up(self.hl):
             return
@@ -1330,29 +1495,61 @@ class PairController:
         tx_u, hl_u = self.tx.exchange.pos_units(sym), self.hl.exchange.pos_units(sym)
         net = tx_u + hl_u
         sell = net > 0
-        touch = bk.best_bid if sell else bk.best_ask
+        mk = self.maker_hedge(sym)
         # one slice at most (max_order_usd), never more than the net (audit L1)
-        size = sp.floor_sz(min(abs(net), self.cfg["risk"]["max_order_usd"] * 0.98 / touch))
+        size = sp.floor_sz(min(abs(net), self.cfg["risk"]["max_order_usd"] * 0.98 / mid))
         if size <= 0 or size * mid < self.d["hedge"]["min_usd"]:
+            if mk is not None and mk.status != "cancelling":
+                await self.send(self.hl, [Cancel(sym, mk.cid)])       # nothing left to hedge
             return
         reduce = hl_u != 0 and sgn(hl_u) == (1 if sell else -1) and size <= abs(hl_u) + 1e-12
         if self.flattening and not reduce:
             return                                       # while flattening, never re-open a leg being closed
+        take = self._should_take(sym, net, now)
+        if mk is not None:
+            # a resting maker hedge: keep it while it matches; otherwise cancel (re-placed next tick)
+            if mk.status == "cancelling":
+                return
+            target = bk.best_ask if sell else bk.best_bid
+            wrong = (mk.is_ask != sell or abs(mk.size - size) > sp.step / 2
+                     or (abs(mk.price - target) >= sp.tick * self.d["hedge"]["maker_reprice_ticks"]
+                         and now - mk.modified >= self.d["hedge"]["maker_min_rest_s"]))
+            if take or wrong:
+                await self.send(self.hl, [Cancel(sym, mk.cid)])
+            return
         from ..hyperliquid import round_px                     # Hyperliquid's 5-significant-figure price rule
-        slip = self.d["hedge"]["slip_bps"] / 1e4
-        px = round_px(touch * (1 - slip) if sell else touch * (1 + slip), sp.size_dec, up=not sell)
         cid = self.next_cid()
-        op = Place(sym, sell, px, size, cid, tif="ioc", reduce_only=reduce, tag="hedge")
-        self.hedge_cid[sym], self.hedge_at[sym] = cid, now
-        self.hedge_touch[cid] = touch
+        if take:
+            if take not in ("mode taker", "flattening"):
+                day = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d")
+                if self.taker_day[0] != day:
+                    self.taker_day = [day, 0.0]
+                self.taker_day[1] += size * mid
+                cap = float(self.d["hedge"]["taker_cap_usd_day"])
+                if cap > 0 and self.taker_day[1] > cap:
+                    tomorrow = (int(now // 86400) + 1) * 86400.0
+                    self._set_hold_only(f"taker hedges ${self.taker_day[1]:.0f} today > cap ${cap:.0f}", tomorrow)
+            touch = bk.best_bid if sell else bk.best_ask
+            slip = self.d["hedge"]["slip_bps"] / 1e4
+            px = round_px(touch * (1 - slip) if sell else touch * (1 + slip), sp.size_dec, up=not sell)
+            op = Place(sym, sell, px, size, cid, tif="ioc", reduce_only=reduce, tag="hedge")
+            self.hedge_cid[sym], self.hedge_at[sym] = cid, now
+        else:
+            touch = bk.best_ask if sell else bk.best_bid              # join the passive side: a maker hedge
+            px = touch
+            op = Place(sym, sell, px, size, cid, tif="post_only", reduce_only=reduce, tag="hedge")
+        self.hedge_touch[cid] = bk.best_bid if sell else bk.best_ask
         res = await self.send(self.hl, [op])
-        if res[0] is None or not res[0].ok:
-            self.hedge_cid[sym] = None if res[0] is None else cid
+        if op.tif == "ioc":
+            if res[0] is None or not res[0].ok:
+                self.hedge_cid[sym] = None if res[0] is None else cid
+        elif res[0] is not None and res[0].ok:
+            self.mhedge[sym] = cid
         if len(self.hedge_touch) > 2000:
             for old in sorted(self.hedge_touch)[:1000]:
                 del self.hedge_touch[old]
-        self.journal.write("hedge", sym=sym, net=net, side="sell" if sell else "buy", sz=size, px=px, touch=touch,
-                           reduce_only=reduce, ok=None if res[0] is None else res[0].ok,
+        self.journal.write("hedge", sym=sym, net=net, side="sell" if sell else "buy", sz=size, px=px, tif=op.tif,
+                           why=take, reduce_only=reduce, ok=None if res[0] is None else res[0].ok,
                            detail=None if res[0] is None else res[0].detail)
 
     async def _legging_guard(self, sym: str, now: float) -> None:
@@ -1378,8 +1575,7 @@ class PairController:
         adverse = (ref - mid) / ref * 1e4 if net_units > 0 else (mid - ref) / ref * 1e4
         if age < lg["max_s"] and adverse < lg["max_gap_bps"]:
             return
-        if (self.hedge_busy(sym) and now - self.hedge_at[sym] < self.d["hedge"]["stale_s"]
-                and adverse < lg["max_gap_bps"]):
+        if self.hedge_busy(sym) and age < self.d["hedge"]["stale_s"] and adverse < lg["max_gap_bps"]:
             return    # a hedge in flight decides, unless it is overdue or the price ran away (audit L3, audit-2 N1)
         # naked too long or too far: cut the excess where it sits (reduce-only IOC), then cool down
         first = now >= self.cooldown_until
@@ -1393,6 +1589,11 @@ class PairController:
         if first:
             self.save_state()                        # a restart inside the cooldown must not re-enter (N14)
         await self._cancel_work("legging")
+        mk = self.maker_hedge(sym)
+        if mk is not None:                           # a resting hedge could still fill: cancel it, act next tick
+            if mk.status != "cancelling":
+                await self.send(self.hl, [Cancel(sym, mk.cid)])
+            return
         tx_u, hl_u = self.tx.exchange.pos_units(sym), self.hl.exchange.pos_units(sym)
         net_units = tx_u + hl_u                      # re-read after the await (audit L3)
         if abs(net_units) * mid <= lg["tolerance_usd"]:
@@ -1415,9 +1616,6 @@ class PairController:
         mid = bk.mid
         if not pos or not mid:
             return
-        size = sp.floor_sz(min(units, abs(pos), self.cfg["risk"]["max_order_usd"] / mid))
-        if size <= 0:
-            return
         sell = pos > 0
         slip = (self.cfg["risk"]["unwind"]["max_slippage_bps"] - 1.0) / 1e4
         raw = mid * (1 - slip) if sell else mid * (1 + slip)
@@ -1426,6 +1624,10 @@ class PairController:
             px = round_px(raw, sp.size_dec, up=sell)     # rounded TOWARD the mid: stays inside the cap
         else:
             px = sp.ceil_px(raw) if sell else sp.floor_px(raw)
+        # sized at the LIMIT price, with a margin: the gate checks price x size there (audit-3 HIGH-1)
+        size = sp.floor_sz(min(units, abs(pos), self.cfg["risk"]["max_order_usd"] * 0.98 / px))
+        if size <= 0:
+            return
         cid = self.next_cid()
         self._unwind_busy.add(key)                       # reserved across the await: one unwind at a time (N3)
         try:
@@ -1434,6 +1636,7 @@ class PairController:
             self._unwind_busy.discard(key)
         if res[0] is not None and res[0].ok:
             self.unwind_cid[key] = cid
+            self.unwind_at[key] = self.clock()
         elif res[0] is None and leg.risk.last_veto == "self-cross":
             log.warning("unwind of %s on %s blocked by our own order: cancelling that market's orders", sym, leg.name)
             await self.send(leg, [CancelAll(sym)])       # `work` stays: _execute sees the order go (N3)
@@ -1499,8 +1702,12 @@ class PairController:
         L = self.ledger
         parts.append(f"eq tx {eq_t if eq_t is None else round(eq_t, 2)} hl {eq_h if eq_h is None else round(eq_h, 2)} "
                      f"day {day if day is None else round(day, 2)}")
-        parts.append(f"epoch vol ${L.tx_volume:,.0f} fees ${L.tx_fees + L.hl_fees:.2f} legging ${L.legging_cost:.2f} "
-                     f"funding ${L.funding_tx + L.funding_hl:+.2f} avgOI ${L.oi_usd_h / L.hours if L.hours else 0:,.0f}")
+        parts.append(f"epoch pnl ${L.pnl_usd:+.2f} funding ${L.funding_tx + L.funding_hl:+.2f} fees "
+                     f"${L.tx_fees + L.hl_fees:.2f} legging ${L.legging_cost:.2f} edge ${L.maker_edge_usd:+.2f} vol "
+                     f"${L.tx_volume:,.0f} avgOI ${L.oi_usd_h / L.hours if L.hours else 0:,.0f} taker-hedge "
+                     f"${L.taker_hedge_usd:,.0f}")
+        if self.hold_only:
+            parts.append(f"HOLD-ONLY ({self.hold_only.get('reason')})")
         parts.append(f"halt {h[0] if h else 'no'}{' STOP' if self.stopped else ''}"
                      f"{' EXIT' if self.exit_all else ''}{' FLATTEN' if self.urgent_flatten else ''}"
                      f"{' down:' + ','.join(l.name for l in (self.tx, self.hl) if l.down_since) if (self.tx.down_since or self.hl.down_since) else ''}")
@@ -1530,6 +1737,9 @@ class PairController:
             p = self.plans[s]
             c, tf, hf = self.fb.carry(s), self.fb.get(TX, s), self.fb.get(HEDGE, s)
             age_h = (self.clock() - p.changed_at) / 3600 if p.changed_at else None
+            net = None if c is None else self.planner.net_rate(abs(c))
+            rows.append(f"  {s}: net carry after a round trip {'-' if net is None else f'{net:+.5f}'}%/h; "
+                        f"exit below {self.planner.exit_threshold():+.5f}%/h")
             rows.append(f"  {s}: {'long' if p.dir > 0 else 'short' if p.dir < 0 else 'none'} TxFlow ${p.usd:,.0f} "
                         f"({p.units:+.5f} u), held {'-' if age_h is None else f'{age_h:.1f} h'}; funding %/h tx "
                         f"{tf} hl {hf} carry ema {c}; basis {self.basis.last.get(s)} ema {self.basis.ema.get(s)}")

@@ -4,7 +4,7 @@ After each Tuesday points credit, Jenson reads the points from TxFlow's Points d
 
     .venv\Scripts\python.exe tools\dn_weekly.py --channel dn-live --points 412 [--epoch 2026-10-26]
 
-It takes that epoch's ledger from the bot's journal (the `epoch` record written when the week rolled over; the
+It takes that epoch's ledger (the weekly scorecard: net P&L, funding, maker edge, fees, legging) from the bot's journal (the `epoch` record written when the week rolled over; the
 latest `ledger` record for the running week), computes cost per point, appends a row to
 logs/dn-points-history.csv, and prints the history. The Opus orchestrator reads that table and PROPOSES a
 config diff (holding time, rebalance cadence, OI/volume mix); Jenson approves. Nothing here changes config:
@@ -23,8 +23,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HIST = ROOT / "logs" / "dn-points-history.csv"
-FIELDS = ["epoch", "channel", "points", "tx_volume", "avg_oi_usd", "tx_fees", "hl_fees", "legging_cost",
-          "funding", "cost_usd", "usd_per_point", "hours", "turnover", "recorded_utc"]
+FIELDS = ["epoch", "channel", "points", "pnl_usd", "funding", "maker_edge_usd", "tx_fees", "hl_fees", "legging_cost",
+          "cost_usd", "usd_per_point", "tx_volume", "avg_oi_usd", "taker_hedge_usd", "hours", "turnover",
+          "recorded_utc"]
 
 
 def epoch_records(channel: str) -> dict[str, dict]:
@@ -69,10 +70,13 @@ def main(argv=None) -> int:
             return 1
         r = recs[day]
         funding = r.get("funding_tx", 0.0) + r.get("funding_hl", 0.0)
-        row = {"epoch": day, "channel": a.channel, "points": a.points, "tx_volume": r.get("tx_volume"),
-               "avg_oi_usd": r.get("avg_oi_usd"), "tx_fees": r.get("tx_fees"), "hl_fees": r.get("hl_fees"),
-               "legging_cost": r.get("legging_cost"), "funding": round(funding, 4), "cost_usd": r.get("cost_usd"),
-               "usd_per_point": round(r["cost_usd"] / a.points, 4) if a.points else None,
+        # cost per point: what the week cost net of funding; if the week made money, the points were free
+        row = {"epoch": day, "channel": a.channel, "points": a.points, "pnl_usd": r.get("pnl_usd"),
+               "funding": round(funding, 4), "maker_edge_usd": r.get("maker_edge_usd"), "tx_fees": r.get("tx_fees"),
+               "hl_fees": r.get("hl_fees"), "legging_cost": r.get("legging_cost"), "cost_usd": r.get("cost_usd"),
+               "usd_per_point": round(max(-(r.get("pnl_usd") or 0.0), 0.0) / a.points, 4) if a.points else None,
+               "tx_volume": r.get("tx_volume"), "avg_oi_usd": r.get("avg_oi_usd"),
+               "taker_hedge_usd": r.get("taker_hedge_usd"),
                "hours": r.get("hours"), "turnover": turnover_of(a.channel),
                "recorded_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")}
         new = not HIST.exists()
@@ -86,11 +90,14 @@ def main(argv=None) -> int:
         print("no weekly rows yet: run with --points after a Tuesday credit")
         return 0
     rows = list(csv.DictReader(open(HIST, encoding="utf-8")))
-    print("| Epoch | Points | TxFlow volume | Avg OI | Cost | $ / point | Turnover |\n|---|---|---|---|---|---|---|")
+    f = lambda r, k: float(r.get(k) or 0)                    # noqa: E731
+    print("| Epoch | Points | Net P&L | Funding | Maker edge | Fees | Legging | $ / point | Volume | Avg OI | Turnover |\n"
+          "|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
-        print(f"| {r['epoch']} | {float(r['points']):,.0f} | ${float(r['tx_volume'] or 0):,.0f} | "
-              f"${float(r['avg_oi_usd'] or 0):,.0f} | ${float(r['cost_usd'] or 0):.2f} | "
-              f"{r['usd_per_point'] or '-'} | {r['turnover']} |")
+        print(f"| {r['epoch']} | {f(r, 'points'):,.0f} | ${f(r, 'pnl_usd'):+.2f} | ${f(r, 'funding'):+.2f} | "
+              f"${f(r, 'maker_edge_usd'):+.2f} | ${f(r, 'tx_fees') + f(r, 'hl_fees'):.2f} | ${f(r, 'legging_cost'):.2f} | "
+              f"{r.get('usd_per_point') or '-'} | ${f(r, 'tx_volume'):,.0f} | ${f(r, 'avg_oi_usd'):,.0f} | "
+              f"{r.get('turnover')} |")
     return 0
 
 

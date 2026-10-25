@@ -70,3 +70,22 @@ Also from audit 2: places/modifies of one market on one leg are now sent one bat
 a forced IOC is approved only after an earlier order of ours is on the adapter's books (self-cross visibility); the
 pair takes its own mutex before checking the market maker's (with the market maker checking first, at least one of
 two bots starting together sees the other).
+
+---
+
+# Audit 3 (fresh-context Sonnet, read-only, commit 53bc06d, 25 Oct 2026): FAIL, fixed
+
+Audit-2 re-verification: N2-N7, N9-N12, N14, N15 FIXED; N1, N8, N13 PARTLY (N8 and N13 finished by the
+market-maker session in 8de23e0: `cid` on TxFlow fills, `proxy=None` on every socket). Invariants 1, 2, 4, 5, 6
+VERIFIED; 3 (legging cap) VIOLATED by the findings below. Regression tests: `tests/test_dn_v2.py` (`test_a3_*`).
+
+| # | Sev | Finding | Fix |
+|---|---|---|---|
+| HIGH-1 | HIGH | Forced buy-side unwinds above ~$750 were always vetoed `max-order-usd` (sized at the mid, checked at the IOC limit) | Sized at the limit price with a 2% margin |
+| MED-1 | MED | Naked 15-46 s, not 15 s: each hedge retry restarted the wait; Hyperliquid sends could hold the safety loop 10 s | The legging guard waits on a hedge only while the NAKED age is below `hedge.stale_s`; Hyperliquid send timeout 4 s |
+| MED-2 | MED | Hedges waited behind TxFlow stuck-cancel resends | Stuck cancels run last in the safety tick |
+| MED-3 | MED | A lost unwind blocked hedging and unwinding indefinitely | Unwinds older than `hedge.stale_s` stop counting as in flight (logged once) |
+| L1-L4 | LOW | Tuner state file shapes, stale restored outage start, shutdown cut a send mid-flight, STOP resent CancelAll every tick, measured-zero costs left out of the mean, wall-clock heartbeats | Validated state (bad parts ignored), outage starts older than 2 h ignored, the safety loop finishes its tick (12 s) before stopping and drain ticks are bounded, CancelAll only for orders not already cancelling, `cost_rate` None vs 0, monotonic heartbeats |
+
+The same commit redesigns the strategy for "profitable or least downside" (design note section 0): carry first,
+maker-first hedges with a capped IOC fallback, weekly budget, 2x, collateral split. Audit 4 covers it.

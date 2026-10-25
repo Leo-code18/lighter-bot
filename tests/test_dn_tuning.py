@@ -12,6 +12,7 @@ from dn_fixtures import Clock
 def dn_dict():
     d = copy.deepcopy(DN_DEFAULTS["dn"])
     d["entry"].setdefault("offset_ticks", -1)
+    d["legging"]["max_s"] = 10.0                     # the tests' config value (the shipped default is 30)
     return d
 
 
@@ -131,7 +132,7 @@ def test_market_cost_rate_needs_data_and_is_capped():
     t = Tuner(dn_dict(), enabled=True, clock=clock)
     feed(t, clock, 9, 7.5, sym="SOL")
     t.observe_held("SOL", 1000.0, 48.0)
-    assert t.cost_rate("SOL") == 0.0                          # 9 fills: not enough
+    assert t.cost_rate("SOL") is None                         # 9 fills: not enough data yet
     feed(t, clock, 1, 7.5, sym="SOL")
     assert t.cost_rate("SOL") == pytest.approx(10 * 500 * 7.5e-4 / 48000 * 100)
     feed(t, clock, 50, 5000.0, sym="SOL")
