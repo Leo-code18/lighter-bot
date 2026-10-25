@@ -1,0 +1,990 @@
+{"t": 1792767265.126, "kind": "start", "engine": "tn_w3", "mode": "paper", "env": "testnet", "variant": {"name": "tn_w3", "quote": {"half_spread_bps": 3.0}}, "markets": ["BTC", "ETH", "SOL"], "capital": 500.0, "lat_place": 0.1, "lat_cancel": 0.4}
+{"t": 1792767265.745, "kind": "guard", "sym": "BTC", "reasons": ["ref-cold"], "engine": "tn_w3"}
+{"t": 1792767265.745, "kind": "guard", "sym": "ETH", "reasons": ["ref-cold"], "engine": "tn_w3"}
+{"t": 1792767265.747, "kind": "guard", "sym": "SOL", "reasons": ["ref-stale"], "engine": "tn_w3"}
+{"t": 1792767265.747, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 1, "equity": 500.0, "day_pnl": 0.0, "inv_usd": {"BTC": 0.0, "ETH": 0.0, "SOL": 0.0}, "guards": {"BTC": ["ref-cold"], "ETH": ["ref-cold"], "SOL": ["ref-stale"]}, "fills": 0, "sent": {"place": 0, "modify": 0, "cancel": 0, "batches": 0}, "deferred": 0, "req_used_60s": 0, "vetoes": {}, "up_pct": {"BTC": 0.0, "ETH": 0.0, "SOL": 0.0}, "pulls": {"slow": 0, "fast": 0, "flow": 0}, "half_bps": {}, "sigma_bps": {"BTC": 0.0, "ETH": 0.0, "SOL": 0.0}, "volume_usd": 0, "pnl_net": 0.0, "realized": 0, "fees": 0}
+{"t": 1792767265.923, "kind": "guard", "sym": "SOL", "reasons": ["ref-cold"], "engine": "tn_w3"}
+{"t": 1792767286.08, "kind": "guard", "sym": "BTC", "reasons": ["hold"], "engine": "tn_w3"}
+{"t": 1792767286.081, "kind": "guard", "sym": "ETH", "reasons": ["hold"], "engine": "tn_w3"}
+{"t": 1792767286.081, "kind": "guard", "sym": "SOL", "reasons": ["hold"], "engine": "tn_w3"}
+{"t": 1792767288.935, "kind": "guard", "sym": "BTC", "reasons": [], "engine": "tn_w3"}
+{"t": 1792767288.935, "kind": "guard", "sym": "ETH", "reasons": [], "engine": "tn_w3"}
+{"t": 1792767288.936, "kind": "guard", "sym": "SOL", "reasons": [], "engine": "tn_w3"}
+{"t": 1792767288.95, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541688940000, "px": 81816.0, "size": 0.00097, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767288.95, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541688940001, "px": 81865.2, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767288.95, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541688944000, "px": 2410.4, "size": 0.0331, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767288.951, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541688944001, "px": 2412.0, "size": 0.0331, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767288.951, "kind": "op", "what": "place", "sym": "SOL", "cid": 25541688946000, "px": 104.924, "size": 0.762, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767288.952, "kind": "op", "what": "place", "sym": "SOL", "cid": 25541688946001, "px": 105.013, "size": 0.761, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767294.508, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2412.0, "size": 0.0331, "usd": 79.8372, "fee": 0.0, "cid": 25541688944001, "maker": true, "fair": 2411.0524859929114, "edge_bps": 3.928333362722045, "pos": -0.0331, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 118.2, "imb": 0.005}
+{"t": 1792767294.58, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81865.2, "size": 0.00097, "usd": 79.4092, "fee": 0.0, "cid": 25541688940001, "maker": true, "fair": 81835.85796209158, "edge_bps": 3.5841893635406437, "pos": -0.00097, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 81.9, "imb": 0.002}
+{"t": 1792767294.607, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541694598000, "px": 81876.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767294.608, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541694601000, "px": 2412.33, "size": 0.0331, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767295.076, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2412.33, "size": 0.0331, "usd": 79.8481, "fee": 0.0, "cid": 25541694601000, "maker": true, "fair": 2411.052279314799, "edge_bps": 5.296624778538073, "pos": -0.0662, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 294.3, "imb": 0.005}
+{"t": 1792767295.192, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81876.7, "size": 0.00097, "usd": 79.4204, "fee": 0.0, "cid": 25541694598000, "maker": true, "fair": 81835.85313610897, "edge_bps": 4.988826356097299, "pos": -0.00194, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 163.8, "imb": 0.002}
+{"t": 1792767295.541, "kind": "markout", "sym": "ETH", "h": 1, "bps": 4.104, "engine": "tn_w3"}
+{"t": 1792767295.964, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 31, "equity": 500.1554, "day_pnl": 0.1554, "inv_usd": {"BTC": -158.76, "ETH": -159.6, "SOL": 0.0}, "guards": {}, "fills": 4, "sent": {"place": 8, "modify": 0, "cancel": 0, "batches": 2}, "deferred": 0, "req_used_60s": 2, "vetoes": {}, "up_pct": {"BTC": 19.1, "ETH": 18.5, "SOL": 22.3}, "pulls": {"slow": 0, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 0.47, "ETH": 1.05, "SOL": 0.95}, "volume_usd": 318.51, "pnl_net": 0.1554, "realized": 0.0, "fees": 0.0}
+{"t": 1792767296.867, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.904, "size": 0.762, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767298.442, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541688944000, "px": 2409.99, "size": 0.0464, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767299.779, "kind": "markout", "sym": "ETH", "h": 5, "bps": 6.986, "engine": "tn_w3"}
+{"t": 1792767299.837, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541688940000, "px": 81799.6, "size": 0.00136, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767299.837, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.864, "size": 0.762, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767302.112, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.953, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767303.402, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81799.6, "size": 0.00136, "usd": 111.2475, "fee": 0.0, "cid": 25541688940000, "maker": true, "fair": 81812.04355728746, "edge_bps": 1.5212247110560377, "pos": -0.00058, "engine": "tn_w3", "refmv250": 0.452, "refmv1s": 0.783, "flow1s": -81.8, "imb": -0.332}
+{"t": 1792767303.431, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2409.99, "size": 0.0464, "usd": 111.8235, "fee": 0.0, "cid": 25541688944000, "maker": true, "fair": 2410.067236336377, "edge_bps": 0.3204840533660084, "pos": -0.019799999999999998, "engine": "tn_w3", "refmv250": -0.021, "refmv1s": 0.788, "flow1s": -118.0, "imb": 0.005}
+{"t": 1792767304.557, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.844, "size": 0.762, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767304.557, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541704541000, "px": 81797.4, "size": 0.00109, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767304.557, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541704541001, "px": 81846.6, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767304.558, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541704547000, "px": 2409.46, "size": 0.0371, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767304.558, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541704547001, "px": 2411.06, "size": 0.0331, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767306.951, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541704547000, "px": 2408.89, "size": 0.0371, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767307.606, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541704541000, "px": 81784.2, "size": 0.00109, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767308.071, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541704547000, "px": 2408.42, "size": 0.0371, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767308.947, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81846.6, "size": 0.00097, "usd": 79.3912, "fee": 0.0, "cid": 25541704541001, "maker": true, "fair": 81796.26453649893, "edge_bps": 6.149976113983531, "pos": -0.0015500000000000002, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -0.049, "flow1s": 81.8, "imb": 0.002}
+{"t": 1792767310.082, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541704547001, "px": 2410.21, "size": 0.0331, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767310.083, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.824, "size": 0.762, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767310.083, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541710065000, "px": 81847.1, "size": 0.00078, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767310.456, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.814, "size": 0.762, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767312.619, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541704541000, "px": 81771.4, "size": 0.00128, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767314.672, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.903, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767316.079, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81771.4, "size": 0.00128, "usd": 104.6674, "fee": 0.0, "cid": 25541704541000, "maker": true, "fair": 81792.95093724762, "edge_bps": 2.6355103676374187, "pos": -0.00027000000000000006, "engine": "tn_w3", "refmv250": -0.024, "refmv1s": -0.453, "flow1s": -81.7, "imb": -0.332}
+{"t": 1792767316.121, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2408.42, "size": 0.0371, "usd": 89.3524, "fee": 0.0, "cid": 25541704547000, "maker": true, "fair": 2408.8782131564935, "edge_bps": 1.9025467173227968, "pos": 0.017300000000000003, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -0.623, "flow1s": -118.0, "imb": 0.005}
+{"t": 1792767316.904, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541710065000, "px": 81822.1, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767316.905, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541704547001, "px": 2409.36, "size": 0.0366, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767316.905, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.794, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767316.905, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541716886000, "px": 81772.9, "size": 0.00103, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767316.906, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541716893000, "px": 2407.76, "size": 0.0332, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767319.472, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541716893000, "px": 2407.37, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767320.252, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81760.8, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767320.456, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81760.5, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767320.686, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81760.2, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767320.906, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81760.2, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767321.155, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81757.6, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767321.377, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81748.7, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767321.584, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81748.7, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767321.76, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81748.7, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767321.932, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81748.7, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767322.156, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81748.7, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767322.354, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81748.7, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767322.598, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81752.1, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767322.954, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2409.36, "size": 0.0366, "usd": 88.1826, "fee": 0.0, "cid": 25541704547001, "maker": true, "fair": 2408.1807822911983, "edge_bps": 4.89431927483582, "pos": -0.019299999999999998, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.623, "flow1s": 118.1, "imb": 0.005}
+{"t": 1792767323.016, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81755.5, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767323.194, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541716886000, "px": 81755.5, "size": 0.00103, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767323.311, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81822.1, "size": 0.00097, "usd": 79.3674, "fee": 0.0, "cid": 25541710065000, "maker": true, "fair": 81775.57221782909, "edge_bps": 5.686456613911999, "pos": -0.0012400000000000002, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.832, "flow1s": 163.6, "imb": -0.019}
+{"t": 1792767324.675, "kind": "markout", "sym": "ETH", "h": 30, "bps": 15.817, "engine": "tn_w3"}
+{"t": 1792767324.675, "kind": "markout", "sym": "BTC", "h": 1, "bps": 10.872, "engine": "tn_w3"}
+{"t": 1792767324.675, "kind": "markout", "sym": "BTC", "h": 5, "bps": 10.872, "engine": "tn_w3"}
+{"t": 1792767324.675, "kind": "markout", "sym": "BTC", "h": 30, "bps": 10.872, "engine": "tn_w3"}
+{"t": 1792767324.675, "kind": "markout", "sym": "ETH", "h": 1, "bps": 17.183, "engine": "tn_w3"}
+{"t": 1792767324.675, "kind": "markout", "sym": "ETH", "h": 5, "bps": 17.183, "engine": "tn_w3"}
+{"t": 1792767325.072, "kind": "markout", "sym": "ETH", "h": 30, "bps": 17.286, "engine": "tn_w3"}
+{"t": 1792767325.072, "kind": "markout", "sym": "BTC", "h": 1, "bps": 12.439, "engine": "tn_w3"}
+{"t": 1792767325.072, "kind": "markout", "sym": "BTC", "h": 5, "bps": 12.439, "engine": "tn_w3"}
+{"t": 1792767325.253, "kind": "markout", "sym": "BTC", "h": 30, "bps": 12.348, "engine": "tn_w3"}
+{"t": 1792767325.253, "kind": "markout", "sym": "BTC", "h": 1, "bps": -2.934, "engine": "tn_w3"}
+{"t": 1792767325.253, "kind": "markout", "sym": "BTC", "h": 5, "bps": -2.934, "engine": "tn_w3"}
+{"t": 1792767325.273, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541725264000, "px": 81820.9, "size": 0.00096, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767325.274, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541725271000, "px": 2409.47, "size": 0.0332, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767326.003, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 61, "equity": 500.4784, "day_pnl": 0.4784, "inv_usd": {"BTC": -101.41, "ETH": -46.48, "SOL": 0.0}, "guards": {}, "fills": 11, "sent": {"place": 17, "modify": 32, "cancel": 0, "batches": 31}, "deferred": 0, "req_used_60s": 31, "vetoes": {}, "up_pct": {"BTC": 36.3, "ETH": 36.3, "SOL": 50.2}, "pulls": {"slow": 0, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 3.2, "ETH": 4.44, "SOL": 4.89}, "volume_usd": 982.55, "pnl_net": 0.4784, "realized": 0.3963, "fees": 0.0}
+{"t": 1792767329.902, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2407.37, "size": 0.0332, "usd": 79.9247, "fee": 0.0, "cid": 25541716893000, "maker": true, "fair": 2408.1799029284557, "edge_bps": 3.364264439848519, "pos": 0.013900000000000003, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -117.9, "imb": 0.005}
+{"t": 1792767330.001, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541729993000, "px": 2407.18, "size": 0.0332, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767330.034, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81755.5, "size": 0.00103, "usd": 84.2082, "fee": 0.0, "cid": 25541716886000, "maker": true, "fair": 81779.46462068187, "edge_bps": 2.931254861369874, "pos": -0.00021000000000000012, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -81.7, "imb": 0.002}
+{"t": 1792767330.533, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2407.18, "size": 0.0332, "usd": 79.9184, "fee": 0.0, "cid": 25541729993000, "maker": true, "fair": 2408.1801040799587, "edge_bps": 4.154670942592053, "pos": 0.0471, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -298.4, "imb": 0.005}
+{"t": 1792767332.091, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541732076000, "px": 81758.4, "size": 0.00102, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767332.091, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541732083000, "px": 2406.86, "size": 0.0298, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767333.525, "kind": "markout", "sym": "BTC", "h": 30, "bps": -1.767, "engine": "tn_w3"}
+{"t": 1792767333.525, "kind": "markout", "sym": "ETH", "h": 1, "bps": -6.079, "engine": "tn_w3"}
+{"t": 1792767333.526, "kind": "markout", "sym": "ETH", "h": 5, "bps": -6.079, "engine": "tn_w3"}
+{"t": 1792767333.526, "kind": "markout", "sym": "ETH", "h": 30, "bps": -6.079, "engine": "tn_w3"}
+{"t": 1792767333.527, "kind": "markout", "sym": "BTC", "h": 1, "bps": 7.508, "engine": "tn_w3"}
+{"t": 1792767333.527, "kind": "markout", "sym": "BTC", "h": 5, "bps": 7.508, "engine": "tn_w3"}
+{"t": 1792767336.011, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541725271000, "px": 2408.59, "size": 0.0426, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767336.638, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541725264000, "px": 81836.8, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767336.639, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541725271000, "px": 2409.18, "size": 0.0426, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767337.029, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541725271000, "px": 2409.47, "size": 0.0426, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767337.03, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767337.12, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2408.59, "size": 0.0426, "usd": 102.6059, "fee": 0.0, "cid": 25541725271000, "maker": true, "fair": 2409.103078278139, "edge_bps": -2.1302018115947154, "pos": 0.004500000000000004, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 3.654, "flow1s": 118.1, "imb": 0.005}
+{"t": 1792767337.334, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767337.48, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81836.8, "size": 0.00097, "usd": 79.3817, "fee": 0.0, "cid": 25541725264000, "maker": true, "fair": 81804.4916021904, "edge_bps": 3.947905808828852, "pos": -0.00118, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 1.511, "flow1s": 81.9, "imb": 0.348}
+{"t": 1792767337.533, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767337.705, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.933, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767337.885, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.933, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767338.055, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.933, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767338.248, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767338.435, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767338.618, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767338.809, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767338.986, "kind": "markout", "sym": "BTC", "h": 30, "bps": 5.84, "engine": "tn_w3"}
+{"t": 1792767338.986, "kind": "markout", "sym": "BTC", "h": 1, "bps": 3.351, "engine": "tn_w3"}
+{"t": 1792767338.986, "kind": "markout", "sym": "BTC", "h": 5, "bps": 3.351, "engine": "tn_w3"}
+{"t": 1792767338.992, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767339.177, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767339.368, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767339.559, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767339.748, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767339.935, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767340.136, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.932, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767343.973, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81758.4, "size": 0.00102, "usd": 83.3936, "fee": 0.0, "cid": 25541732076000, "maker": true, "fair": 81791.92924014198, "edge_bps": 4.101014714327399, "pos": -0.00015999999999999999, "engine": "tn_w3", "refmv250": 0.93, "refmv1s": 0.954, "flow1s": -163.5, "imb": -0.332}
+{"t": 1792767346.096, "kind": "markout", "sym": "BTC", "h": 30, "bps": 5.124, "engine": "tn_w3"}
+{"t": 1792767346.096, "kind": "markout", "sym": "ETH", "h": 1, "bps": 4.214, "engine": "tn_w3"}
+{"t": 1792767346.096, "kind": "markout", "sym": "ETH", "h": 5, "bps": 4.214, "engine": "tn_w3"}
+{"t": 1792767346.283, "kind": "markout", "sym": "ETH", "h": 30, "bps": 5.003, "engine": "tn_w3"}
+{"t": 1792767346.283, "kind": "markout", "sym": "ETH", "h": 1, "bps": -1.1, "engine": "tn_w3"}
+{"t": 1792767346.283, "kind": "markout", "sym": "ETH", "h": 5, "bps": -1.1, "engine": "tn_w3"}
+{"t": 1792767352.94, "kind": "markout", "sym": "ETH", "h": 30, "bps": 2.221, "engine": "tn_w3"}
+{"t": 1792767352.941, "kind": "markout", "sym": "BTC", "h": 1, "bps": 2.994, "engine": "tn_w3"}
+{"t": 1792767352.941, "kind": "markout", "sym": "BTC", "h": 5, "bps": 2.994, "engine": "tn_w3"}
+{"t": 1792767353.319, "kind": "markout", "sym": "BTC", "h": 30, "bps": 2.848, "engine": "tn_w3"}
+{"t": 1792767353.319, "kind": "markout", "sym": "ETH", "h": 1, "bps": 5.919, "engine": "tn_w3"}
+{"t": 1792767353.319, "kind": "markout", "sym": "ETH", "h": 5, "bps": 5.919, "engine": "tn_w3"}
+{"t": 1792767356.17, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 91, "equity": 500.6606, "day_pnl": 0.6606, "inv_usd": {"BTC": -13.09, "ETH": 10.84, "SOL": 0.0}, "guards": {}, "fills": 17, "sent": {"place": 20, "modify": 53, "cancel": 0, "batches": 52}, "deferred": 74, "req_used_60s": 50, "vetoes": {}, "up_pct": {"BTC": 33.2, "ETH": 33.2, "SOL": 69.3}, "pulls": {"slow": 0, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 4.69, "ETH": 5.88, "SOL": 6.18}, "volume_usd": 1491.98, "pnl_net": 0.6606, "realized": 0.6471, "fees": 0.0}
+{"t": 1792767358.057, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2406.86, "size": 0.0298, "usd": 71.7244, "fee": 0.0, "cid": 25541732083000, "maker": true, "fair": 2408.4127117620496, "edge_bps": 6.451192682787997, "pos": 0.034300000000000004, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -117.9, "imb": 0.005}
+{"t": 1792767359.983, "kind": "markout", "sym": "ETH", "h": 30, "bps": 5.13, "engine": "tn_w3"}
+{"t": 1792767359.983, "kind": "markout", "sym": "BTC", "h": 1, "bps": 4.257, "engine": "tn_w3"}
+{"t": 1792767359.983, "kind": "markout", "sym": "BTC", "h": 5, "bps": 4.257, "engine": "tn_w3"}
+{"t": 1792767359.997, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541759988000, "px": 81764.9, "size": 0.00101, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767359.997, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541759988001, "px": 81814.1, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767359.998, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541759991000, "px": 2407.13, "size": 0.0332, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767359.998, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541759991001, "px": 2408.8, "size": 0.04, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767360.177, "kind": "markout", "sym": "BTC", "h": 30, "bps": 4.257, "engine": "tn_w3"}
+{"t": 1792767360.178, "kind": "markout", "sym": "ETH", "h": 1, "bps": 5.401, "engine": "tn_w3"}
+{"t": 1792767360.178, "kind": "markout", "sym": "ETH", "h": 5, "bps": 5.401, "engine": "tn_w3"}
+{"t": 1792767360.659, "kind": "markout", "sym": "ETH", "h": 30, "bps": 4.923, "engine": "tn_w3"}
+{"t": 1792767360.659, "kind": "markout", "sym": "ETH", "h": 1, "bps": 0.934, "engine": "tn_w3"}
+{"t": 1792767360.66, "kind": "markout", "sym": "ETH", "h": 5, "bps": 0.934, "engine": "tn_w3"}
+{"t": 1792767361.086, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.42, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767361.419, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541759988001, "px": 81830.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767361.42, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.67, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767361.599, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541759988001, "px": 81830.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767361.6, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.67, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767361.778, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541759988001, "px": 81830.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767361.778, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.67, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767361.959, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541759988001, "px": 81830.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767361.959, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.67, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767362.184, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541759988001, "px": 81830.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767362.184, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.67, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767362.363, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541759988001, "px": 81830.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767362.363, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.46, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767362.553, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541759988001, "px": 81830.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767362.553, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.46, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767362.743, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541759988001, "px": 81830.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767362.743, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.46, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767362.942, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541759988001, "px": 81830.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767362.943, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.46, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767363.134, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541759988001, "px": 81830.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767363.135, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.46, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767363.318, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541759988001, "px": 81830.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767363.319, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.64, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767363.518, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541759988001, "px": 81830.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767363.52, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541759991001, "px": 2409.64, "size": 0.04, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767365.035, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81830.7, "size": 0.00097, "usd": 79.3758, "fee": 0.0, "cid": 25541759988001, "maker": true, "fair": 81803.43052397778, "edge_bps": 3.3324260970787347, "pos": -0.00113, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 81.9, "imb": 0.335}
+{"t": 1792767365.123, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2409.64, "size": 0.04, "usd": 96.3856, "fee": 0.0, "cid": 25541759991001, "maker": true, "fair": 2409.2772527202746, "edge_bps": 1.5054003076195064, "pos": -0.005699999999999997, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 118.1, "imb": 0.005}
+{"t": 1792767367.251, "kind": "markout", "sym": "ETH", "h": 30, "bps": -2.595, "engine": "tn_w3"}
+{"t": 1792767367.251, "kind": "markout", "sym": "BTC", "h": 1, "bps": 4.283, "engine": "tn_w3"}
+{"t": 1792767367.251, "kind": "markout", "sym": "BTC", "h": 5, "bps": 4.283, "engine": "tn_w3"}
+{"t": 1792767367.636, "kind": "markout", "sym": "BTC", "h": 30, "bps": 4.197, "engine": "tn_w3"}
+{"t": 1792767367.636, "kind": "markout", "sym": "BTC", "h": 1, "bps": 5.388, "engine": "tn_w3"}
+{"t": 1792767367.636, "kind": "markout", "sym": "BTC", "h": 5, "bps": 5.388, "engine": "tn_w3"}
+{"t": 1792767372.032, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81764.9, "size": 0.00101, "usd": 82.5825, "fee": 0.0, "cid": 25541759988000, "maker": true, "fair": 81799.49377563382, "edge_bps": 4.230883378298563, "pos": -0.00011999999999999988, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -163.5, "imb": 0.335}
+{"t": 1792767372.137, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2407.13, "size": 0.0332, "usd": 79.9167, "fee": 0.0, "cid": 25541759991000, "maker": true, "fair": 2408.669381566988, "edge_bps": 6.39509111260167, "pos": 0.027500000000000004, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -0.125, "flow1s": -117.9, "imb": 0.005}
+{"t": 1792767374.129, "kind": "markout", "sym": "BTC", "h": 30, "bps": 4.886, "engine": "tn_w3"}
+{"t": 1792767374.129, "kind": "markout", "sym": "ETH", "h": 1, "bps": 7.458, "engine": "tn_w3"}
+{"t": 1792767374.129, "kind": "markout", "sym": "ETH", "h": 5, "bps": 7.458, "engine": "tn_w3"}
+{"t": 1792767380.738, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541780726000, "px": 81765.5, "size": 0.001, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767380.739, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541780726001, "px": 81814.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767380.739, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541780733000, "px": 2407.35, "size": 0.0332, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767380.739, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541780733001, "px": 2408.95, "size": 0.0387, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767384.31, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541780726000, "px": 81753.7, "size": 0.001, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767384.663, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541780726000, "px": 81748.0, "size": 0.001, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767384.869, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541780726000, "px": 81746.6, "size": 0.001, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767385.142, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541780726000, "px": 81744.6, "size": 0.001, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767385.143, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541780733000, "px": 2406.22, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767385.329, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541780726000, "px": 81741.8, "size": 0.001, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767385.329, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541780733000, "px": 2406.22, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767385.53, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541780726000, "px": 81741.8, "size": 0.001, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767385.53, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541780733000, "px": 2406.22, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767385.715, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541780726000, "px": 81741.8, "size": 0.001, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767385.716, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541780733000, "px": 2406.22, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767385.893, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541780726000, "px": 81741.8, "size": 0.001, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767385.893, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541780733000, "px": 2406.22, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767386.092, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81765.5, "size": 0.001, "usd": 81.7655, "fee": 0.0, "cid": 25541780726000, "maker": true, "fair": 81764.38575961572, "edge_bps": -0.13627268032144504, "pos": 0.0008800000000000001, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -0.343, "flow1s": -81.7, "imb": -0.013}
+{"t": 1792767386.262, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541780733000, "px": 2406.4, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767386.263, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 121, "equity": 500.8492, "day_pnl": 0.8492, "inv_usd": {"BTC": 71.95, "ETH": 66.22, "SOL": 0.0}, "guards": {}, "fills": 23, "sent": {"place": 28, "modify": 92, "cancel": 0, "batches": 76}, "deferred": 164, "req_used_60s": 45, "vetoes": {}, "up_pct": {"BTC": 33.6, "ETH": 33.8, "SOL": 77.4}, "pulls": {"slow": 0, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 4.2, "ETH": 6.38, "SOL": 6.46}, "volume_usd": 1983.73, "pnl_net": 0.8492, "realized": 0.8302, "fees": 0.0}
+{"t": 1792767386.328, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2407.35, "size": 0.0332, "usd": 79.924, "fee": 0.0, "cid": 25541780733000, "maker": true, "fair": 2407.597213451314, "edge_bps": 1.0269111318009845, "pos": 0.060700000000000004, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.748, "flow1s": -117.9, "imb": -0.012}
+{"t": 1792767388.15, "kind": "markout", "sym": "ETH", "h": 30, "bps": 3.864, "engine": "tn_w3"}
+{"t": 1792767388.15, "kind": "markout", "sym": "BTC", "h": 1, "bps": 8.2, "engine": "tn_w3"}
+{"t": 1792767388.15, "kind": "markout", "sym": "BTC", "h": 5, "bps": 8.2, "engine": "tn_w3"}
+{"t": 1792767388.351, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541780726001, "px": 81783.4, "size": 0.00115, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767388.351, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.873, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767388.351, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541788344000, "px": 81731.8, "size": 0.00097, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767388.352, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541788348000, "px": 2406.39, "size": 0.0217, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767390.432, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541788344000, "px": 81731.8, "size": 0.0006, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767390.433, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541788348000, "px": 2406.38, "size": 0.0094, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767390.433, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.793, "size": 0.48, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767390.433, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.883, "size": 0.48, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767392.523, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541788348000, "px": 2406.23, "size": 0.0217, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767393.057, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81783.4, "size": 0.00115, "usd": 94.0509, "fee": 0.0, "cid": 25541780726001, "maker": true, "fair": 81771.10862347008, "edge_bps": 1.5029182609082414, "pos": -0.00026999999999999984, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 81.8, "imb": 0.002}
+{"t": 1792767393.144, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2408.95, "size": 0.0387, "usd": 93.2264, "fee": 0.0, "cid": 25541780733001, "maker": true, "fair": 2407.904412502915, "edge_bps": 4.340428390314671, "pos": 0.022000000000000006, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 118.1, "imb": 0.005}
+{"t": 1792767394.611, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541794606000, "px": 81791.6, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767394.611, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541794609000, "px": 2407.96, "size": 0.0376, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767395.162, "kind": "markout", "sym": "BTC", "h": 30, "bps": 8.475, "engine": "tn_w3"}
+{"t": 1792767395.162, "kind": "markout", "sym": "ETH", "h": 1, "bps": 8.113, "engine": "tn_w3"}
+{"t": 1792767395.162, "kind": "markout", "sym": "ETH", "h": 5, "bps": 8.113, "engine": "tn_w3"}
+{"t": 1792767395.162, "kind": "markout", "sym": "ETH", "h": 30, "bps": 8.113, "engine": "tn_w3"}
+{"t": 1792767395.162, "kind": "markout", "sym": "BTC", "h": 1, "bps": -0.434, "engine": "tn_w3"}
+{"t": 1792767395.162, "kind": "markout", "sym": "BTC", "h": 5, "bps": -0.434, "engine": "tn_w3"}
+{"t": 1792767397.509, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.773, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767400.237, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2406.23, "size": 0.0217, "usd": 52.2152, "fee": 0.0, "cid": 25541788348000, "maker": true, "fair": 2407.6259875129217, "edge_bps": 5.801554767921988, "pos": 0.0437, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -117.9, "imb": 0.005}
+{"t": 1792767400.344, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81731.8, "size": 0.0006, "usd": 49.0391, "fee": 0.0, "cid": 25541788344000, "maker": true, "fair": 81757.27010813828, "edge_bps": 3.1163033407169447, "pos": 0.0003300000000000001, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -0.636, "flow1s": -81.7, "imb": 0.002}
+{"t": 1792767400.411, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541800393000, "px": 81727.2, "size": 0.00097, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767400.412, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541800403000, "px": 2406.19, "size": 0.0319, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767400.958, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2406.19, "size": 0.0319, "usd": 76.7575, "fee": 0.0, "cid": 25541800403000, "maker": true, "fair": 2407.7950548695035, "edge_bps": 6.6705242291897955, "pos": 0.0756, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.706, "flow1s": -235.8, "imb": 0.005}
+{"t": 1792767400.996, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81727.2, "size": 0.00097, "usd": 79.2754, "fee": 0.0, "cid": 25541800393000, "maker": true, "fair": 81766.53032899757, "edge_bps": 4.81239159026295, "pos": 0.0013000000000000002, "engine": "tn_w3", "refmv250": 0.502, "refmv1s": 1.138, "flow1s": -245.1, "imb": 0.002}
+{"t": 1792767401.1, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541801095001, "px": 2406.47, "size": 0.034, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767402.095, "kind": "markout", "sym": "BTC", "h": 30, "bps": 0.3, "engine": "tn_w3"}
+{"t": 1792767402.095, "kind": "markout", "sym": "ETH", "h": 1, "bps": 2.347, "engine": "tn_w3"}
+{"t": 1792767402.096, "kind": "markout", "sym": "ETH", "h": 5, "bps": 2.347, "engine": "tn_w3"}
+{"t": 1792767402.411, "kind": "markout", "sym": "ETH", "h": 30, "bps": 2.347, "engine": "tn_w3"}
+{"t": 1792767402.411, "kind": "markout", "sym": "BTC", "h": 1, "bps": 0.349, "engine": "tn_w3"}
+{"t": 1792767402.412, "kind": "markout", "sym": "BTC", "h": 5, "bps": 0.349, "engine": "tn_w3"}
+{"t": 1792767403.164, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541803159000, "px": 81715.1, "size": 0.00038, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767403.164, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541803161000, "px": 2405.57, "size": 0.0074, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767403.351, "kind": "op", "what": "cancel", "sym": "BTC", "cid": 25541803159000, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792767403.351, "kind": "op", "what": "cancel", "sym": "ETH", "cid": 25541803161000, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792767405.468, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541805459000, "px": 81710.9, "size": 0.00038, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767405.468, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541805464000, "px": 2405.44, "size": 0.0074, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767405.661, "kind": "op", "what": "cancel", "sym": "BTC", "cid": 25541805459000, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792767405.662, "kind": "op", "what": "cancel", "sym": "ETH", "cid": 25541805464000, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792767407.251, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81791.6, "size": 0.00097, "usd": 79.3379, "fee": 0.0, "cid": 25541794606000, "maker": true, "fair": 81755.57189015103, "edge_bps": 4.404866740469622, "pos": 0.0003300000000000001, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -0.196, "flow1s": 81.8, "imb": 0.002}
+{"t": 1792767407.329, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2407.96, "size": 0.0376, "usd": 90.5393, "fee": 0.0, "cid": 25541794609000, "maker": true, "fair": 2407.2665112300083, "edge_bps": 2.8799845927330407, "pos": 0.038, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -0.291, "flow1s": 173.4, "imb": 0.005}
+{"t": 1792767407.779, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541807776000, "px": 81725.5, "size": 0.00097, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767407.779, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541807776001, "px": 81774.6, "size": 0.00104, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767407.779, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541807778000, "px": 2405.92, "size": 0.0332, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767407.779, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541807778001, "px": 2407.63, "size": 0.0408, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767407.889, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2407.63, "size": 0.0408, "usd": 98.2313, "fee": 0.0, "cid": 25541807778001, "maker": true, "fair": 2407.266715009993, "edge_bps": 1.5088904441599706, "pos": -0.002800000000000004, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 354.1, "imb": 0.005}
+{"t": 1792767409.883, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541809882000, "px": 2408.27, "size": 0.0332, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767412.159, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541807778000, "px": 2406.88, "size": 0.0337, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767413.395, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81794.7, "size": 0.00104, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767413.395, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2409.02, "size": 0.0332, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767413.569, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81794.7, "size": 0.00104, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767413.569, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2409.02, "size": 0.0332, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767413.755, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81794.7, "size": 0.00104, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767413.755, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2409.13, "size": 0.0332, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767413.95, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81794.7, "size": 0.00104, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767413.95, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2409.13, "size": 0.0332, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767414.133, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81794.7, "size": 0.00104, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767414.133, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2409.3, "size": 0.0332, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767414.253, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81725.5, "size": 0.00097, "usd": 79.2737, "fee": 0.0, "cid": 25541807776000, "maker": true, "fair": 81775.62799699882, "edge_bps": 6.133703311552027, "pos": 0.0013000000000000002, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 1.419, "flow1s": -81.7, "imb": 0.1}
+{"t": 1792767414.32, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81787.9, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767414.321, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2409.3, "size": 0.0332, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767414.336, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2406.88, "size": 0.0337, "usd": 81.1119, "fee": 0.0, "cid": 25541807778000, "maker": true, "fair": 2408.457977528925, "edge_bps": 6.55611218226396, "pos": 0.030899999999999997, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 1.537, "flow1s": -117.9, "imb": 0.028}
+{"t": 1792767414.51, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81788.0, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767414.51, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2408.82, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767414.695, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81788.0, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767414.695, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2408.82, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767414.888, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81788.0, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767414.888, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2408.82, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767415.069, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81788.0, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767415.069, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2408.82, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767415.278, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81788.0, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767415.278, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2408.82, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767415.461, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81788.0, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767415.461, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2408.82, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767415.66, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81788.0, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767415.66, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2408.82, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767415.868, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81788.0, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767415.868, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2408.82, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767416.081, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81795.6, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767416.082, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2409.06, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767416.237, "kind": "markout", "sym": "BTC", "h": 30, "bps": 1.835, "engine": "tn_w3"}
+{"t": 1792767416.237, "kind": "markout", "sym": "ETH", "h": 1, "bps": 4.424, "engine": "tn_w3"}
+{"t": 1792767416.237, "kind": "markout", "sym": "ETH", "h": 5, "bps": 4.424, "engine": "tn_w3"}
+{"t": 1792767416.241, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81795.6, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767416.241, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2409.06, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767416.422, "kind": "markout", "sym": "ETH", "h": 30, "bps": 4.735, "engine": "tn_w3"}
+{"t": 1792767416.422, "kind": "markout", "sym": "BTC", "h": 1, "bps": 0.293, "engine": "tn_w3"}
+{"t": 1792767416.422, "kind": "markout", "sym": "BTC", "h": 5, "bps": 0.293, "engine": "tn_w3"}
+{"t": 1792767416.432, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81795.6, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767416.432, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2409.06, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767416.433, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 151, "equity": 501.2071, "day_pnl": 1.2071, "inv_usd": {"BTC": 106.32, "ETH": 74.42, "SOL": 0.0}, "guards": {}, "fills": 35, "sent": {"place": 44, "modify": 135, "cancel": 4, "batches": 107}, "deferred": 164, "req_used_60s": 55, "vetoes": {}, "up_pct": {"BTC": 39.1, "ETH": 38.0, "SOL": 82.4}, "pulls": {"slow": 0, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 4.08, "ETH": 5.96, "SOL": 5.93}, "volume_usd": 2936.71, "pnl_net": 1.2071, "realized": 1.0861, "fees": 0.0}
+{"t": 1792767416.626, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81795.6, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767416.627, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2409.06, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767416.811, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81795.6, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767416.811, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2408.76, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767416.997, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81795.6, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767416.997, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2408.76, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767417.176, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81795.6, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767417.177, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2408.76, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767417.371, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541807776001, "px": 81795.6, "size": 0.00123, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767417.372, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541809882000, "px": 2408.76, "size": 0.0393, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767421.292, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81795.6, "size": 0.00123, "usd": 100.6086, "fee": 0.0, "cid": 25541807776001, "maker": true, "fair": 81783.24723113161, "edge_bps": 1.5101996768037773, "pos": 7.000000000000018e-05, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 81.8, "imb": 0.002}
+{"t": 1792767421.375, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2408.76, "size": 0.0393, "usd": 94.6643, "fee": 0.0, "cid": 25541809882000, "maker": true, "fair": 2408.395716429519, "edge_bps": 1.5123282123638213, "pos": -0.008400000000000005, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -1.204, "flow1s": 118.1, "imb": 0.005}
+{"t": 1792767423.102, "kind": "markout", "sym": "BTC", "h": 30, "bps": -0.018, "engine": "tn_w3"}
+{"t": 1792767423.102, "kind": "markout", "sym": "ETH", "h": 1, "bps": 1.806, "engine": "tn_w3"}
+{"t": 1792767423.102, "kind": "markout", "sym": "ETH", "h": 5, "bps": 1.806, "engine": "tn_w3"}
+{"t": 1792767423.281, "kind": "markout", "sym": "ETH", "h": 30, "bps": 2.242, "engine": "tn_w3"}
+{"t": 1792767423.282, "kind": "markout", "sym": "ETH", "h": 1, "bps": 9.06, "engine": "tn_w3"}
+{"t": 1792767423.282, "kind": "markout", "sym": "ETH", "h": 5, "bps": 9.06, "engine": "tn_w3"}
+{"t": 1792767423.496, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541823484000, "px": 81757.5, "size": 0.00097, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767423.496, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541823484001, "px": 81806.6, "size": 0.00099, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767423.496, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541823490000, "px": 2407.51, "size": 0.0349, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767423.497, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541823490001, "px": 2409.11, "size": 0.0332, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767427.682, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2409.5, "size": 0.0332, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767427.683, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.902, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767428.301, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81757.5, "size": 0.00097, "usd": 79.3048, "fee": 0.0, "cid": 25541823484000, "maker": true, "fair": 81778.01902980749, "edge_bps": 2.5097428135019477, "pos": 0.0010400000000000001, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -81.7, "imb": 0.002}
+{"t": 1792767428.55, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2407.51, "size": 0.0349, "usd": 84.0221, "fee": 0.0, "cid": 25541823490000, "maker": true, "fair": 2408.6866485082646, "edge_bps": 4.887408601685586, "pos": 0.026499999999999996, "engine": "tn_w3", "refmv250": 0.457, "refmv1s": 1.204, "flow1s": -117.9, "imb": 0.005}
+{"t": 1792767430.273, "kind": "markout", "sym": "ETH", "h": 30, "bps": 9.87, "engine": "tn_w3"}
+{"t": 1792767430.274, "kind": "markout", "sym": "BTC", "h": 1, "bps": 5.946, "engine": "tn_w3"}
+{"t": 1792767430.274, "kind": "markout", "sym": "BTC", "h": 5, "bps": 5.946, "engine": "tn_w3"}
+{"t": 1792767430.559, "kind": "markout", "sym": "BTC", "h": 30, "bps": 7.127, "engine": "tn_w3"}
+{"t": 1792767430.559, "kind": "markout", "sym": "ETH", "h": 1, "bps": 11.263, "engine": "tn_w3"}
+{"t": 1792767430.559, "kind": "markout", "sym": "ETH", "h": 5, "bps": 11.263, "engine": "tn_w3"}
+{"t": 1792767430.574, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541823484001, "px": 81817.2, "size": 0.00118, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767430.575, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2409.93, "size": 0.0385, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767430.575, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.942, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767430.838, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541823484001, "px": 81820.4, "size": 0.00118, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767430.838, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2409.93, "size": 0.0385, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767430.838, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.942, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.066, "kind": "markout", "sym": "ETH", "h": 30, "bps": 13.341, "engine": "tn_w3"}
+{"t": 1792767431.067, "kind": "markout", "sym": "BTC", "h": 1, "bps": 9.495, "engine": "tn_w3"}
+{"t": 1792767431.067, "kind": "markout", "sym": "BTC", "h": 5, "bps": 9.495, "engine": "tn_w3"}
+{"t": 1792767431.068, "kind": "markout", "sym": "BTC", "h": 30, "bps": 9.495, "engine": "tn_w3"}
+{"t": 1792767431.068, "kind": "markout", "sym": "BTC", "h": 1, "bps": -1.614, "engine": "tn_w3"}
+{"t": 1792767431.068, "kind": "markout", "sym": "BTC", "h": 5, "bps": -1.614, "engine": "tn_w3"}
+{"t": 1792767431.085, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541823484001, "px": 81820.4, "size": 0.00118, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.085, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2410.05, "size": 0.0384, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.085, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.942, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.262, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541823484001, "px": 81820.4, "size": 0.00118, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.262, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2410.05, "size": 0.0384, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.262, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.942, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.466, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541823484001, "px": 81820.4, "size": 0.00118, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.467, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2410.05, "size": 0.0384, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.467, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.942, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.653, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541823484001, "px": 81820.4, "size": 0.00118, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.653, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2410.05, "size": 0.0384, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.653, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.942, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.834, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541823484001, "px": 81820.4, "size": 0.00118, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.834, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2410.04, "size": 0.0384, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767431.834, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.942, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.021, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541823484001, "px": 81820.4, "size": 0.00118, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.022, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2410.04, "size": 0.0384, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.022, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.942, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.209, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541823484001, "px": 81820.4, "size": 0.00118, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.209, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2410.04, "size": 0.0384, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.209, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.942, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.392, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541823484001, "px": 81820.4, "size": 0.00118, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.392, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2410.04, "size": 0.0385, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.392, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.942, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.567, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541823484001, "px": 81820.4, "size": 0.00118, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.567, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2410.04, "size": 0.0385, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.567, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.942, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.774, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541823484001, "px": 81820.4, "size": 0.00118, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.775, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541823490001, "px": 2410.04, "size": 0.0384, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767432.775, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.942, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767435.363, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81820.4, "size": 0.00118, "usd": 96.5481, "fee": 0.0, "cid": 25541823484001, "maker": true, "fair": 81813.12880603307, "edge_bps": 0.8886773918147955, "pos": -0.00013999999999999993, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 81.9, "imb": 0.335}
+{"t": 1792767435.449, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2410.04, "size": 0.0384, "usd": 92.5455, "fee": 0.0, "cid": 25541823490001, "maker": true, "fair": 2409.639183111286, "edge_bps": 1.6631130135348868, "pos": -0.0119, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 171.2, "imb": 0.005}
+{"t": 1792767437.351, "kind": "markout", "sym": "BTC", "h": 30, "bps": -1.736, "engine": "tn_w3"}
+{"t": 1792767437.352, "kind": "markout", "sym": "ETH", "h": 1, "bps": -6.645, "engine": "tn_w3"}
+{"t": 1792767437.352, "kind": "markout", "sym": "ETH", "h": 5, "bps": -6.645, "engine": "tn_w3"}
+{"t": 1792767437.352, "kind": "markout", "sym": "ETH", "h": 30, "bps": -6.645, "engine": "tn_w3"}
+{"t": 1792767437.352, "kind": "markout", "sym": "ETH", "h": 1, "bps": -8.016, "engine": "tn_w3"}
+{"t": 1792767437.352, "kind": "markout", "sym": "ETH", "h": 5, "bps": -8.016, "engine": "tn_w3"}
+{"t": 1792767437.939, "kind": "markout", "sym": "ETH", "h": 30, "bps": -8.411, "engine": "tn_w3"}
+{"t": 1792767437.939, "kind": "markout", "sym": "BTC", "h": 1, "bps": 10.652, "engine": "tn_w3"}
+{"t": 1792767437.939, "kind": "markout", "sym": "BTC", "h": 5, "bps": 10.652, "engine": "tn_w3"}
+{"t": 1792767444.361, "kind": "markout", "sym": "BTC", "h": 30, "bps": 9.832, "engine": "tn_w3"}
+{"t": 1792767444.362, "kind": "markout", "sym": "ETH", "h": 1, "bps": 11.986, "engine": "tn_w3"}
+{"t": 1792767444.362, "kind": "markout", "sym": "ETH", "h": 5, "bps": 11.986, "engine": "tn_w3"}
+{"t": 1792767444.362, "kind": "markout", "sym": "ETH", "h": 30, "bps": 11.986, "engine": "tn_w3"}
+{"t": 1792767444.362, "kind": "markout", "sym": "BTC", "h": 1, "bps": -1.253, "engine": "tn_w3"}
+{"t": 1792767444.362, "kind": "markout", "sym": "BTC", "h": 5, "bps": -1.253, "engine": "tn_w3"}
+{"t": 1792767446.518, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 181, "equity": 501.3832, "day_pnl": 1.3832, "inv_usd": {"BTC": -11.45, "ETH": -28.67, "SOL": 0.0}, "guards": {}, "fills": 41, "sent": {"place": 48, "modify": 183, "cancel": 4, "batches": 126}, "deferred": 250, "req_used_60s": 50, "vetoes": {}, "up_pct": {"BTC": 35.0, "ETH": 34.2, "SOL": 85.6}, "pulls": {"slow": 0, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 3.84, "ETH": 5.68, "SOL": 5.76}, "volume_usd": 3484.41, "pnl_net": 1.3832, "realized": 1.3747, "fees": 0.0}
+{"t": 1792767451.375, "kind": "markout", "sym": "BTC", "h": 30, "bps": 0.581, "engine": "tn_w3"}
+{"t": 1792767451.376, "kind": "markout", "sym": "ETH", "h": 1, "bps": -2.18, "engine": "tn_w3"}
+{"t": 1792767451.376, "kind": "markout", "sym": "ETH", "h": 5, "bps": -2.18, "engine": "tn_w3"}
+{"t": 1792767451.376, "kind": "markout", "sym": "ETH", "h": 30, "bps": -2.18, "engine": "tn_w3"}
+{"t": 1792767451.376, "kind": "markout", "sym": "BTC", "h": 1, "bps": 4.079, "engine": "tn_w3"}
+{"t": 1792767451.376, "kind": "markout", "sym": "BTC", "h": 5, "bps": 4.079, "engine": "tn_w3"}
+{"t": 1792767452.739, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.853, "size": 0.762, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767452.739, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541852722000, "px": 81782.5, "size": 0.001, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767452.739, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541852722001, "px": 81831.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767452.739, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541852730000, "px": 2409.07, "size": 0.0355, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767452.739, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541852730001, "px": 2410.67, "size": 0.0331, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767455.257, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.833, "size": 0.762, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767456.042, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541852730000, "px": 2408.74, "size": 0.0355, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767456.236, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541852722000, "px": 81769.2, "size": 0.001, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767456.237, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541852730000, "px": 2408.49, "size": 0.0355, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767456.535, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541852722000, "px": 81769.2, "size": 0.001, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767456.535, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541852730000, "px": 2408.2, "size": 0.0355, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767456.605, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81782.5, "size": 0.001, "usd": 81.7825, "fee": 0.0, "cid": 25541852722000, "maker": true, "fair": 81791.45506960635, "edge_bps": 1.0949860430229548, "pos": 0.0008600000000000001, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -1.626, "flow1s": -81.7, "imb": 0.335}
+{"t": 1792767456.628, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2409.07, "size": 0.0355, "usd": 85.522, "fee": 0.0, "cid": 25541852730000, "maker": true, "fair": 2408.8253883206344, "edge_bps": -1.0153780478184082, "pos": 0.023599999999999996, "engine": "tn_w3", "refmv250": -0.706, "refmv1s": -2.822, "flow1s": -118.0, "imb": 0.082}
+{"t": 1792767456.82, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.803, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767457.177, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.793, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767458.383, "kind": "markout", "sym": "BTC", "h": 30, "bps": 1.517, "engine": "tn_w3"}
+{"t": 1792767458.383, "kind": "markout", "sym": "ETH", "h": 1, "bps": 2.804, "engine": "tn_w3"}
+{"t": 1792767458.384, "kind": "markout", "sym": "ETH", "h": 5, "bps": 2.804, "engine": "tn_w3"}
+{"t": 1792767458.719, "kind": "markout", "sym": "ETH", "h": 30, "bps": 2.264, "engine": "tn_w3"}
+{"t": 1792767458.719, "kind": "markout", "sym": "BTC", "h": 1, "bps": 5.543, "engine": "tn_w3"}
+{"t": 1792767458.72, "kind": "markout", "sym": "BTC", "h": 5, "bps": 5.543, "engine": "tn_w3"}
+{"t": 1792767463.611, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81831.7, "size": 0.00097, "usd": 79.3767, "fee": 0.0, "cid": 25541852722001, "maker": true, "fair": 81786.79102982827, "edge_bps": 5.48796739793151, "pos": -0.00010999999999999996, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 81.8, "imb": 0.002}
+{"t": 1792767465.486, "kind": "markout", "sym": "BTC", "h": 30, "bps": 4.265, "engine": "tn_w3"}
+{"t": 1792767465.486, "kind": "markout", "sym": "ETH", "h": 1, "bps": 5.519, "engine": "tn_w3"}
+{"t": 1792767465.486, "kind": "markout", "sym": "ETH", "h": 5, "bps": 5.519, "engine": "tn_w3"}
+{"t": 1792767465.486, "kind": "markout", "sym": "ETH", "h": 30, "bps": 5.519, "engine": "tn_w3"}
+{"t": 1792767465.486, "kind": "markout", "sym": "BTC", "h": 1, "bps": 0.367, "engine": "tn_w3"}
+{"t": 1792767465.486, "kind": "markout", "sym": "BTC", "h": 5, "bps": 0.367, "engine": "tn_w3"}
+{"t": 1792767465.5, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541852730001, "px": 2409.19, "size": 0.0379, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767465.5, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.892, "size": 0.762, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767465.5, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541865490000, "px": 81764.0, "size": 0.001, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767465.5, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541865490001, "px": 81813.2, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767465.501, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541865495000, "px": 2407.59, "size": 0.0332, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767467.608, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541865495000, "px": 2407.26, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767470.572, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81764.0, "size": 0.001, "usd": 81.764, "fee": 0.0, "cid": 25541865490000, "maker": true, "fair": 81786.7426520706, "edge_bps": 2.7814994460406424, "pos": 0.0008900000000000001, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 1.028, "flow1s": -81.7, "imb": 0.002}
+{"t": 1792767470.644, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541870631000, "px": 81747.3, "size": 0.00097, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767470.665, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2407.26, "size": 0.0332, "usd": 79.921, "fee": 0.0, "cid": 25541865495000, "maker": true, "fair": 2408.72405023018, "edge_bps": 6.081811811686166, "pos": 0.056799999999999996, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.54, "flow1s": -117.9, "imb": 0.005}
+{"t": 1792767471.117, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81747.3, "size": 0.00097, "usd": 79.2949, "fee": 0.0, "cid": 25541870631000, "maker": true, "fair": 81786.72643437155, "edge_bps": 4.822964718290104, "pos": 0.00186, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -245.2, "imb": 0.002}
+{"t": 1792767472.726, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541872703000, "px": 81730.9, "size": 0.00038, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767472.727, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541872717000, "px": 2406.72, "size": 0.0129, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767474.213, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767474.488, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767474.671, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767474.858, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767475.034, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767475.285, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767475.651, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767475.829, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767476.016, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767476.227, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767476.44, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767476.596, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767476.596, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 211, "equity": 501.4818, "day_pnl": 1.4818, "inv_usd": {"BTC": 152.1, "ETH": 136.78, "SOL": 0.0}, "guards": {}, "fills": 47, "sent": {"place": 58, "modify": 207, "cancel": 4, "batches": 149}, "deferred": 308, "req_used_60s": 42, "vetoes": {}, "up_pct": {"BTC": 36.1, "ETH": 35.3, "SOL": 87.6}, "pulls": {"slow": 0, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 3.72, "ETH": 5.75, "SOL": 5.96}, "volume_usd": 3972.07, "pnl_net": 1.4818, "realized": 1.4413, "fees": 0.0}
+{"t": 1792767476.808, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767476.965, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767477.161, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767477.347, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767477.591, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.467, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767477.628, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81813.2, "size": 0.00097, "usd": 79.3588, "fee": 0.0, "cid": 25541865490001, "maker": true, "fair": 81778.20446476385, "edge_bps": 4.277492536185242, "pos": 0.0008900000000000001, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 81.8, "imb": 0.002}
+{"t": 1792767477.759, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2409.19, "size": 0.0379, "usd": 91.3083, "fee": 0.0, "cid": 25541852730001, "maker": true, "fair": 2408.335244921859, "edge_bps": 3.54789401475557, "pos": 0.018899999999999993, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.831, "flow1s": 118.1, "imb": 0.005}
+{"t": 1792767477.823, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767478.018, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767478.169, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767478.381, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767478.567, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767478.83, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.753, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767479.016, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.753, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767479.2, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.753, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767479.402, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767479.612, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767479.782, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767479.984, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767480.202, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767480.369, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767480.564, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767480.747, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767480.925, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767481.126, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.763, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767484.755, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81730.9, "size": 0.00038, "usd": 31.0577, "fee": 0.0, "cid": 25541872703000, "maker": true, "fair": 81758.4413983655, "edge_bps": 3.369765702506845, "pos": 0.00127, "engine": "tn_w3", "refmv250": -0.538, "refmv1s": -0.538, "flow1s": -81.7, "imb": 0.002}
+{"t": 1792767484.951, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2406.72, "size": 0.0129, "usd": 31.0467, "fee": 0.0, "cid": 25541872717000, "maker": true, "fair": 2407.429741275232, "edge_bps": 2.9489981187355325, "pos": 0.031799999999999995, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -178.0, "imb": 0.005}
+{"t": 1792767484.977, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.733, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767486.695, "kind": "markout", "sym": "BTC", "h": 30, "bps": -3.381, "engine": "tn_w3"}
+{"t": 1792767486.695, "kind": "markout", "sym": "ETH", "h": 1, "bps": -7.202, "engine": "tn_w3"}
+{"t": 1792767486.696, "kind": "markout", "sym": "ETH", "h": 5, "bps": -7.202, "engine": "tn_w3"}
+{"t": 1792767486.697, "kind": "markout", "sym": "ETH", "h": 30, "bps": -7.202, "engine": "tn_w3"}
+{"t": 1792767486.697, "kind": "markout", "sym": "BTC", "h": 1, "bps": 9.391, "engine": "tn_w3"}
+{"t": 1792767486.697, "kind": "markout", "sym": "BTC", "h": 5, "bps": 9.391, "engine": "tn_w3"}
+{"t": 1792767492.843, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.713, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767492.844, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.802, "size": 0.763, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767492.845, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541892819000, "px": 81705.9, "size": 0.00095, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767492.845, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541892819001, "px": 81764.0, "size": 0.00123, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767492.845, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541892829000, "px": 2405.81, "size": 0.0332, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767492.846, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541892829001, "px": 2407.44, "size": 0.0395, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767493.749, "kind": "markout", "sym": "BTC", "h": 30, "bps": 10.094, "engine": "tn_w3"}
+{"t": 1792767493.749, "kind": "markout", "sym": "BTC", "h": 1, "bps": -1.822, "engine": "tn_w3"}
+{"t": 1792767493.749, "kind": "markout", "sym": "BTC", "h": 5, "bps": -1.822, "engine": "tn_w3"}
+{"t": 1792767498.834, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81705.9, "size": 0.00095, "usd": 77.6206, "fee": 0.0, "cid": 25541892819000, "maker": true, "fair": 81741.60767931968, "edge_bps": 4.37026938320124, "pos": 0.00222, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -81.7, "imb": 0.002}
+{"t": 1792767498.93, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2405.81, "size": 0.0332, "usd": 79.8729, "fee": 0.0, "cid": 25541892829000, "maker": true, "fair": 2406.662417796431, "edge_bps": 3.5431634103729195, "pos": 0.065, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -178.0, "imb": 0.005}
+{"t": 1792767498.959, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541898947000, "px": 81699.5, "size": 0.00099, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767500.724, "kind": "markout", "sym": "BTC", "h": 30, "bps": -2.984, "engine": "tn_w3"}
+{"t": 1792767500.724, "kind": "markout", "sym": "ETH", "h": 1, "bps": -2.409, "engine": "tn_w3"}
+{"t": 1792767500.724, "kind": "markout", "sym": "ETH", "h": 5, "bps": -2.409, "engine": "tn_w3"}
+{"t": 1792767500.724, "kind": "markout", "sym": "ETH", "h": 30, "bps": -2.409, "engine": "tn_w3"}
+{"t": 1792767500.724, "kind": "markout", "sym": "BTC", "h": 1, "bps": -0.942, "engine": "tn_w3"}
+{"t": 1792767500.724, "kind": "markout", "sym": "BTC", "h": 5, "bps": -0.942, "engine": "tn_w3"}
+{"t": 1792767501.115, "kind": "markout", "sym": "BTC", "h": 30, "bps": -1.339, "engine": "tn_w3"}
+{"t": 1792767501.115, "kind": "markout", "sym": "BTC", "h": 1, "bps": 9.393, "engine": "tn_w3"}
+{"t": 1792767501.115, "kind": "markout", "sym": "BTC", "h": 5, "bps": 9.393, "engine": "tn_w3"}
+{"t": 1792767505.914, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81764.0, "size": 0.00123, "usd": 100.5697, "fee": 0.0, "cid": 25541892819001, "maker": true, "fair": 81736.65342975163, "edge_bps": 3.344573436765121, "pos": 0.0009900000000000002, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 81.8, "imb": 0.002}
+{"t": 1792767505.994, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2407.44, "size": 0.0395, "usd": 95.0939, "fee": 0.0, "cid": 25541892829001, "maker": true, "fair": 2406.7785560527573, "edge_bps": 2.7474991993270343, "pos": 0.025500000000000002, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 118.0, "imb": 0.005}
+{"t": 1792767506.688, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 242, "equity": 501.625, "day_pnl": 1.625, "inv_usd": {"BTC": 80.92, "ETH": 61.37, "SOL": 0.0}, "guards": {}, "fills": 55, "sent": {"place": 63, "modify": 233, "cancel": 4, "batches": 175}, "deferred": 394, "req_used_60s": 49, "vetoes": {}, "up_pct": {"BTC": 34.2, "ETH": 33.5, "SOL": 89.1}, "pulls": {"slow": 0, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 3.18, "ETH": 5.17, "SOL": 5.38}, "volume_usd": 4558.0, "pnl_net": 1.625, "realized": 1.6159, "fees": 0.0}
+{"t": 1792767507.626, "kind": "markout", "sym": "BTC", "h": 30, "bps": 9.632, "engine": "tn_w3"}
+{"t": 1792767507.627, "kind": "markout", "sym": "ETH", "h": 1, "bps": 10.024, "engine": "tn_w3"}
+{"t": 1792767507.627, "kind": "markout", "sym": "ETH", "h": 5, "bps": 10.024, "engine": "tn_w3"}
+{"t": 1792767507.817, "kind": "markout", "sym": "ETH", "h": 30, "bps": 10.003, "engine": "tn_w3"}
+{"t": 1792767507.818, "kind": "markout", "sym": "BTC", "h": 1, "bps": 0.434, "engine": "tn_w3"}
+{"t": 1792767507.818, "kind": "markout", "sym": "BTC", "h": 5, "bps": 0.434, "engine": "tn_w3"}
+{"t": 1792767514.803, "kind": "markout", "sym": "BTC", "h": 30, "bps": 0.367, "engine": "tn_w3"}
+{"t": 1792767514.803, "kind": "markout", "sym": "ETH", "h": 1, "bps": 0.145, "engine": "tn_w3"}
+{"t": 1792767514.803, "kind": "markout", "sym": "ETH", "h": 5, "bps": 0.145, "engine": "tn_w3"}
+{"t": 1792767514.984, "kind": "markout", "sym": "ETH", "h": 30, "bps": 0.145, "engine": "tn_w3"}
+{"t": 1792767514.985, "kind": "markout", "sym": "BTC", "h": 1, "bps": 3.402, "engine": "tn_w3"}
+{"t": 1792767514.985, "kind": "markout", "sym": "BTC", "h": 5, "bps": 3.402, "engine": "tn_w3"}
+{"t": 1792767515.386, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.694, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767515.386, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541915378000, "px": 81694.4, "size": 0.00097, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767515.386, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541915378001, "px": 81747.8, "size": 0.00117, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767515.386, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541915383000, "px": 2405.62, "size": 0.0332, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767515.386, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541915383001, "px": 2407.22, "size": 0.0383, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767519.873, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81747.8, "size": 0.00117, "usd": 95.6449, "fee": 0.0, "cid": 25541915378001, "maker": true, "fair": 81739.95077647133, "edge_bps": 0.9601755067009163, "pos": -0.00017999999999999982, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 81.8, "imb": 0.002}
+{"t": 1792767519.894, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541919890000, "px": 81767.5, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767519.952, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2407.22, "size": 0.0383, "usd": 92.1965, "fee": 0.0, "cid": 25541915383001, "maker": true, "fair": 2406.8765691972994, "edge_bps": 1.4266697796643768, "pos": -0.012799999999999999, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 118.0, "imb": 0.005}
+{"t": 1792767520.46, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81767.5, "size": 0.00097, "usd": 79.3145, "fee": 0.0, "cid": 25541919890000, "maker": true, "fair": 81732.653084037, "edge_bps": 4.261707397560643, "pos": -0.00115, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -0.893, "flow1s": 245.4, "imb": 0.002}
+{"t": 1792767521.912, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541921904000, "px": 81766.8, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767521.913, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541921908000, "px": 2407.41, "size": 0.0332, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767522.565, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767522.775, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767522.939, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767523.127, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767523.316, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767523.561, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767523.79, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767524.076, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767524.261, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767524.453, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767524.648, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767524.818, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767525.019, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767525.19, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.664, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767527.121, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81694.4, "size": 0.00097, "usd": 79.2436, "fee": 0.0, "cid": 25541915378000, "maker": true, "fair": 81729.37642205416, "edge_bps": 4.281373270893627, "pos": -0.00017999999999999993, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -81.7, "imb": 0.002}
+{"t": 1792767527.282, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2405.62, "size": 0.0332, "usd": 79.8666, "fee": 0.0, "cid": 25541915383000, "maker": true, "fair": 2406.477647535327, "edge_bps": 3.5651829271748343, "pos": 0.0204, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -117.8, "imb": 0.005}
+{"t": 1792767528.843, "kind": "markout", "sym": "BTC", "h": 30, "bps": 2.742, "engine": "tn_w3"}
+{"t": 1792767528.843, "kind": "markout", "sym": "ETH", "h": 1, "bps": 2.743, "engine": "tn_w3"}
+{"t": 1792767528.843, "kind": "markout", "sym": "ETH", "h": 5, "bps": 2.743, "engine": "tn_w3"}
+{"t": 1792767529.094, "kind": "markout", "sym": "ETH", "h": 30, "bps": 2.743, "engine": "tn_w3"}
+{"t": 1792767529.095, "kind": "markout", "sym": "BTC", "h": 1, "bps": 4.366, "engine": "tn_w3"}
+{"t": 1792767529.095, "kind": "markout", "sym": "BTC", "h": 5, "bps": 4.366, "engine": "tn_w3"}
+{"t": 1792767533.974, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2407.41, "size": 0.0332, "usd": 79.926, "fee": 0.0, "cid": 25541921908000, "maker": true, "fair": 2407.091697405744, "edge_bps": 1.3221785830240107, "pos": -0.012799999999999999, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 118.0, "imb": 0.005}
+{"t": 1792767534.066, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81766.8, "size": 0.00097, "usd": 79.3138, "fee": 0.0, "cid": 25541921904000, "maker": true, "fair": 81749.86428148203, "edge_bps": 2.071221879536533, "pos": -0.00115, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 81.8, "imb": 0.002}
+{"t": 1792767535.884, "kind": "markout", "sym": "BTC", "h": 30, "bps": 2.342, "engine": "tn_w3"}
+{"t": 1792767535.884, "kind": "markout", "sym": "ETH", "h": 1, "bps": 2.056, "engine": "tn_w3"}
+{"t": 1792767535.885, "kind": "markout", "sym": "ETH", "h": 5, "bps": 2.056, "engine": "tn_w3"}
+{"t": 1792767535.903, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541935893000, "px": 81733.6, "size": 0.0012, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767535.903, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541935893001, "px": 81789.7, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767535.903, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541935897000, "px": 2406.35, "size": 0.0357, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767535.903, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541935897001, "px": 2407.95, "size": 0.0332, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767536.077, "kind": "markout", "sym": "ETH", "h": 30, "bps": 2.555, "engine": "tn_w3"}
+{"t": 1792767536.077, "kind": "markout", "sym": "BTC", "h": 1, "bps": 0.722, "engine": "tn_w3"}
+{"t": 1792767536.077, "kind": "markout", "sym": "BTC", "h": 5, "bps": 0.722, "engine": "tn_w3"}
+{"t": 1792767536.856, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 272, "equity": 501.8073, "day_pnl": 1.8073, "inv_usd": {"BTC": -94.0, "ETH": -30.81, "SOL": 0.0}, "guards": {}, "fills": 62, "sent": {"place": 74, "modify": 248, "cancel": 4, "batches": 193}, "deferred": 479, "req_used_60s": 43, "vetoes": {}, "up_pct": {"BTC": 34.3, "ETH": 33.6, "SOL": 90.4}, "pulls": {"slow": 0, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 3.05, "ETH": 4.82, "SOL": 5.09}, "volume_usd": 5143.5, "pnl_net": 1.8074, "realized": 1.7735, "fees": 0.0}
+{"t": 1792767538.813, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893000, "px": 81723.1, "size": 0.0012, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767538.813, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897000, "px": 2405.89, "size": 0.0358, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767539.101, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893000, "px": 81722.7, "size": 0.0012, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767539.103, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897000, "px": 2405.89, "size": 0.0358, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767539.299, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893000, "px": 81722.7, "size": 0.0012, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767539.299, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897000, "px": 2405.89, "size": 0.0358, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767539.476, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893000, "px": 81722.6, "size": 0.0012, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767539.476, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897000, "px": 2405.89, "size": 0.0358, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767539.649, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893000, "px": 81722.6, "size": 0.0012, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767539.649, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897000, "px": 2405.89, "size": 0.0358, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767539.846, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893000, "px": 81722.6, "size": 0.0012, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767539.847, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897000, "px": 2405.89, "size": 0.0358, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767540.031, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893000, "px": 81722.6, "size": 0.0012, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767540.031, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897000, "px": 2405.89, "size": 0.0358, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767540.242, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893000, "px": 81722.6, "size": 0.0012, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767540.242, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897000, "px": 2405.76, "size": 0.0358, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767540.424, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893000, "px": 81722.6, "size": 0.0012, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767540.425, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897000, "px": 2405.76, "size": 0.0358, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767540.612, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893000, "px": 81722.6, "size": 0.0012, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767540.612, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897000, "px": 2405.76, "size": 0.0358, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767540.802, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893000, "px": 81722.6, "size": 0.0012, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767540.802, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897000, "px": 2405.76, "size": 0.0358, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767540.995, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893000, "px": 81722.6, "size": 0.0012, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767540.996, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897000, "px": 2405.76, "size": 0.0358, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767541.012, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81733.6, "size": 0.0012, "usd": 98.0803, "fee": 0.0, "cid": 25541935893000, "maker": true, "fair": 81734.91728942023, "edge_bps": 0.1611686528219627, "pos": 4.9999999999999914e-05, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -81.7, "imb": 0.002}
+{"t": 1792767541.077, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2406.35, "size": 0.0357, "usd": 85.9067, "fee": 0.0, "cid": 25541935897000, "maker": true, "fair": 2406.3759749629357, "edge_bps": 0.10794341195517652, "pos": 0.022900000000000004, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -0.54, "flow1s": -117.8, "imb": 0.005}
+{"t": 1792767543.118, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541935893001, "px": 81758.7, "size": 0.00098, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767543.119, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541935897001, "px": 2406.84, "size": 0.0378, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767543.119, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.743, "size": 0.763, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767543.119, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541943114000, "px": 81709.5, "size": 0.00097, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767543.119, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541943116000, "px": 2405.25, "size": 0.0332, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767548.054, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81758.7, "size": 0.00098, "usd": 80.1235, "fee": 0.0, "cid": 25541935893001, "maker": true, "fair": 81734.87724583328, "edge_bps": 2.91378827778753, "pos": -0.00093, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 81.8, "imb": 0.002}
+{"t": 1792767548.155, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2406.84, "size": 0.0378, "usd": 90.9786, "fee": 0.0, "cid": 25541935897001, "maker": true, "fair": 2406.376370072418, "edge_bps": 1.9263014059186856, "pos": -0.014899999999999997, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 118.0, "imb": 0.005}
+{"t": 1792767548.241, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541948234000, "px": 81775.0, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767548.241, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541948238000, "px": 2407.39, "size": 0.0332, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767548.624, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81775.0, "size": 0.00097, "usd": 79.3218, "fee": 0.0, "cid": 25541948234000, "maker": true, "fair": 81734.87571910863, "edge_bps": 4.9066684061591745, "pos": -0.0019000000000000002, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 163.6, "imb": 0.002}
+{"t": 1792767548.848, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2407.39, "size": 0.0332, "usd": 79.9253, "fee": 0.0, "cid": 25541948238000, "maker": true, "fair": 2406.3763535895305, "edge_bps": 4.210561689088148, "pos": -0.0481, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 233.6, "imb": 0.005}
+{"t": 1792767549.935, "kind": "markout", "sym": "BTC", "h": 30, "bps": 1.547, "engine": "tn_w3"}
+{"t": 1792767549.936, "kind": "markout", "sym": "ETH", "h": 1, "bps": 3.51, "engine": "tn_w3"}
+{"t": 1792767549.936, "kind": "markout", "sym": "ETH", "h": 5, "bps": 3.51, "engine": "tn_w3"}
+{"t": 1792767550.113, "kind": "markout", "sym": "ETH", "h": 30, "bps": 3.51, "engine": "tn_w3"}
+{"t": 1792767550.113, "kind": "markout", "sym": "BTC", "h": 1, "bps": 3.95, "engine": "tn_w3"}
+{"t": 1792767550.113, "kind": "markout", "sym": "BTC", "h": 5, "bps": 3.95, "engine": "tn_w3"}
+{"t": 1792767550.304, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541950301000, "px": 81791.2, "size": 0.00054, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767550.304, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541950303000, "px": 2407.87, "size": 0.0203, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767550.554, "kind": "markout", "sym": "BTC", "h": 30, "bps": 3.791, "engine": "tn_w3"}
+{"t": 1792767550.554, "kind": "markout", "sym": "BTC", "h": 1, "bps": 5.153, "engine": "tn_w3"}
+{"t": 1792767550.554, "kind": "markout", "sym": "BTC", "h": 5, "bps": 5.153, "engine": "tn_w3"}
+{"t": 1792767550.879, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.773, "size": 0.342, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767551.131, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.773, "size": 0.342, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767551.298, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.773, "size": 0.342, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767551.495, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.773, "size": 0.342, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767551.666, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.773, "size": 0.342, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767551.872, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.773, "size": 0.342, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767552.046, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.773, "size": 0.342, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767552.23, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.773, "size": 0.342, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767552.478, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.793, "size": 0.342, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767552.846, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.342, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767553.012, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.341, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767553.205, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.341, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767553.385, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.341, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767553.585, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.341, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767553.778, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.341, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767553.96, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.341, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767554.158, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.341, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767554.344, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.341, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767554.521, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.341, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767554.709, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.341, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767554.914, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.341, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767555.093, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.341, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767555.112, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81709.5, "size": 0.00097, "usd": 79.2582, "fee": 0.0, "cid": 25541943114000, "maker": true, "fair": 81755.86408382766, "edge_bps": 5.6742586636391605, "pos": -0.0009300000000000002, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -81.7, "imb": 0.002}
+{"t": 1792767555.286, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.763, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767555.467, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.763, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767555.657, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.792, "size": 0.763, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767555.852, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.782, "size": 0.763, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767557.194, "kind": "markout", "sym": "BTC", "h": 30, "bps": 6.947, "engine": "tn_w3"}
+{"t": 1792767557.194, "kind": "markout", "sym": "ETH", "h": 1, "bps": 7.171, "engine": "tn_w3"}
+{"t": 1792767557.194, "kind": "markout", "sym": "ETH", "h": 5, "bps": 7.171, "engine": "tn_w3"}
+{"t": 1792767557.379, "kind": "markout", "sym": "ETH", "h": 30, "bps": 6.734, "engine": "tn_w3"}
+{"t": 1792767557.38, "kind": "markout", "sym": "ETH", "h": 1, "bps": 0.706, "engine": "tn_w3"}
+{"t": 1792767557.38, "kind": "markout", "sym": "ETH", "h": 5, "bps": 0.706, "engine": "tn_w3"}
+{"t": 1792767562.113, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81791.2, "size": 0.00054, "usd": 44.1672, "fee": 0.0, "cid": 25541950301000, "maker": true, "fair": 81749.62932754132, "edge_bps": 5.082536074623923, "pos": -0.0014700000000000002, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 81.8, "imb": 0.002}
+{"t": 1792767562.203, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2407.87, "size": 0.0203, "usd": 48.8798, "fee": 0.0, "cid": 25541950303000, "maker": true, "fair": 2407.1491836752953, "edge_bps": 2.9935848891536034, "pos": -0.06839999999999999, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -0.748, "flow1s": 115.6, "imb": 0.017}
+{"t": 1792767564.017, "kind": "markout", "sym": "ETH", "h": 30, "bps": -1.828, "engine": "tn_w3"}
+{"t": 1792767564.017, "kind": "markout", "sym": "BTC", "h": 1, "bps": 1.364, "engine": "tn_w3"}
+{"t": 1792767564.017, "kind": "markout", "sym": "BTC", "h": 5, "bps": 1.364, "engine": "tn_w3"}
+{"t": 1792767564.207, "kind": "markout", "sym": "BTC", "h": 30, "bps": 0.263, "engine": "tn_w3"}
+{"t": 1792767564.208, "kind": "markout", "sym": "BTC", "h": 1, "bps": 3.799, "engine": "tn_w3"}
+{"t": 1792767564.208, "kind": "markout", "sym": "BTC", "h": 5, "bps": 3.799, "engine": "tn_w3"}
+{"t": 1792767566.917, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 302, "equity": 501.9138, "day_pnl": 1.9138, "inv_usd": {"BTC": -120.18, "ETH": -164.68, "SOL": 0.0}, "guards": {}, "fills": 71, "sent": {"place": 80, "modify": 301, "cancel": 4, "batches": 234}, "deferred": 527, "req_used_60s": 59, "vetoes": {}, "up_pct": {"BTC": 35.6, "ETH": 37.6, "SOL": 91.4}, "pulls": {"slow": 0, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 3.02, "ETH": 5.28, "SOL": 5.32}, "volume_usd": 5830.14, "pnl_net": 1.9138, "realized": 1.8931, "fees": 0.0}
+{"t": 1792767571.134, "kind": "markout", "sym": "BTC", "h": 30, "bps": 1.058, "engine": "tn_w3"}
+{"t": 1792767571.134, "kind": "markout", "sym": "ETH", "h": 1, "bps": 2.784, "engine": "tn_w3"}
+{"t": 1792767571.134, "kind": "markout", "sym": "ETH", "h": 5, "bps": 2.784, "engine": "tn_w3"}
+{"t": 1792767571.134, "kind": "markout", "sym": "ETH", "h": 30, "bps": 2.784, "engine": "tn_w3"}
+{"t": 1792767571.134, "kind": "markout", "sym": "BTC", "h": 1, "bps": 2.012, "engine": "tn_w3"}
+{"t": 1792767571.134, "kind": "markout", "sym": "BTC", "h": 5, "bps": 2.012, "engine": "tn_w3"}
+{"t": 1792767578.12, "kind": "markout", "sym": "BTC", "h": 30, "bps": 2.948, "engine": "tn_w3"}
+{"t": 1792767578.12, "kind": "markout", "sym": "ETH", "h": 1, "bps": 0.083, "engine": "tn_w3"}
+{"t": 1792767578.12, "kind": "markout", "sym": "ETH", "h": 5, "bps": 0.083, "engine": "tn_w3"}
+{"t": 1792767578.318, "kind": "markout", "sym": "ETH", "h": 30, "bps": 0.083, "engine": "tn_w3"}
+{"t": 1792767578.318, "kind": "markout", "sym": "BTC", "h": 1, "bps": 4.69, "engine": "tn_w3"}
+{"t": 1792767578.318, "kind": "markout", "sym": "BTC", "h": 5, "bps": 4.69, "engine": "tn_w3"}
+{"t": 1792767578.705, "kind": "markout", "sym": "BTC", "h": 30, "bps": 4.58, "engine": "tn_w3"}
+{"t": 1792767578.705, "kind": "markout", "sym": "ETH", "h": 1, "bps": 2.264, "engine": "tn_w3"}
+{"t": 1792767578.705, "kind": "markout", "sym": "ETH", "h": 5, "bps": 2.264, "engine": "tn_w3"}
+{"t": 1792767578.891, "kind": "markout", "sym": "ETH", "h": 30, "bps": 2.368, "engine": "tn_w3"}
+{"t": 1792767578.893, "kind": "markout", "sym": "BTC", "h": 1, "bps": 3.439, "engine": "tn_w3"}
+{"t": 1792767578.893, "kind": "markout", "sym": "BTC", "h": 5, "bps": 3.439, "engine": "tn_w3"}
+{"t": 1792767584.403, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541943116000, "px": 2406.89, "size": 0.0469, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767584.405, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541984395000, "px": 81736.2, "size": 0.00127, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767584.405, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541984395001, "px": 81797.6, "size": 0.00043, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767584.405, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541984401000, "px": 2409.04, "size": 0.0146, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767585.168, "kind": "markout", "sym": "BTC", "h": 30, "bps": 4.608, "engine": "tn_w3"}
+{"t": 1792767585.168, "kind": "markout", "sym": "BTC", "h": 1, "bps": 5.386, "engine": "tn_w3"}
+{"t": 1792767585.168, "kind": "markout", "sym": "BTC", "h": 5, "bps": 5.386, "engine": "tn_w3"}
+{"t": 1792767586.512, "kind": "op", "what": "cancel", "sym": "BTC", "cid": 25541984395001, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792767586.512, "kind": "op", "what": "cancel", "sym": "ETH", "cid": 25541984401000, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792767586.513, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.674, "size": 0.428, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767586.513, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.763, "size": 0.427, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767588.58, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541988573000, "px": 81797.6, "size": 0.00083, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767588.58, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541988576000, "px": 2409.18, "size": 0.0146, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767590.743, "kind": "op", "what": "cancel", "sym": "ETH", "cid": 25541988576000, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792767590.743, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541988573000, "px": 81797.6, "size": 0.00043, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767590.743, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.654, "size": 0.115, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767590.743, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.743, "size": 0.115, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767590.976, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81797.6, "size": 0.00083, "usd": 67.892, "fee": 0.0, "cid": 25541988573000, "maker": true, "fair": 81748.42779874023, "edge_bps": 6.011447922649899, "pos": -0.0023, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 245.4, "imb": 0.002}
+{"t": 1792767591.129, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541991125000, "px": 81788.3, "size": 0.00107, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767592.235, "kind": "markout", "sym": "BTC", "h": 30, "bps": 5.367, "engine": "tn_w3"}
+{"t": 1792767592.235, "kind": "markout", "sym": "ETH", "h": 1, "bps": 2.741, "engine": "tn_w3"}
+{"t": 1792767592.235, "kind": "markout", "sym": "ETH", "h": 5, "bps": 2.741, "engine": "tn_w3"}
+{"t": 1792767592.235, "kind": "markout", "sym": "ETH", "h": 30, "bps": 2.741, "engine": "tn_w3"}
+{"t": 1792767592.235, "kind": "markout", "sym": "BTC", "h": 1, "bps": 6.149, "engine": "tn_w3"}
+{"t": 1792767593.198, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.654, "size": 0.452, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767593.198, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.743, "size": 0.451, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767593.198, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541993197000, "px": 2409.0, "size": 0.0146, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767593.77, "kind": "op", "what": "cancel", "sym": "ETH", "cid": 25541993197000, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792767596.033, "kind": "markout", "sym": "BTC", "h": 5, "bps": 5.581, "engine": "tn_w3"}
+{"t": 1792767596.235, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946001, "px": 104.772, "size": 0.451, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767596.553, "kind": "op", "what": "cancel", "sym": "SOL", "cid": 25541688946001, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792767597.115, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 332, "equity": 501.8218, "day_pnl": 1.8218, "inv_usd": {"BTC": -188.13, "ETH": -164.72, "SOL": 0.0}, "guards": {}, "fills": 72, "sent": {"place": 87, "modify": 310, "cancel": 9, "batches": 243}, "deferred": 618, "req_used_60s": 50, "vetoes": {}, "up_pct": {"BTC": 33.7, "ETH": 35.6, "SOL": 92.2}, "pulls": {"slow": 3, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 3.98, "ETH": 5.57, "SOL": 6.49}, "volume_usd": 5898.03, "pnl_net": 1.8218, "realized": 1.8931, "fees": 0.0}
+{"t": 1792767597.786, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81736.2, "size": 0.00127, "usd": 103.805, "fee": 0.0, "cid": 25541984395000, "maker": true, "fair": 81787.44319642002, "edge_bps": 6.2693392181215035, "pos": -0.0010299999999999999, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -0.159, "flow1s": -81.7, "imb": 0.602}
+{"t": 1792767597.802, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2406.89, "size": 0.0469, "usd": 112.8831, "fee": 0.0, "cid": 25541943116000, "maker": true, "fair": 2408.298928841476, "edge_bps": 5.853731751248101, "pos": -0.02149999999999999, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -117.9, "imb": 0.036}
+{"t": 1792767599.457, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.703, "size": 0.763, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767599.457, "kind": "op", "what": "place", "sym": "BTC", "cid": 25541999444000, "px": 81766.7, "size": 0.00118, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767599.458, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541999450000, "px": 2407.57, "size": 0.0375, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767599.458, "kind": "op", "what": "place", "sym": "ETH", "cid": 25541999450001, "px": 2409.17, "size": 0.0332, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767601.474, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450001, "px": 2409.92, "size": 0.0331, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767603.78, "kind": "op", "what": "place", "sym": "BTC", "cid": 25542003765000, "px": 81836.6, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767603.781, "kind": "op", "what": "place", "sym": "SOL", "cid": 25542003777000, "px": 104.792, "size": 0.763, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767604.623, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81836.6, "size": 0.00097, "usd": 79.3815, "fee": 0.0, "cid": 25542003765000, "maker": true, "fair": 81787.44450407042, "edge_bps": 6.006541807649628, "pos": -0.002, "engine": "tn_w3", "refmv250": -0.453, "refmv1s": -1.345, "flow1s": 163.7, "imb": -0.038}
+{"t": 1792767604.657, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2407.13, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767604.657, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.663, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767605.024, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.99, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767605.024, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.663, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767605.383, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.9, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767605.383, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.663, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767605.686, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767605.687, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.653, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767605.852, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767605.852, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.653, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767606.028, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767606.028, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.653, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767606.223, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767606.223, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.653, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767606.426, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767606.426, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.653, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767606.597, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767606.597, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.653, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767606.78, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767606.78, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.653, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767606.984, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767606.984, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.653, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767607.182, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767607.182, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.653, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767607.36, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767607.361, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.663, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767607.535, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767607.535, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.663, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767607.714, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767607.714, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.663, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767607.91, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767607.91, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.663, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767608.098, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767608.098, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.663, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767608.292, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767608.292, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.663, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767608.46, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767608.46, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.663, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767608.667, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767608.667, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.663, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767608.854, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.83, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767608.854, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.663, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767610.434, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25541999444000, "px": 81744.9, "size": 0.00137, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767610.434, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450000, "px": 2406.09, "size": 0.0375, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767610.434, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.633, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767611.562, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2406.09, "size": 0.0375, "usd": 90.2284, "fee": 0.0, "cid": 25541999450000, "maker": true, "fair": 2406.5806835530348, "edge_bps": 2.0393399791138913, "pos": 0.016000000000000007, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -113.0, "imb": -0.003}
+{"t": 1792767611.647, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81744.9, "size": 0.00137, "usd": 111.9905, "fee": 0.0, "cid": 25541999444000, "maker": true, "fair": 81757.2104763876, "edge_bps": 1.5059626212281816, "pos": -0.0006300000000000001, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -81.7, "imb": -0.0}
+{"t": 1792767613.491, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25541999450001, "px": 2407.66, "size": 0.0364, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767613.491, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25542003777000, "px": 104.732, "size": 0.763, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767613.491, "kind": "op", "what": "place", "sym": "BTC", "cid": 25542013482000, "px": 81753.7, "size": 0.0011, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767613.491, "kind": "op", "what": "place", "sym": "BTC", "cid": 25542013482001, "px": 81802.9, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767613.491, "kind": "op", "what": "place", "sym": "ETH", "cid": 25542013487000, "px": 2406.06, "size": 0.0332, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767615.184, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.9, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767615.184, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.34, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767615.354, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.9, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767615.354, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.34, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767615.564, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.6, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767615.564, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.33, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767615.564, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.603, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767615.753, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.6, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767615.753, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.33, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767615.753, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.603, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767615.957, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.6, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767615.957, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.33, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767615.957, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.603, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.142, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.6, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.142, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.33, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.143, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.604, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.331, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.6, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.332, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.33, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.332, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.604, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.506, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.6, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.506, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.33, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.506, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.604, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.705, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.6, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.705, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.24, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.705, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.604, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.899, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.6, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.9, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.24, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767616.9, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.604, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.082, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.6, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.083, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.24, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.083, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.594, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.273, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.6, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.273, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.24, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.273, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.594, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.477, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.6, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.477, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.24, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.477, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.594, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.659, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81738.6, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.659, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.24, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.659, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.594, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.844, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81737.3, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.844, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.24, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767617.844, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.594, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.03, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81737.3, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.03, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.24, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.03, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.594, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.208, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81737.3, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.208, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.24, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.208, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.594, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.411, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81737.3, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.411, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.24, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.411, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.604, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.601, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81737.3, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.601, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542013487000, "px": 2405.24, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.601, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.604, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.633, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2407.66, "size": 0.0364, "usd": 87.6388, "fee": 0.0, "cid": 25541999450001, "maker": true, "fair": 2406.272502013984, "edge_bps": 5.762848516882201, "pos": -0.020399999999999995, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 118.0, "imb": 0.005}
+{"t": 1792767618.789, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81737.3, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.789, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.604, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.987, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81737.3, "size": 0.0011, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767618.987, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.604, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767619.115, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81802.9, "size": 0.00097, "usd": 79.3488, "fee": 0.0, "cid": 25542013482001, "maker": true, "fair": 81751.35116921504, "edge_bps": 6.3015896484060026, "pos": -0.0016000000000000003, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": 245.4, "imb": 0.002}
+{"t": 1792767619.167, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81739.0, "size": 0.00129, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767619.167, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.604, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767619.379, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81739.0, "size": 0.00129, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767619.551, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81739.0, "size": 0.00129, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767619.751, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542013482000, "px": 81739.0, "size": 0.00129, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767621.034, "kind": "markout", "sym": "BTC", "h": 30, "bps": 5.642, "engine": "tn_w3"}
+{"t": 1792767621.034, "kind": "markout", "sym": "BTC", "h": 1, "bps": 1.866, "engine": "tn_w3"}
+{"t": 1792767621.034, "kind": "markout", "sym": "BTC", "h": 5, "bps": 1.866, "engine": "tn_w3"}
+{"t": 1792767625.871, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81739.0, "size": 0.00129, "usd": 105.4433, "fee": 0.0, "cid": 25542013482000, "maker": true, "fair": 81751.32573127966, "edge_bps": 1.5079376160294546, "pos": -0.0003100000000000004, "engine": "tn_w3", "refmv250": -0.404, "refmv1s": -0.404, "flow1s": -81.7, "imb": 0.002}
+{"t": 1792767625.934, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2405.24, "size": 0.0332, "usd": 79.854, "fee": 0.0, "cid": 25542013487000, "maker": true, "fair": 2405.933919748876, "edge_bps": 2.885033297618519, "pos": 0.012800000000000006, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -1.371, "flow1s": -117.8, "imb": 0.005}
+{"t": 1792767627.257, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 362, "equity": 502.2822, "day_pnl": 2.2822, "inv_usd": {"BTC": -25.34, "ETH": 30.8, "SOL": 0.0}, "guards": {}, "fills": 81, "sent": {"place": 95, "modify": 423, "cancel": 9, "batches": 294}, "deferred": 664, "req_used_60s": 60, "vetoes": {}, "up_pct": {"BTC": 32.7, "ETH": 37.0, "SOL": 91.6}, "pulls": {"slow": 3, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 4.31, "ETH": 6.15, "SOL": 7.5}, "volume_usd": 6748.61, "pnl_net": 2.2822, "realized": 2.2549, "fees": 0.0}
+{"t": 1792767627.784, "kind": "markout", "sym": "BTC", "h": 30, "bps": 1.45, "engine": "tn_w3"}
+{"t": 1792767627.784, "kind": "markout", "sym": "ETH", "h": 1, "bps": -3.573, "engine": "tn_w3"}
+{"t": 1792767627.784, "kind": "markout", "sym": "ETH", "h": 5, "bps": -3.573, "engine": "tn_w3"}
+{"t": 1792767627.979, "kind": "markout", "sym": "ETH", "h": 30, "bps": -3.573, "engine": "tn_w3"}
+{"t": 1792767627.98, "kind": "markout", "sym": "BTC", "h": 1, "bps": 10.82, "engine": "tn_w3"}
+{"t": 1792767627.981, "kind": "markout", "sym": "BTC", "h": 5, "bps": 10.82, "engine": "tn_w3"}
+{"t": 1792767634.766, "kind": "markout", "sym": "BTC", "h": 30, "bps": 11.395, "engine": "tn_w3"}
+{"t": 1792767634.766, "kind": "markout", "sym": "ETH", "h": 1, "bps": -0.416, "engine": "tn_w3"}
+{"t": 1792767634.766, "kind": "markout", "sym": "ETH", "h": 5, "bps": -0.416, "engine": "tn_w3"}
+{"t": 1792767641.72, "kind": "markout", "sym": "ETH", "h": 30, "bps": -2.514, "engine": "tn_w3"}
+{"t": 1792767641.72, "kind": "markout", "sym": "BTC", "h": 1, "bps": -1.242, "engine": "tn_w3"}
+{"t": 1792767641.72, "kind": "markout", "sym": "BTC", "h": 5, "bps": -1.242, "engine": "tn_w3"}
+{"t": 1792767641.72, "kind": "markout", "sym": "BTC", "h": 30, "bps": -1.242, "engine": "tn_w3"}
+{"t": 1792767641.72, "kind": "markout", "sym": "ETH", "h": 1, "bps": 9.034, "engine": "tn_w3"}
+{"t": 1792767641.72, "kind": "markout", "sym": "ETH", "h": 5, "bps": 9.034, "engine": "tn_w3"}
+{"t": 1792767645.616, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.574, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767646.614, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.544, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767648.628, "kind": "markout", "sym": "ETH", "h": 30, "bps": 13.416, "engine": "tn_w3"}
+{"t": 1792767648.628, "kind": "markout", "sym": "BTC", "h": 1, "bps": 11.632, "engine": "tn_w3"}
+{"t": 1792767648.629, "kind": "markout", "sym": "BTC", "h": 5, "bps": 11.632, "engine": "tn_w3"}
+{"t": 1792767649.189, "kind": "markout", "sym": "BTC", "h": 30, "bps": 11.619, "engine": "tn_w3"}
+{"t": 1792767649.19, "kind": "markout", "sym": "BTC", "h": 1, "bps": -3.811, "engine": "tn_w3"}
+{"t": 1792767649.19, "kind": "markout", "sym": "BTC", "h": 5, "bps": -3.811, "engine": "tn_w3"}
+{"t": 1792767656.247, "kind": "markout", "sym": "BTC", "h": 30, "bps": -0.752, "engine": "tn_w3"}
+{"t": 1792767656.247, "kind": "markout", "sym": "ETH", "h": 1, "bps": 1.289, "engine": "tn_w3"}
+{"t": 1792767656.248, "kind": "markout", "sym": "ETH", "h": 5, "bps": 1.289, "engine": "tn_w3"}
+{"t": 1792767656.248, "kind": "markout", "sym": "ETH", "h": 30, "bps": 1.289, "engine": "tn_w3"}
+{"t": 1792767657.387, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 392, "equity": 502.2798, "day_pnl": 2.2798, "inv_usd": {"BTC": -25.34, "ETH": 30.79, "SOL": 0.0}, "guards": {}, "fills": 81, "sent": {"place": 95, "modify": 425, "cancel": 9, "batches": 296}, "deferred": 766, "req_used_60s": 53, "vetoes": {}, "up_pct": {"BTC": 30.7, "ETH": 34.7, "SOL": 92.1}, "pulls": {"slow": 3, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 4.15, "ETH": 6.29, "SOL": 7.29}, "volume_usd": 6748.61, "pnl_net": 2.2798, "realized": 2.2549, "fees": 0.0}
+{"t": 1792767665.496, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25542003777000, "px": 104.653, "size": 0.764, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767665.496, "kind": "op", "what": "place", "sym": "BTC", "cid": 25542065489000, "px": 81703.9, "size": 0.00104, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767665.496, "kind": "op", "what": "place", "sym": "BTC", "cid": 25542065489001, "px": 81753.1, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767665.496, "kind": "op", "what": "place", "sym": "ETH", "cid": 25542065494000, "px": 2404.03, "size": 0.0332, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767665.496, "kind": "op", "what": "place", "sym": "ETH", "cid": 25542065494001, "px": 2405.63, "size": 0.0358, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767667.371, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542065494001, "px": 2406.15, "size": 0.0358, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767667.666, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542065494001, "px": 2406.21, "size": 0.0358, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767667.947, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542065494001, "px": 2406.35, "size": 0.0358, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767667.947, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25542003777000, "px": 104.683, "size": 0.764, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767667.965, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81703.9, "size": 0.00104, "usd": 84.9721, "fee": 0.0, "cid": 25542065489000, "maker": true, "fair": 81735.48969744687, "edge_bps": 3.8663634718633793, "pos": 0.0007299999999999995, "engine": "tn_w3", "refmv250": 0.22, "refmv1s": 0.796, "flow1s": -81.7, "imb": 0.002}
+{"t": 1792767667.982, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2404.03, "size": 0.0332, "usd": 79.8138, "fee": 0.0, "cid": 25542065494000, "maker": true, "fair": 2405.7331527452593, "edge_bps": 7.084573592089547, "pos": 0.046000000000000006, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 1.913, "flow1s": -117.8, "imb": 0.022}
+{"t": 1792767668.12, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542065494001, "px": 2406.1, "size": 0.0424, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767668.12, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25542003777000, "px": 104.683, "size": 0.764, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767668.327, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542065494001, "px": 2406.1, "size": 0.0424, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767668.327, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25542003777000, "px": 104.683, "size": 0.764, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767668.516, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542065494001, "px": 2406.1, "size": 0.0424, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767668.516, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25542003777000, "px": 104.683, "size": 0.764, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767669.056, "kind": "markout", "sym": "BTC", "h": 1, "bps": 4.051, "engine": "tn_w3"}
+{"t": 1792767670.695, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.594, "size": 0.764, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767670.695, "kind": "op", "what": "place", "sym": "BTC", "cid": 25542070672000, "px": 81704.1, "size": 0.00097, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767670.696, "kind": "op", "what": "place", "sym": "ETH", "cid": 25542070687000, "px": 2404.15, "size": 0.0305, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767671.357, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.554, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767671.536, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.554, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767671.709, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.554, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767671.926, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.554, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767672.143, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.544, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767672.329, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542070687000, "px": 2403.01, "size": 0.0293, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767672.33, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.544, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767672.515, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542070687000, "px": 2403.01, "size": 0.0293, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767672.515, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.544, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767672.694, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542070687000, "px": 2403.01, "size": 0.0293, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767672.694, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.544, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767672.881, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542070687000, "px": 2403.01, "size": 0.0293, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767672.881, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.544, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767673.066, "kind": "markout", "sym": "BTC", "h": 5, "bps": 1.138, "engine": "tn_w3"}
+{"t": 1792767673.105, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542070687000, "px": 2403.01, "size": 0.0293, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767673.105, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.544, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767673.282, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542070687000, "px": 2403.01, "size": 0.0293, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767673.282, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.544, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767673.497, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542070687000, "px": 2403.01, "size": 0.0293, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767673.497, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.544, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767673.664, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542070687000, "px": 2403.01, "size": 0.0293, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767673.664, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.544, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767673.851, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542070687000, "px": 2403.01, "size": 0.0293, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767673.851, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.544, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767674.029, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542070687000, "px": 2403.01, "size": 0.0293, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767674.029, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.544, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767674.226, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.554, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767674.449, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25541688946000, "px": 104.554, "size": 0.737, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767674.909, "kind": "fill", "sym": "BTC", "side": "sell", "px": 81753.1, "size": 0.00097, "usd": 79.3005, "fee": 0.0, "cid": 25542065489001, "maker": true, "fair": 81733.63600258922, "edge_bps": 2.3808268323506923, "pos": -0.00024000000000000052, "engine": "tn_w3", "refmv250": 0.392, "refmv1s": 2.093, "flow1s": 81.8, "imb": 0.002}
+{"t": 1792767674.983, "kind": "fill", "sym": "ETH", "side": "sell", "px": 2406.1, "size": 0.0424, "usd": 102.0186, "fee": 0.0, "cid": 25542065494001, "maker": true, "fair": 2405.2864119238, "edge_bps": 3.381356037570016, "pos": 0.003600000000000006, "engine": "tn_w3", "refmv250": 0.416, "refmv1s": 3.826, "flow1s": 117.9, "imb": 0.005}
+{"t": 1792767675.071, "kind": "op", "what": "cancel", "sym": "SOL", "cid": 25542003777000, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792767677.256, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542070687000, "px": 2404.54, "size": 0.0332, "side": "bid", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767677.256, "kind": "op", "what": "place", "sym": "BTC", "cid": 25542077218000, "px": 81762.2, "size": 0.00097, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767677.257, "kind": "op", "what": "place", "sym": "ETH", "cid": 25542077245000, "px": 2406.14, "size": 0.0339, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767679.31, "kind": "op", "what": "place", "sym": "SOL", "cid": 25542079307000, "px": 104.673, "size": 0.764, "side": "ask", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767682.062, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81704.1, "size": 0.00097, "usd": 79.253, "fee": 0.0, "cid": 25542070672000, "maker": true, "fair": 81726.93242071172, "edge_bps": 2.794525698430209, "pos": 0.0007299999999999995, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -81.7, "imb": 0.002}
+{"t": 1792767682.105, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2404.54, "size": 0.0332, "usd": 79.8307, "fee": 0.0, "cid": 25542070687000, "maker": true, "fair": 2405.1440001168135, "edge_bps": 2.511915446669612, "pos": 0.036800000000000006, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": -0.146, "flow1s": -117.8, "imb": 0.005}
+{"t": 1792767682.148, "kind": "op", "what": "place", "sym": "BTC", "cid": 25542082128000, "px": 81690.2, "size": 0.00097, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767682.149, "kind": "op", "what": "place", "sym": "ETH", "cid": 25542082142000, "px": 2403.81, "size": 0.0332, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767682.649, "kind": "fill", "sym": "BTC", "side": "buy", "px": 81690.2, "size": 0.00097, "usd": 79.2395, "fee": 0.0, "cid": 25542082128000, "maker": true, "fair": 81726.93359967486, "edge_bps": 4.496696014314918, "pos": 0.0016999999999999997, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -163.3, "imb": 0.002}
+{"t": 1792767682.707, "kind": "fill", "sym": "ETH", "side": "buy", "px": 2403.81, "size": 0.0332, "usd": 79.8065, "fee": 0.0, "cid": 25542082142000, "maker": true, "fair": 2405.1440961539565, "edge_bps": 5.54992347130838, "pos": 0.07, "engine": "tn_w3", "refmv250": 0.0, "refmv1s": 0.0, "flow1s": -238.0, "imb": 0.005}
+{"t": 1792767684.294, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542077218000, "px": 81734.2, "size": 0.00131, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767684.294, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542077245000, "px": 2405.16, "size": 0.0472, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767684.294, "kind": "op", "what": "place", "sym": "ETH", "cid": 25542084291000, "px": 2402.99, "size": 0.0053, "side": "bid", "ok": true, "detail": "accepted", "engine": "tn_w3"}
+{"t": 1792767684.935, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542077218000, "px": 81746.8, "size": 0.00131, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767685.273, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542077218000, "px": 81746.8, "size": 0.00131, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767685.273, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542077245000, "px": 2405.51, "size": 0.0472, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767685.274, "kind": "op", "what": "cancel", "sym": "ETH", "cid": 25542084291000, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792767685.471, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542077218000, "px": 81746.8, "size": 0.00131, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767685.471, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542077245000, "px": 2405.51, "size": 0.0472, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767685.679, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542077218000, "px": 81746.8, "size": 0.00131, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767685.68, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542077245000, "px": 2405.51, "size": 0.0472, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767686.084, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542077218000, "px": 81746.8, "size": 0.00131, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767686.084, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542077245000, "px": 2405.76, "size": 0.0472, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767686.309, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542077218000, "px": 81746.8, "size": 0.00131, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767686.31, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542077245000, "px": 2405.76, "size": 0.0472, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767686.694, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542077218000, "px": 81747.7, "size": 0.00131, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767686.695, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542077245000, "px": 2405.91, "size": 0.0472, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767687.137, "kind": "op", "what": "modify", "sym": "SOL", "cid": 25542079307000, "px": 104.703, "size": 0.764, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767688.009, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542077245000, "px": 2406.33, "size": 0.0472, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767688.011, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 423, "equity": 502.6156, "day_pnl": 2.6156, "inv_usd": {"BTC": 138.98, "ETH": 168.41, "SOL": 0.0}, "guards": {}, "fills": 89, "sent": {"place": 107, "modify": 482, "cancel": 11, "batches": 336}, "deferred": 797, "req_used_60s": 42, "vetoes": {}, "up_pct": {"BTC": 31.3, "ETH": 35.2, "SOL": 91.6}, "pulls": {"slow": 4, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 4.61, "ETH": 6.98, "SOL": 8.5}, "volume_usd": 7412.84, "pnl_net": 2.6156, "realized": 2.4076, "fees": 0.0}
+{"t": 1792767688.399, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542077218000, "px": 81762.2, "size": 0.00131, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792767688.399, "kind": "op", "what": "modify", "sym": "ETH", "cid": 25542077245000, "px": 2406.34, "size": 0.0472, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792782642.33, "kind": "guard", "sym": "SOL", "reasons": ["ref-stale"], "engine": "tn_w3"}
+{"t": 1792782642.354, "kind": "markout", "sym": "BTC", "h": 30, "bps": 5.973, "engine": "tn_w3"}
+{"t": 1792782642.355, "kind": "markout", "sym": "ETH", "h": 1, "bps": 7.737, "engine": "tn_w3"}
+{"t": 1792782642.355, "kind": "markout", "sym": "ETH", "h": 5, "bps": 7.737, "engine": "tn_w3"}
+{"t": 1792782642.355, "kind": "markout", "sym": "ETH", "h": 30, "bps": 7.737, "engine": "tn_w3"}
+{"t": 1792782642.355, "kind": "markout", "sym": "BTC", "h": 1, "bps": 0.049, "engine": "tn_w3"}
+{"t": 1792782642.355, "kind": "markout", "sym": "BTC", "h": 5, "bps": 0.049, "engine": "tn_w3"}
+{"t": 1792782642.355, "kind": "markout", "sym": "BTC", "h": 30, "bps": 0.049, "engine": "tn_w3"}
+{"t": 1792782642.374, "kind": "markout", "sym": "ETH", "h": 1, "bps": 0.873, "engine": "tn_w3"}
+{"t": 1792782642.375, "kind": "markout", "sym": "ETH", "h": 5, "bps": 0.873, "engine": "tn_w3"}
+{"t": 1792782642.375, "kind": "markout", "sym": "ETH", "h": 30, "bps": 0.873, "engine": "tn_w3"}
+{"t": 1792782642.375, "kind": "markout", "sym": "BTC", "h": 1, "bps": 5.948, "engine": "tn_w3"}
+{"t": 1792782642.375, "kind": "markout", "sym": "BTC", "h": 5, "bps": 5.948, "engine": "tn_w3"}
+{"t": 1792782642.375, "kind": "markout", "sym": "BTC", "h": 30, "bps": 5.948, "engine": "tn_w3"}
+{"t": 1792782642.375, "kind": "markout", "sym": "ETH", "h": 1, "bps": 5.614, "engine": "tn_w3"}
+{"t": 1792782642.375, "kind": "markout", "sym": "ETH", "h": 5, "bps": 5.614, "engine": "tn_w3"}
+{"t": 1792782642.376, "kind": "markout", "sym": "ETH", "h": 30, "bps": 5.614, "engine": "tn_w3"}
+{"t": 1792782642.376, "kind": "markout", "sym": "BTC", "h": 1, "bps": 7.651, "engine": "tn_w3"}
+{"t": 1792782642.376, "kind": "markout", "sym": "BTC", "h": 5, "bps": 7.651, "engine": "tn_w3"}
+{"t": 1792782642.376, "kind": "markout", "sym": "BTC", "h": 30, "bps": 7.651, "engine": "tn_w3"}
+{"t": 1792782642.376, "kind": "markout", "sym": "ETH", "h": 1, "bps": 8.653, "engine": "tn_w3"}
+{"t": 1792782642.376, "kind": "markout", "sym": "ETH", "h": 5, "bps": 8.653, "engine": "tn_w3"}
+{"t": 1792782642.376, "kind": "markout", "sym": "ETH", "h": 30, "bps": 8.653, "engine": "tn_w3"}
+{"t": 1792782642.395, "kind": "op", "what": "cancel", "sym": "SOL", "cid": 25541688946000, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792782642.411, "kind": "op", "what": "cancel", "sym": "SOL", "cid": 25542079307000, "px": null, "size": null, "side": null, "ok": true, "detail": "cancel-accepted", "engine": "tn_w3"}
+{"t": 1792782642.412, "kind": "op", "what": "modify", "sym": "BTC", "cid": 25542077218000, "px": 81765.0, "size": 0.00131, "side": "ask", "ok": true, "detail": "modify-accepted", "engine": "tn_w3"}
+{"t": 1792782642.413, "kind": "status", "engine": "tn_w3", "mode": "paper", "uptime_s": 15377, "equity": 502.6231, "day_pnl": 2.6231, "inv_usd": {"BTC": 138.98, "ETH": 168.41, "SOL": 0.0}, "guards": {"SOL": ["ref-stale"]}, "fills": 89, "sent": {"place": 107, "modify": 485, "cancel": 13, "batches": 338}, "deferred": 797, "req_used_60s": 1, "vetoes": {}, "up_pct": {"BTC": 31.3, "ETH": 35.2, "SOL": 91.6}, "pulls": {"slow": 4, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 0.02, "ETH": 0.02, "SOL": 8.47}, "volume_usd": 7412.84, "pnl_net": 2.6231, "realized": 2.4076, "fees": 0.0}
+{"t": 1792782647.817, "kind": "stop", "engine": "tn_w3", "mode": "paper", "uptime_s": 15383, "equity": 502.624, "day_pnl": 2.624, "inv_usd": {"BTC": 138.98, "ETH": 168.41, "SOL": 0.0}, "guards": {"SOL": ["ref-stale"]}, "fills": 89, "sent": {"place": 107, "modify": 485, "cancel": 13, "batches": 338}, "deferred": 797, "req_used_60s": 1, "vetoes": {}, "up_pct": {"BTC": 31.3, "ETH": 35.2, "SOL": 91.6}, "pulls": {"slow": 4, "fast": 0, "flow": 0}, "half_bps": {"BTC": 3.0, "ETH": 3.3, "SOL": 4.2}, "sigma_bps": {"BTC": 0.02, "ETH": 0.02, "SOL": 8.47}, "volume_usd": 7412.84, "pnl_net": 2.624, "realized": 2.4076, "fees": 0.0}

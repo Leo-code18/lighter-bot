@@ -1,0 +1,348 @@
+{
+ "tx_w3": {
+  "hours": 2.5011613888872994,
+  "gaps_min": [],
+  "fills": 36,
+  "fills_per_hour": 14.393313506256966,
+  "buys": 19,
+  "sells": 17,
+  "volume_usd": 2939.4887,
+  "volume_per_day": 28205.988271466485,
+  "pnl_net": -0.4976,
+  "pnl_per_day": -4.7747418671423105,
+  "max_drawdown": 0.7702,
+  "pnl_bps_of_volume": -1.6928114062830042,
+  "edge_bps_mean": 0.14477194088780843,
+  "markout_bps": {
+   "1": [
+    -0.6929,
+    30
+   ],
+   "5": [
+    -0.7005757575757575,
+    33
+   ],
+   "30": [
+    -0.45883333333333337,
+    36
+   ]
+  },
+  "by_symbol": {
+   "ETH": {
+    "fills": 27,
+    "buys": 14,
+    "sells": 13,
+    "usd": 2185.9384999999997
+   },
+   "BTC": {
+    "fills": 9,
+    "buys": 5,
+    "sells": 4,
+    "usd": 753.5501999999999
+   }
+  },
+  "inv": {
+   "BTC": {
+    "min": -64.24,
+    "max": 144.14,
+    "mean_abs": 24.156026936026937
+   },
+   "ETH": {
+    "min": -125.79,
+    "max": 151.04,
+    "mean_abs": 45.08313131313132
+   },
+   "SOL": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean_abs": 0.0
+   }
+  },
+  "up_pct": {
+   "BTC": 98.6,
+   "ETH": 94.9,
+   "SOL": 98.9
+  },
+  "sent": {
+   "place": 79,
+   "modify": 13690,
+   "cancel": 39,
+   "batches": 10404
+  },
+  "vetoes": {
+   "self-cross": 29,
+   "max-gross": 1
+  },
+  "deferred": 1006,
+  "req_used_60s_last": 129,
+  "equity_last": 499.5024
+ },
+ "tx_w5": {
+  "hours": 2.5013736110925673,
+  "gaps_min": [],
+  "fills": 11,
+  "fills_per_hour": 4.397583772060082,
+  "buys": 6,
+  "sells": 5,
+  "volume_usd": 963.8045999999999,
+  "volume_per_day": 9247.443203774963,
+  "pnl_net": -0.4844,
+  "pnl_per_day": -4.647686354587426,
+  "max_drawdown": 0.5950000000000001,
+  "pnl_bps_of_volume": -5.02591500393337,
+  "edge_bps_mean": 1.5231318379605787,
+  "markout_bps": {
+   "1": [
+    -0.593,
+    10
+   ],
+   "5": [
+    0.7967,
+    10
+   ],
+   "30": [
+    0.5456363636363636,
+    11
+   ]
+  },
+  "by_symbol": {
+   "ETH": {
+    "fills": 8,
+    "buys": 4,
+    "sells": 4,
+    "usd": 715.6260000000001
+   },
+   "BTC": {
+    "fills": 3,
+    "buys": 2,
+    "sells": 1,
+    "usd": 248.1786
+   }
+  },
+  "inv": {
+   "BTC": {
+    "min": 0.0,
+    "max": 144.14,
+    "mean_abs": 35.624496644295306
+   },
+   "ETH": {
+    "min": -121.14,
+    "max": 157.78,
+    "mean_abs": 35.93510067114094
+   },
+   "SOL": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean_abs": 0.0
+   }
+  },
+  "up_pct": {
+   "BTC": 99.2,
+   "ETH": 98.8,
+   "SOL": 98.9
+  },
+  "sent": {
+   "place": 60,
+   "modify": 2900,
+   "cancel": 44,
+   "batches": 2673
+  },
+  "vetoes": {},
+  "deferred": 0,
+  "req_used_60s_last": 83,
+  "equity_last": 499.5156
+ },
+ "tx_w3_all_g1": {
+  "hours": 2.5015805555714503,
+  "gaps_min": [],
+  "fills": 16,
+  "fills_per_hour": 6.39595633423247,
+  "buys": 7,
+  "sells": 9,
+  "volume_usd": 1271.3921,
+  "volume_per_day": 12197.652532932185,
+  "pnl_net": 0.1677,
+  "pnl_per_day": 1.6089028158761778,
+  "max_drawdown": 0.47589999999999993,
+  "pnl_bps_of_volume": 1.319026600841707,
+  "edge_bps_mean": 0.18383500529721303,
+  "markout_bps": {
+   "1": [
+    -1.1458666666666666,
+    15
+   ],
+   "5": [
+    -1.53625,
+    16
+   ],
+   "30": [
+    -1.6603125,
+    16
+   ]
+  },
+  "by_symbol": {
+   "ETH": {
+    "fills": 5,
+    "buys": 2,
+    "sells": 3,
+    "usd": 365.4128
+   },
+   "BTC": {
+    "fills": 11,
+    "buys": 5,
+    "sells": 6,
+    "usd": 905.9793000000001
+   }
+  },
+  "inv": {
+   "BTC": {
+    "min": -72.3,
+    "max": 40.13,
+    "mean_abs": 45.87737373737374
+   },
+   "ETH": {
+    "min": -79.33,
+    "max": 16.32,
+    "mean_abs": 25.01942760942761
+   },
+   "SOL": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean_abs": 0.0
+   }
+  },
+  "up_pct": {
+   "BTC": 79.1,
+   "ETH": 81.0,
+   "SOL": 90.7
+  },
+  "sent": {
+   "place": 1079,
+   "modify": 8082,
+   "cancel": 1055,
+   "batches": 8654
+  },
+  "vetoes": {},
+  "deferred": 236,
+  "req_used_60s_last": 110,
+  "equity_last": 500.1677
+ },
+ "tx_w5_all_g1": {
+  "hours": 2.5017880555656222,
+  "gaps_min": [],
+  "fills": 3,
+  "fills_per_hour": 1.1991423467411744,
+  "buys": 1,
+  "sells": 2,
+  "volume_usd": 255.92739999999998,
+  "volume_per_day": 2455.147064250938,
+  "pnl_net": 0.5079,
+  "pnl_per_day": 4.87235518327874,
+  "max_drawdown": 0.24639999999999995,
+  "pnl_bps_of_volume": 19.845471801768785,
+  "edge_bps_mean": 2.7082720791522488,
+  "markout_bps": {
+   "1": [
+    1.032,
+    3
+   ],
+   "5": [
+    -0.6930000000000001,
+    3
+   ],
+   "30": [
+    1.2166666666666666,
+    3
+   ]
+  },
+  "by_symbol": {
+   "ETH": {
+    "fills": 3,
+    "buys": 1,
+    "sells": 2,
+    "usd": 255.9274
+   }
+  },
+  "inv": {
+   "BTC": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean_abs": 0.0
+   },
+   "ETH": {
+    "min": -79.33,
+    "max": 16.31,
+    "mean_abs": 30.905117845117843
+   },
+   "SOL": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean_abs": 0.0
+   }
+  },
+  "up_pct": {
+   "BTC": 85.4,
+   "ETH": 86.1,
+   "SOL": 93.3
+  },
+  "sent": {
+   "place": 1105,
+   "modify": 1080,
+   "cancel": 1093,
+   "batches": 2868
+  },
+  "vetoes": {},
+  "deferred": 0,
+  "req_used_60s_last": 29,
+  "equity_last": 500.5079
+ },
+ "tx_w8_all_g1": {
+  "hours": 2.5019849999745687,
+  "gaps_min": [],
+  "fills": 0,
+  "fills_per_hour": 0.0,
+  "buys": 0,
+  "sells": 0,
+  "volume_usd": 0,
+  "volume_per_day": 0.0,
+  "pnl_net": 0.0,
+  "pnl_per_day": 0.0,
+  "max_drawdown": 0.0,
+  "pnl_bps_of_volume": null,
+  "edge_bps_mean": null,
+  "markout_bps": {},
+  "by_symbol": {},
+  "inv": {
+   "BTC": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean_abs": 0.0
+   },
+   "ETH": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean_abs": 0.0
+   },
+   "SOL": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean_abs": 0.0
+   }
+  },
+  "up_pct": {
+   "BTC": 85.7,
+   "ETH": 85.7,
+   "SOL": 94.1
+  },
+  "sent": {
+   "place": 1117,
+   "modify": 209,
+   "cancel": 1111,
+   "batches": 2152
+  },
+  "vetoes": {},
+  "deferred": 0,
+  "req_used_60s_last": 12,
+  "equity_last": 500.0
+ }
+}
