@@ -50,6 +50,7 @@ Op = Place | Modify | Cancel | CancelAll
 class Approved:
     op: Op
     reason: str = ""
+    t: float | None = None           # when the gate approved it; adapters refuse stale approvals
     _token: object = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
@@ -57,8 +58,8 @@ class Approved:
             raise PermissionError("Approved can only be minted by RiskManager")
 
 
-def _mint(op: Op, reason: str = "") -> Approved:
-    return Approved(op, reason, _MINT)
+def _mint(op: Op, reason: str = "", t: float | None = None) -> Approved:
+    return Approved(op, reason, t, _MINT)
 
 
 @dataclass

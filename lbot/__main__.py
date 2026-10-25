@@ -61,12 +61,12 @@ def main(argv=None) -> int:
 
     mode = a.mode or cfg["mode"]
     from .app import App, setup_logging
-    setup_logging(cfgmod.Path(cfg["_root"]), mode)
+    setup_logging(cfgmod.Path(cfg["_root"]), cfgmod.channel_name(cfg, mode))
     app = App(cfg, mode, bool(a.live))
     try:
         asyncio.run(app.run(a.hours))
     except (EnvError, cfgmod.ConfigError) as e:
-        print(f"refusing to start: {e}", file=sys.stderr)
+        print(f"refusing to start: {cfgmod.scrub(str(e))}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         pass

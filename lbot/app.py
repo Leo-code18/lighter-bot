@@ -33,11 +33,13 @@ from .risk import DayStore, RiskManager
 log = logging.getLogger("lbot.app")
 
 
-def setup_logging(root: Path, mode: str) -> None:
+def setup_logging(root: Path, channel: str) -> None:
+    """logs/bot-<channel>.log: one file per bot, so one bot's heartbeat can never hide another's silence
+    from the supervisor."""
     logs = root / "logs"
     logs.mkdir(exist_ok=True)
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-    h1 = logging.FileHandler(logs / "bot.log", encoding="utf-8")
+    h1 = logging.FileHandler(logs / f"bot-{channel}.log", encoding="utf-8")
     h1.setFormatter(fmt)
     h2 = logging.StreamHandler(sys.stderr if sys.stderr else None)
     h2.setFormatter(fmt)
@@ -57,6 +59,7 @@ class App:
         self.mode = mode
         self.live_flag = live_flag
         self.root = Path(cfg["_root"])
+        self.channel = cfgmod.channel_name(cfg, mode)
         self.engines: dict[str, Engine] = {}
         self.journal: Journal = Journal(self.root / "logs" / mode, prefix="app")
         self.feed: LighterFeed | None = None
@@ -85,7 +88,7 @@ class App:
             install_secret_filter(None)
         # paper bots send nothing, so one per data source may run side by side; testnet/live: one per machine
         mutex = singleton.BOT[mode] + (f"-{cfg['env']}" if mode == "paper" else "")
-        if not singleton.acquire(mutex):
+        if not singleton.acquire(mutex, fail_closed=(mode != "paper")):
             raise EnvError(f"another {mode} bot is already running on this machine (named mutex held)")
         readonly = bool(mode == "paper" and cfg["paper"]["readonly_ws"])
         async with Rest(env.rest) as rest:
@@ -134,18 +137,20 @@ class App:
         rest = Rest(env.rest, limiter=lim)
         await rest.__aenter__()
         self.extra_stoppers.append(rest.close)
+        # live_ok is True only here, on the live path, after check_live_gate passed in build()
         ex = LighterExchange(env=env, creds=self.creds, specs=self.specs, feed=self.feed, rest=rest,
-                             limiter=lim, cfg=cfg, mode=self.mode)
-        ex.approver = None                                     # wired to risk.approve below
+                             limiter=lim, cfg=cfg, mode=self.mode, live_ok=(self.mode == "live"))
+        day = DayStore(self.root / "state" /
+                       f"day-{self.mode}-{env.name}-{self.creds.account_index}.json")
+        risk = RiskManager(cfgmod.risk_params(cfg), cfg["capital_usd"], self.specs, self.root, day_store=day)
+        ex.approver = risk.approve            # wired BEFORE start(): orphan cancels at startup need the gate
+        ex.halt_check = risk.halted           # and every send re-checks halts at the last moment
         self.extra_stoppers.append(ex.stop)
         try:
             await ex.start()
         except SignError as e:                                 # wrong key / env / account: not retryable
             raise EnvError(str(e)) from None
-        day = DayStore(self.root / "state" / f"day-{self.mode}-{env.name}.json")
-        risk = RiskManager(cfgmod.risk_params(cfg), cfg["capital_usd"], self.specs, self.root, day_store=day)
         j = Journal(self.root / "logs" / self.mode, prefix="main")
-        ex.approver = risk.approve                             # internal cancels pass the risk gate too
         eng = Engine(name="main", cfg=cfg, mode=self.mode, specs=self.specs, feed=self.feed, ref=self.ref,
                      exchange=ex, risk=risk, journal=j, limiter=lim)
         self.engines["main"] = eng

@@ -40,9 +40,12 @@ def note(mode: str, msg: str) -> None:
         f.write(f"{dt.datetime.now():%Y-%m-%dT%H:%M:%S} {msg}\n")
 
 
+BOT_LOG = ROOT / "logs" / "bot.log"          # set in main() to logs/bot-<channel>.log
+
+
 def log_age(now: float) -> float:
     try:
-        return now - (ROOT / "logs" / "bot.log").stat().st_mtime
+        return now - BOT_LOG.stat().st_mtime
     except OSError:
         return 0.0
 
@@ -74,6 +77,14 @@ def main() -> int:
     a = ap.parse_args()
     mode = a.mode
     (ROOT / "logs").mkdir(exist_ok=True)
+    global BOT_LOG
+    from lbot import config as cfgmod
+    try:
+        cfg = cfgmod.load_config(a.config)
+        channel = cfgmod.channel_name(cfg, mode)
+    except Exception:                                    # the bot itself will report the config problem
+        channel = mode
+    BOT_LOG = ROOT / "logs" / f"bot-{channel}.log"
     tag = f"-{Path(a.config).stem}" if a.config else ""
     if not singleton.acquire(singleton.SUPERVISOR[mode] + tag):
         note(mode, "another supervisor is running; this one exits")
@@ -88,12 +99,12 @@ def main() -> int:
         if (ROOT / "STOP").exists():
             note(mode, "STOP file present; not starting the bot")
             return 0
-        if mode != "paper" and singleton.held_elsewhere(singleton.BOT[mode]):
+        if mode != "paper" and singleton.held_elsewhere(singleton.BOT[mode]):     # Global\\ name: any session
             note(mode, f"a {mode} bot is already running outside this supervisor; waiting")
             time.sleep(RESTART_S)
             continue
-        with open(ROOT / "logs" / f"console-{mode}-out.txt", "ab") as out, \
-                open(ROOT / "logs" / f"console-{mode}-err.txt", "ab") as err:
+        with open(ROOT / "logs" / f"console-{channel}-out.txt", "ab") as out, \
+                open(ROOT / "logs" / f"console-{channel}-err.txt", "ab") as err:
             p = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                  creationflags=CREATE_NO_WINDOW)
             note(mode, f"bot started, pid {p.pid}: {' '.join(cmd[1:])}")

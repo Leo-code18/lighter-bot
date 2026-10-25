@@ -216,11 +216,15 @@ async def test_orders_still_alive_after_cancel_all_get_individual_cancels(ex, cl
 
 
 @pytest.mark.asyncio
-async def test_failed_cancel_all_restores_open_status(ex):
-    await ex.submit([place(1)])
-    ex.signer.script = [SendError(400, 21106, "bad")]
+async def test_rejected_cancel_all_falls_back_to_per_order_cancels_at_once(ex, clock):
+    """Audit 1 #2: a REJECTED native cancel-all must not put orders back to `open`; they stay `cancelling`
+    with an expired timer so the very next tick sends per-order cancels."""
+    await ex.submit([place(1), place(2, is_ask=True, price=80100.0)])
+    ex.signer.script = [SendError(400, 21120, "invalid signature")]
     rep = await ex.submit([A(CancelAll(None))])
-    assert not rep.results[0].ok and ex.orders[1].status == "pending"
+    assert not rep.results[0].ok
+    assert all(o.status == "cancelling" for o in ex.orders.values())
+    assert sorted(a.op.cid for a in ex.stuck_cancels(clock.t)) == [1, 2]
 
 
 @pytest.mark.asyncio

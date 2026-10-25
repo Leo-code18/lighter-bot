@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import sys
 
-BOT = {"live": "Local\\lbot-live-bot", "testnet": "Local\\lbot-testnet-bot",
-       "paper": "Local\\lbot-paper-bot"}
-SUPERVISOR = {"live": "Local\\lbot-live-supervisor", "testnet": "Local\\lbot-testnet-supervisor",
-              "paper": "Local\\lbot-paper-supervisor"}
+BOT = {"live": "Global\\lbot-live-bot", "testnet": "Global\\lbot-testnet-bot",
+       "paper": "Global\\lbot-paper-bot"}
+SUPERVISOR = {"live": "Global\\lbot-live-supervisor", "testnet": "Global\\lbot-testnet-supervisor",
+              "paper": "Global\\lbot-paper-supervisor"}
 _ERROR_ALREADY_EXISTS = 183
+_ERROR_ACCESS_DENIED = 5
 _SYNCHRONIZE = 0x00100000
 _held: list[int] = []        # handles stay open for the life of the process
 
@@ -27,15 +28,19 @@ def _kernel32():
     return k, ctypes
 
 
-def acquire(name: str) -> bool:
-    """True when this process now holds `name`; False when another holder exists.
-    Off Windows, or when the call itself fails, it returns True rather than block trading."""
+def acquire(name: str, fail_closed: bool = False) -> bool:
+    """True when this process now holds `name`; False when another holder exists. `Global\\` names are
+    machine-wide (every logon session, RDP included). If the call itself fails: access denied means a
+    holder exists (an elevated process made it); anything else returns `not fail_closed` (paper bots
+    run anyway, testnet/live bots refuse)."""
     if sys.platform != "win32":
         return True
     k, ctypes = _kernel32()
     h = k.CreateMutexW(None, False, name)
     if not h:
-        return True
+        if ctypes.get_last_error() == _ERROR_ACCESS_DENIED:
+            return False
+        return not fail_closed
     if ctypes.get_last_error() == _ERROR_ALREADY_EXISTS:
         k.CloseHandle(h)
         return False

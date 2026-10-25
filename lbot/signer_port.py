@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from typing import Protocol
 
-from .config import Creds
+from .config import Creds, SecretFilter, scrub
 from .envs import Env
 
 
@@ -57,10 +57,13 @@ class SdkSigner:
         self._lighter = lighter
         self.env = env
         self.creds = creds
-        self.client = lighter.SignerClient(
-            url=env.rest, account_index=creds.account_index,
-            api_private_keys={creds.api_key_index: creds.private_key()},
-            nonce_management_type=NonceManagerType.NONE, chain_id=env.chain_id)
+        try:
+            self.client = lighter.SignerClient(
+                url=env.rest, account_index=creds.account_index,
+                api_private_keys={creds.api_key_index: creds.private_key()},
+                nonce_management_type=NonceManagerType.NONE, chain_id=env.chain_id)
+        except Exception as e:  # noqa: BLE001 - the native library's text is not ours to trust: scrub it
+            raise SignError(f"signer could not be created: {scrub(str(e))[:200]}") from None
         self.api_key_index = creds.api_key_index
 
     def check_client(self) -> str | None:
@@ -69,7 +72,7 @@ class SdkSigner:
     def _wrap(self, res) -> Signed:
         tx_type, tx_info, tx_hash, err = res
         if err:
-            raise SignError(str(err))
+            raise SignError(scrub(str(err)))
         return Signed(int(tx_type), tx_info, tx_hash)
 
     def create_order(self, *, market_index, cid, base_amount, price, is_ask, post_only, reduce_only,
@@ -114,7 +117,8 @@ class SdkSigner:
     def auth_token(self, ttl_s: int) -> str:
         tok, err = self.client.create_auth_token_with_expiry(ttl_s, api_key_index=self.api_key_index)
         if err:
-            raise SignError(str(err))
+            raise SignError(scrub(str(err)))
+        SecretFilter.register(tok)                 # an auth token is a credential too: never logged
         return tok
 
     async def send(self, signed: list[Signed]) -> dict:

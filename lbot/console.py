@@ -28,7 +28,6 @@ import time
 from pathlib import Path
 
 from .config import scrub
-from .orders import CancelAll
 
 log = logging.getLogger("lbot.console")
 
@@ -84,8 +83,9 @@ class Console:
 
     async def _file_watch(self, app) -> None:
         logs = Path(app.root) / "logs"
-        inp, rep = logs / "console-in.txt", logs / "console-replies.txt"
-        alive = logs / "console-alive.txt"
+        ch = app.channel                      # one channel per mode (and per paper data source)
+        inp, rep = logs / f"console-in-{ch}.txt", logs / f"console-replies-{ch}.txt"
+        alive = logs / f"console-alive-{ch}.txt"
         try:
             poll = max(0.05, float(app.cfg["console"].get("poll_s", 0.1)))
         except (TypeError, ValueError):
@@ -229,17 +229,13 @@ async def handle(app, line: str) -> str:
     if cmd in ("pause", "kill"):
         eng.risk.paused = "killed from console"
         eng.risk.flatten = False
-        a = eng.risk.approve(CancelAll(None))
-        await eng.ex.submit([a])
-        return "paused and cancel-all sent"
+        return "paused: the engine sends cancel-all on its next tick (within 0.2 s); check `quotes`"
     if cmd == "resume":
         return eng.risk.resume()
     if cmd == "flatten":
         eng.risk.paused = "flatten from console"
         eng.risk.flatten = True
-        a = eng.risk.approve(CancelAll(None))
-        await eng.ex.submit([a])
-        return "paused, cancel-all sent, reduce-only exit of every position under way (watch `pos`)"
+        return "paused: cancel-all, then reduce-only exits of every position, from the next tick (watch `pos`)"
     if cmd == "rebase":
         return eng.risk.rebase(eng.equity())
     if cmd == "pos":

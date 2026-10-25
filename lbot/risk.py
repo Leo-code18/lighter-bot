@@ -72,31 +72,39 @@ def guard_reasons(*, book: Book | None, ref: RefQuote | None, now: float, book_n
 
 # --------------------------------------------------------------------------------------------
 
+CORRUPT = "corrupt"
+
+
 class DayStore:
-    """Start-of-UTC-day equity, persisted so a restart cannot reset the daily loss limit."""
+    """Start-of-UTC-day equity AND the daily-loss halt, persisted so a restart cannot reset either.
+    `load` returns None (no record for today), CORRUPT (a file exists but cannot be read: the caller
+    fails closed), or (start_equity, loss_halt_or_None)."""
 
     def __init__(self, path: Path | None):
         self.path = path
 
-    def load(self, today: str) -> float | None:
+    def load(self, today: str):
         if not self.path or not self.path.exists():
             return None
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
-            return float(d["start_equity"]) if d.get("date") == today else None
-        except (OSError, ValueError, KeyError):
-            return None
+            if d.get("date") != today:
+                return None
+            return float(d["start_equity"]), d.get("loss_halt")
+        except (OSError, ValueError, KeyError, TypeError):
+            return CORRUPT
 
-    def save(self, today: str, start_equity: float) -> None:
+    def save(self, today: str, start_equity: float, loss_halt: str | None = None) -> None:
         if not self.path:
             return
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"date": today, "start_equity": start_equity}), encoding="utf-8")
+            tmp.write_text(json.dumps({"date": today, "start_equity": start_equity, "loss_halt": loss_halt}),
+                           encoding="utf-8")
             tmp.replace(self.path)
         except OSError:
-            log.exception("could not persist day start equity")
+            log.exception("could not persist day state")
 
 
 class RiskManager:
@@ -148,29 +156,48 @@ class RiskManager:
         today = self.utc_day()
         if today != self.day_key:
             stored = self.day.load(today)
-            self.start_equity = stored if stored is not None else equity
             self.day_key = today
             self.loss_halt = None
-            if stored is None:
-                self.day.save(today, self.start_equity)
+            if stored is CORRUPT:
+                # cannot know today's start: fail closed until a human looks (`resume` after checking)
+                self.start_equity = equity
+                self.paused = (f"day state file {self.day.path} unreadable: check P&L by hand, then `resume`")
+                log.error("PAUSED: %s", self.paused)
+                self.day.save(today, equity)
+            elif stored is None:
+                self.start_equity = equity
+                self.day.save(today, equity)
+            else:
+                self.start_equity, self.loss_halt = stored       # a halt survives restarts
         pnl = equity - (self.start_equity if self.start_equity is not None else equity)
         if pnl <= -self.p["daily_loss_usd"] and not self.loss_halt:
             self.loss_halt = f"daily loss {pnl:.2f} USD <= -{self.p['daily_loss_usd']:.2f}"
             log.error("HALT: %s", self.loss_halt)
+            self.day.save(today, self.start_equity, self.loss_halt)
 
     def rebase(self, equity: float | None, reason: str = "deposit/withdrawal") -> str:
-        """Console `rebase`: after YOU moved money in or out, make today's start equity the current one so a
-        deposit does not look like profit and a withdrawal does not trip the loss limit. Refused while the
-        daily-loss halt is on (that would be a way round the limit)."""
+        """Console `rebase`: after YOU moved money in or out, make today's start equity the current one.
+        Only allowed while the bot is paused (`kill` or `flatten`), every position is flat and no order rests:
+        then equity can only have moved by a transfer, so no trading loss can be hidden. If a withdrawal
+        tripped the loss halt, this is also how it is cleared. Procedure: `flatten`, wait until `pos` is flat,
+        move the money, `rebase`, `resume`."""
         if equity is None:
             return "no equity reading yet"
-        if self.loss_halt:
-            return "refused: the daily-loss halt is on (it clears at 00:00 UTC)"
+        v = self.view
+        if not self.paused:
+            return "refused: pause first (`kill` or `flatten`), then rebase"
+        if v is not None:
+            if v.live_orders():
+                return "refused: orders are still resting; wait until `quotes` is empty"
+            open_pos = [s for s in self.specs if abs(v.pos_units(s)) > 1e-12]
+            if open_pos:
+                return f"refused: positions open in {open_pos}; `flatten` and wait until flat"
         old = self.start_equity
         self.start_equity = equity
-        self.day.save(self.utc_day(), equity)
-        log.warning("day start equity rebased %s -> %.2f (%s)", old, equity, reason)
-        return f"day start equity {old} -> {equity:.2f}"
+        self.loss_halt = None
+        self.day.save(self.utc_day(), equity, None)
+        log.warning("day start equity rebased %s -> %.2f while flat and paused (%s)", old, equity, reason)
+        return f"day start equity {old} -> {equity:.2f}; still paused: `resume` when ready"
 
     def day_pnl(self, equity: float | None) -> float | None:
         if equity is None or self.start_equity is None:
@@ -199,16 +226,30 @@ class RiskManager:
         self.last_veto = reason
         return Veto(reason)
 
+    def _orders(self, sym: str, batch: list[Approved] | None = None) -> list[tuple[int, bool, float, float]]:
+        """(cid, is_ask, price, size) of our orders on `sym` as they will be once `batch` (ops already
+        approved for the same send) lands: its modifies applied, its places added. Cancels are NOT
+        subtracted: a cancelling order can still fill until the cancel lands, so it keeps counting."""
+        out = {o.cid: (o.cid, o.is_ask, o.price, o.size) for o in self.view.live_orders(sym)}
+        for a in batch or []:
+            op = a.op
+            if isinstance(op, Place) and op.symbol == sym:
+                out[op.cid] = (op.cid, op.is_ask, op.price, op.size)
+            elif isinstance(op, Modify) and op.cid in out:
+                cid, is_ask, _, _ = out[op.cid]
+                out[op.cid] = (cid, is_ask, op.price, op.size)
+        return list(out.values())
+
     def _worst_abs_usd(self, sym: str, extra_side: bool | None = None, extra_usd: float = 0.0,
-                       exclude_cid: int | None = None) -> float:
+                       exclude_cid: int | None = None, batch: list[Approved] | None = None) -> float:
         """Largest |inventory| in USD this market could reach if every resting order on one side
         filled (plus `extra_usd` on `extra_side` for the order being approved)."""
         v = self.view
         mark = v.mark(sym) or 0.0
         pos = v.pos_units(sym) * mark
-        # a cancelling order can still fill until the cancel lands: it keeps counting
-        bid = sum(o.size * o.price for o in v.live_orders(sym) if not o.is_ask and o.cid != exclude_cid)
-        ask = sum(o.size * o.price for o in v.live_orders(sym) if o.is_ask and o.cid != exclude_cid)
+        orders = self._orders(sym, batch)
+        bid = sum(sz * px for cid, ask_, px, sz in orders if not ask_ and cid != exclude_cid)
+        ask = sum(sz * px for cid, ask_, px, sz in orders if ask_ and cid != exclude_cid)
         if extra_side is False:
             bid += extra_usd
         elif extra_side is True:
@@ -219,10 +260,11 @@ class RiskManager:
         """Public: the largest |inventory| (USD) this market could reach if one whole side filled."""
         return self._worst_abs_usd(sym)
 
-    def approve(self, op: Op) -> Approved:
-        """Mint an Approved for `op` or raise Veto. This is the ONLY way to reach an exchange."""
+    def approve(self, op: Op, batch: list[Approved] | None = None) -> Approved:
+        """Mint an Approved for `op` or raise Veto. This is the ONLY way to reach an exchange.
+        `batch`: ops already approved for the same send; they count toward this one's caps and self-cross."""
         if isinstance(op, (Cancel, CancelAll)):
-            return _mint(op, "cancel")
+            return _mint(op, "cancel", self.clock())
         if not isinstance(op, (Place, Modify)):
             raise self._veto("unknown-op")
         v = self.view
@@ -278,26 +320,25 @@ class RiskManager:
         if reduce_only:
             if (is_ask and pos <= 0) or ((not is_ask) and pos >= 0) or size > abs(pos) + 1e-12:
                 raise self._veto("reduce-only-wrong-way")
-        # self-cross: our own resting orders must never be able to trade against each other
-        for o in v.live_orders(sym):
-            if o.cid == cid:
+        # self-cross: our own orders (resting, cancelling, or approved in this same batch) must never be
+        # able to trade against each other; an IOC reaches every opposite order at or inside its limit
+        for o_cid, o_ask, o_px, _ in self._orders(sym, batch):
+            if o_cid == cid:
                 continue
-            if o.is_ask != is_ask:
-                # a cancelling order is still live until the cancel lands, so it counts too; an IOC
-                # reaches every opposite order priced at or inside its limit
-                if (not is_ask and price >= o.price) or (is_ask and price <= o.price):
+            if o_ask != is_ask:
+                if (not is_ask and price >= o_px) or (is_ask and price <= o_px):
                     raise self._veto("self-cross")
         if not reduce_only:
             # Caps bind on the WORST case: every resting order on one side filling. An order that does not
             # raise that worst case (a reducing quote) is always allowed, even while the account is over a
             # cap; otherwise an over-cap account could never quote its way back down.
-            before = self._worst_abs_usd(sym, exclude_cid=cid)
-            own = self._worst_abs_usd(sym, is_ask, notional, exclude_cid=cid)
+            before = self._worst_abs_usd(sym, exclude_cid=cid, batch=batch)
+            own = self._worst_abs_usd(sym, is_ask, notional, exclude_cid=cid, batch=batch)
             adds = own > before + 1e-9
             if adds:
                 if own > self.p["max_inventory_usd"] + 1e-6:
                     raise self._veto("max-inventory")
-                gross = own + sum(self._worst_abs_usd(o) for o in self.specs if o != sym)
+                gross = own + sum(self._worst_abs_usd(o, batch=batch) for o in self.specs if o != sym)
                 if gross > self.p["max_gross_usd"] + 1e-6:
                     raise self._veto("max-gross")
                 eq = v.equity()
@@ -308,4 +349,4 @@ class RiskManager:
                 ld = v.liq_distance_pct(sym)
                 if ld is not None and ld < self.p["min_liq_distance_pct"]:
                     raise self._veto("liq-distance")
-        return _mint(op, tag)
+        return _mint(op, tag, self.clock())

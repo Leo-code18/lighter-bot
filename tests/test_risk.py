@@ -333,19 +333,33 @@ def test_spread_blowout_and_crossed(feed):
     assert "book-crossed" in kc(feed.books["BTC"], Ref())
 
 
-def test_rebase_after_a_deposit_but_never_to_escape_the_loss_halt(cfg, clock, tmp_path):
+def test_rebase_only_when_paused_flat_and_without_orders(cfg, clock, tmp_path):
+    r = RiskManager(cfgmod.risk_params(cfg), 500.0, {"BTC": BTC, "ETH": ETH, "SOL": SOL}, tmp_path, clock=clock,
+                    day_store=DayStore(tmp_path / "d.json"))
+    r.view = View(clock)
+    r.tick_day(500.0)
+    assert "refused: pause first" in r.rebase(900.0)            # running: never
+    r.paused = "killed from console"
+    r.view.pos["BTC"] = 0.001
+    assert "positions open" in r.rebase(900.0)                   # a position could hide a trading loss
+    r.view.pos["BTC"] = 0.0
+    r.view.add(7, "BTC", False, 79000.0, 0.001)
+    assert "orders are still resting" in r.rebase(900.0)
+    r.view.orders.clear()
+    assert "500.0 -> 900.00" in r.rebase(900.0)                  # flat, paused, nothing resting: a transfer
+    assert r.start_equity == 900.0
+
+
+def test_a_withdrawal_that_tripped_the_halt_is_cleared_only_by_a_flat_rebase(cfg, clock, tmp_path):
     r = RiskManager(cfgmod.risk_params(cfg), 500.0, {"BTC": BTC}, tmp_path, clock=clock,
                     day_store=DayStore(tmp_path / "d.json"))
     r.view = View(clock)
     r.tick_day(500.0)
-    r.tick_day(900.0)                                   # you deposited 400: looks like +400, harmless
-    assert "500.0 -> 900.00" in r.rebase(900.0)
-    r.tick_day(890.0)
-    assert r.halted() is None and r.day_pnl(890.0) == -10.0
-    r.tick_day(884.0)                                   # -16: halt
-    assert r.halted()
-    assert "refused" in r.rebase(884.0)
-    assert r.start_equity == 900.0
+    r.paused = "flatten from console"
+    r.tick_day(400.0)                                           # you withdrew 100 while flat
+    assert r.loss_halt
+    assert "-> 400.00" in r.rebase(400.0)
+    assert r.loss_halt is None and r.resume() == "resumed"
 
 
 def test_reducing_quote_allowed_while_over_the_cap(rm):

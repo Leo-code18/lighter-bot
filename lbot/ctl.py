@@ -25,9 +25,20 @@ from pathlib import Path
 from .config import ROOT
 
 
-def _alive(logs: Path) -> tuple[float, str] | None:
+def channels(logs: Path) -> dict[str, float]:
+    """channel -> heartbeat age (s) for every bot that has run the file channel in this folder."""
+    out = {}
+    for f in logs.glob("console-alive-*.txt"):
+        ch = f.name[len("console-alive-"):-len(".txt")]
+        a = _alive(logs, ch)
+        if a is not None:
+            out[ch] = a[0]
+    return out
+
+
+def _alive(logs: Path, ch: str) -> tuple[float, str] | None:
     try:
-        parts = (logs / "console-alive.txt").read_text(encoding="utf-8").split()
+        parts = (logs / f"console-alive-{ch}.txt").read_text(encoding="utf-8").split()
         return time.time() - float(parts[0]), " ".join(parts[1:])
     except (OSError, ValueError, IndexError):
         return None
@@ -60,6 +71,8 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--wait", type=float, default=15.0, help="seconds to wait for the answer")
     ap.add_argument("--dir", default=None, help="the bot's folder (default: this one)")
+    ap.add_argument("--to", default=None, help="which bot: live, testnet, paper-rh, paper-testnet "
+                                                "(default: the only one running)")
     ap.add_argument("command", nargs="+")
     a = ap.parse_args(argv)
     try:
@@ -72,7 +85,14 @@ def main(argv=None) -> int:
         return 2
     logs = (Path(a.dir) if a.dir else ROOT) / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    inp, rep = logs / "console-in.txt", logs / "console-replies.txt"
+    ch = a.to
+    if ch is None:
+        live = sorted(c for c, age in channels(logs).items() if age <= 10)
+        if len(live) != 1:
+            print(f"say which bot with --to (running now: {live or 'none'})", file=sys.stderr)
+            return 2
+        ch = live[0]
+    inp, rep = logs / f"console-in-{ch}.txt", logs / f"console-replies-{ch}.txt"
     tag = uuid.uuid4().hex[:8]
     line = f"@{tag} {cmd}\n"
     start = rep.stat().st_size if rep.exists() else 0
@@ -95,7 +115,7 @@ def main(argv=None) -> int:
         if head in text and tail in text:
             print(text.split(head, 1)[1].split(tail, 1)[0].rstrip())
             return 0
-    hb = _alive(logs)
+    hb = _alive(logs, ch)
     if hb is None:
         why = "the bot has never run the file channel in this folder (not running from here, or console.file is off)"
     elif hb[0] > 10:

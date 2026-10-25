@@ -7,8 +7,8 @@ against the exchange's own answers (REST accountActiveOrders), that:
   3. modify's size argument is the new TOTAL size (not a delta),
   4. cancel by client order index removes it,
   5. a post-only order that would cross is refused and never rests,
-  6. the native cancel-all transaction (immediate) removes every order (informational: the bot itself
-     cancels order by order, so this is a bonus check),
+  6. the native cancel-all transaction (immediate) removes every order (the bot's kill path sends it
+     first and falls back to per-order cancels 4 s later, so a FAIL here is serious but not fatal),
   7. the account WebSocket reports the same orders.
 Then it cancels everything and exits 0 (all passed) or 1. It refuses to run on a real-money exchange.
 """
@@ -76,7 +76,7 @@ async def run_selftest(cfg: dict, factory=None, *, settle_s: float = 6.0) -> int
 
     def ok(name, cond, detail=""):
         results.append((name, bool(cond), detail))
-        print(f"  [{'PASS' if cond else 'FAIL'}] {name} {detail}")
+        print(cfgmod.scrub(f"  [{'PASS' if cond else 'FAIL'}] {name} {detail}"))
 
     feed_task = asyncio.create_task(feed.run())
     rc = 1
@@ -86,7 +86,8 @@ async def run_selftest(cfg: dict, factory=None, *, settle_s: float = 6.0) -> int
             return 2
         p = cfgmod.risk_params(cfg)
         p["max_dev_bps"] = 500.0
-        risk = RiskManager(p, cfg["capital_usd"], ex.specs, cfgmod.Path(cfg["_root"]), view=_View(ex, feed))
+        risk = RiskManager(p, cfg["capital_usd"], ex.specs, cfgmod.Path(cfg["_root"]), view=_View(ex, feed),
+                           clock=ex.clock)
         ex.approver = risk.approve
         try:
             await ex.start()
@@ -174,18 +175,18 @@ async def run_selftest(cfg: dict, factory=None, *, settle_s: float = 6.0) -> int
                 ex._nonce_dirty = False
             except Exception as e:  # noqa: BLE001
                 ex._nonce_dirty = True
-                print("     native cancel-all send failed:", repr(e)[:160])
+                print(cfgmod.scrub(f"     native cancel-all send failed: {e!r}"[:200]))
 
         async def none_left():
             return not await active()
-        ok("native cancel-all removed the order (not required by the bot)", await until(none_left))
-        rc = 0 if all(r[1] for r in results if not r[0].startswith("native cancel-all")) else 1
+        ok("native cancel-all removed the order (the bot's first kill mechanism)", await until(none_left))
+        rc = 0 if all(r[1] for r in results) else 1
     finally:
         try:
             if ex.live_orders():
                 await ex.submit([ex.approver(CancelAll(None))])
         except Exception as e:  # noqa: BLE001
-            print("cleanup cancel failed:", repr(e)[:160])
+            print(cfgmod.scrub(f"cleanup cancel failed: {e!r}"[:200]))
         feed.stop()
         feed_task.cancel()
         await asyncio.gather(feed_task, return_exceptions=True)

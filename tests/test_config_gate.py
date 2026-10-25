@@ -219,7 +219,7 @@ def test_no_source_file_logs_or_prints_the_private_key():
 # ------------------------------------------------------------------ singleton mutex
 @pytest.mark.skipif(sys.platform != "win32", reason="named mutex is Windows-only")
 def test_singleton_second_acquire_fails():
-    name = f"Local\\lbot-test-{uuid.uuid4().hex}"
+    name = f"Global\\lbot-test-{uuid.uuid4().hex}"
     assert singleton.acquire(name) is True
     assert singleton.held_elsewhere(name) is True
     code = ("import sys; sys.path.insert(0, %r); from lbot import singleton; "

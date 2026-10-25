@@ -40,7 +40,6 @@ log = logging.getLogger("lbot.lighter")
 RATE_CODES = {23000, 30009, 30010}
 NONCE_CODES = {21104, 21105}
 STANDARD_LIMIT = 52002
-INACTIVE_CANCEL = 21600
 DEAD_STATUSES = {"filled", "canceled", "canceled-post-only", "canceled-reduce-only",
                  "canceled-position-not-allowed", "canceled-margin-not-allowed", "canceled-too-much-slippage",
                  "canceled-not-enough-liquidity", "canceled-self-trade", "canceled-expired", "canceled-oco",
@@ -59,9 +58,16 @@ class LighterExchange(Exchange):
 
     def __init__(self, *, env: Env, creds: Creds, specs: dict[str, MarketSpec], feed: LighterFeed,
                  rest: Rest, limiter: SlidingWindow, cfg: dict, mode: str,
-                 signer: SignerPort | None = None, clock: Callable[[], float] = time.time):
+                 signer: SignerPort | None = None, clock: Callable[[], float] = time.time,
+                 live_ok: bool = False):
         if mode not in ("testnet", "live"):
             raise ValueError("LighterExchange is only for testnet/live runs")
+        if env.real_money and not (mode == "live" and live_ok is True):
+            # second line of defence behind config.check_live_gate: only the live path, after the gate,
+            # passes live_ok=True
+            raise ValueError(f"{env.name} is a real-money exchange: refused outside the gated live path")
+        if mode == "live" and not env.real_money:
+            raise ValueError(f"mode live on test exchange {env.name}")
         self.env, self.creds, self.specs, self.feed = env, creds, specs, feed
         self.rest, self.limiter, self.cfg, self.mode, self.clock = rest, limiter, cfg, mode, clock
         self.by_id = {sp.market_id: s for s, sp in specs.items()}
@@ -90,6 +96,10 @@ class LighterExchange(Exchange):
         self.last_quota: int | None = None
         self.l1_hint = ""
         self.expiry_s = float(cfg["quote"]["order_expiry_s"])
+        self.halt_check: Callable[[], tuple | None] | None = None   # risk.halted, re-checked right before sending
+        self.max_approval_age_s = 2.0
+        self.send_timeout_s = 10.0
+        self._fills_since_poll: list[tuple[str, float, float]] = []   # (sym, signed qty, price)
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self, background: bool = True) -> None:
@@ -154,6 +164,10 @@ class LighterExchange(Exchange):
             m0, m1 = self._rest_mark.get(s), self.feed.books[s].mid if s in self.feed.books else None
             if m0 and m1 and p0:
                 adj += p0 * (m1 - m0)
+        for s, q, px in self._fills_since_poll:          # a fill since the poll: cash moved at px, mark at mid
+            m1 = self.feed.books[s].mid if s in self.feed.books else None
+            if m1:
+                adj += q * (m1 - px)
         return self.rest_equity + adj
 
     def liq_distance_pct(self, sym: str) -> float | None:
@@ -253,60 +267,93 @@ class LighterExchange(Exchange):
         rep.results = [results[i] for i in range(len(ops))]
         return rep
 
+    def _precheck(self, a: Approved) -> str | None:
+        """Last look before signing: an approval that is stale, or a halt that started after it was
+        approved, stops a create/modify here (cancels always go)."""
+        op = a.op
+        if not isinstance(op, (Place, Modify)):
+            return None
+        if a.t is not None and self.clock() - a.t > self.max_approval_age_s:
+            return "stale-approval"
+        h = self.halt_check() if self.halt_check else None
+        if h is not None and not (isinstance(op, Place) and op.reduce_only and h[1]):
+            return "halted-before-send"
+        return None
+
     async def _send_chunk(self, chunk: list[Approved], rep: SubmitReport) -> list[OpResult]:
         async with self._lock:
-            for attempt in (1, 2):
-                try:
-                    await self._ensure_nonce()
-                    signed, _ = self._sign_ops(chunk, self._nonce)
-                except SignError as e:
-                    log.error("signing failed: %s", e)
-                    self.errors += 1
-                    return [OpResult(False, f"sign-error:{e}"[:120]) for _ in chunk]
-                except Exception as e:   # nonce fetch failed (rate limit, network)
-                    if isinstance(e, Rest.RateLimited):
-                        rep.rate_limited = True
-                    self.errors += 1
-                    return [OpResult(False, f"nonce-error:{e!r}"[:120]) for _ in chunk]
-                self._mark_pending(chunk)
-                try:
-                    resp = await self.signer.send(signed)
-                except SendError as e:
-                    if e.status in (429, 405) or e.code in RATE_CODES:
-                        rep.rate_limited = True
-                        self._unmark(chunk)
-                        return [OpResult(False, f"rate-limited:{e.code}", e.code) for _ in chunk]
-                    if e.code in NONCE_CODES and attempt == 1:
-                        log.warning("nonce rejected (%s): re-reading nextNonce and re-signing once", e.code)
-                        self._unmark(chunk)
-                        self._nonce_dirty = True
-                        continue
-                    if e.code == STANDARD_LIMIT:
-                        self.fatal = f"Standard trading limit reached ({e.message[:80]})"
-                        log.error("FATAL: %s", self.fatal)
+            results: list[OpResult | None] = [None] * len(chunk)
+            for i, a in enumerate(chunk):
+                why = self._precheck(a)
+                if why:
+                    results[i] = OpResult(False, why)
+            send = [a for a, r in zip(chunk, results) if r is None]
+            if not send:
+                return results                                         # type: ignore[return-value]
+            res = await self._send_locked(send, rep)
+            it = iter(res)
+            return [r if r is not None else next(it) for r in results]
+
+    async def _send_locked(self, chunk: list[Approved], rep: SubmitReport) -> list[OpResult]:
+        for attempt in (1, 2):
+            try:
+                await self._ensure_nonce()
+                signed, _ = self._sign_ops(chunk, self._nonce)
+            except SignError as e:
+                log.error("signing failed: %s", e)
+                self.errors += 1
+                return [OpResult(False, f"sign-error:{e}"[:120]) for _ in chunk]
+            except Exception as e:   # nonce fetch failed (rate limit, network)
+                if isinstance(e, Rest.RateLimited):
+                    rep.rate_limited = True
+                self.errors += 1
+                return [OpResult(False, f"nonce-error:{e!r}"[:120]) for _ in chunk]
+            self._mark_pending(chunk)
+            try:
+                resp = await asyncio.wait_for(self.signer.send(signed), self.send_timeout_s)
+            except SendError as e:
+                if e.status in (429, 405) or e.code in RATE_CODES:
+                    rep.rate_limited = True
                     self._unmark(chunk)
-                    self._nonce_dirty = e.code in NONCE_CODES or e.code is None
-                    self.errors += 1
-                    return [OpResult(False, f"rejected:{e.code}:{e.message}"[:160], e.code) for _ in chunk]
-                except Exception as e:  # noqa: BLE001 - timeouts, resets, aiohttp ClientErrors, bad bodies
-                    # outcome unknown: do NOT guess. Keep the orders pending (reconcile resolves them) and
-                    # re-read the nonce before anything else is signed.
+                    return [OpResult(False, f"rate-limited:{e.code}", e.code) for _ in chunk]
+                if e.status == 0 or e.status >= 500:
+                    # a gateway error says nothing about whether the sequencer took it: unknown outcome
                     self._nonce_dirty = True
                     self.errors += 1
-                    log.warning("send outcome unknown (%r); nonce marked dirty", e)
+                    log.warning("send got HTTP %s: outcome unknown, nonce marked dirty", e.status)
                     return [OpResult(True, "unknown-outcome") for _ in chunk]
-                if resp.get("code") != 200:
-                    code = resp.get("code")
+                nonce_err = e.code in NONCE_CODES or "nonce" in (e.message or "").lower()
+                if nonce_err and attempt == 1:
+                    log.warning("nonce rejected (%s): re-reading nextNonce and re-signing once", e.code)
                     self._unmark(chunk)
                     self._nonce_dirty = True
-                    if code == STANDARD_LIMIT:
-                        self.fatal = "Standard trading limit reached"
-                    self.errors += 1
-                    return [OpResult(False, f"code:{code}:{resp.get('message')}"[:160], code) for _ in chunk]
-                self._nonce += len(chunk)
-                self.last_quota = resp.get("volume_quota_remaining")
-                return [OpResult(True, "accepted") for _ in chunk]
-            return [OpResult(False, "nonce-retry-exhausted") for _ in chunk]
+                    continue
+                if e.code == STANDARD_LIMIT:
+                    self.fatal = f"Standard trading limit reached ({e.message[:80]})"
+                    log.error("FATAL: %s", self.fatal)
+                self._unmark(chunk)
+                self._nonce_dirty = True          # cheap insurance: re-read nextNonce after any rejection
+                self.errors += 1
+                return [OpResult(False, f"rejected:{e.code}:{e.message}"[:160], e.code) for _ in chunk]
+            except Exception as e:  # noqa: BLE001 - timeouts, resets, aiohttp ClientErrors, bad bodies
+                # outcome unknown: do NOT guess. Keep the orders pending (reconcile resolves them) and
+                # re-read the nonce before anything else is signed.
+                self._nonce_dirty = True
+                self.errors += 1
+                log.warning("send outcome unknown (%r); nonce marked dirty", e)
+                return [OpResult(True, "unknown-outcome") for _ in chunk]
+            if resp.get("code") != 200:
+                code = resp.get("code")
+                self._unmark(chunk)
+                self._nonce_dirty = True
+                if code == STANDARD_LIMIT:
+                    self.fatal = "Standard trading limit reached"
+                self.errors += 1
+                return [OpResult(False, f"code:{code}:{resp.get('message')}"[:160], code) for _ in chunk]
+            self._nonce += len(chunk)
+            self.last_quota = resp.get("volume_quota_remaining")
+            return [OpResult(True, "accepted") for _ in chunk]
+        return [OpResult(False, "nonce-retry-exhausted") for _ in chunk]
 
     # local order bookkeeping ------------------------------------------------------------------
     def _mark_pending(self, chunk: list[Approved]) -> None:
@@ -349,13 +396,16 @@ class LighterExchange(Exchange):
                 if o and hasattr(o, "_prev"):
                     o.price, o.size = o._prev                          # type: ignore[attr-defined]
             elif isinstance(op, Cancel):
+                # never back to `open`: the order stays `cancelling` and stuck_cancels() re-sends the
+                # cancel in 4 s (or reconcile drops it if the venue says it is gone)
                 o = self.orders.get(op.cid)
                 if o and o.status == "cancelling":
-                    o.status = getattr(o, "_prev_status", "open")
+                    o.cancel_at = self.clock()
             elif isinstance(op, CancelAll):
+                # the native cancel-all failed: fall back to per-order cancels on the very next tick
                 for o in self.orders.values():
                     if o.status == "cancelling" and (op.symbol is None or o.symbol == op.symbol):
-                        o.status = getattr(o, "_prev_status", "open")
+                        o.cancel_at = 0.0
 
     # ------------------------------------------------------------------ account data
     async def _budget(self) -> None:
@@ -377,6 +427,7 @@ class LighterExchange(Exchange):
         self.rest_equity = _f(eq, None) if eq is not None else None
         self._rest_at = self.clock()
         self._rest_pos, self._rest_mark = {}, {}
+        self._fills_since_poll = []
         for p in acct.get("positions", []) or []:
             sym = self.by_id.get(int(p.get("market_id", -1)))
             if sym is None:
@@ -438,27 +489,34 @@ class LighterExchange(Exchange):
             self.orders[cid] = lo
             ops.append(self._approve(Cancel(sym, cid)))
         for k in range(0, len(ops), 12):
-            await limiter_free(self.limiter)
+            if not await limiter_free(self.limiter, len(ops[k:k + 12])):
+                log.error("no request budget to cancel orphans; the reconcile loop will retry")
+                return
             await self._send_chunk(ops[k:k + 12], SubmitReport())
 
     async def _ensure_leverage(self, acct: dict) -> None:
         """Set per-market leverage to risk.leverage_cap in one batch (a refusal is logged, not fatal:
         an existing position can block a margin change)."""
         want = float(self.cfg["risk"]["leverage_cap"])
+        if self.halt_check and self.halt_check():
+            log.warning("leverage not set: the bot is halted (%s)", self.halt_check()[0])
+            return
         async with self._lock:
             await self._ensure_nonce()
             sigs = []
             for k, (s, sp) in enumerate(self.specs.items()):
                 sigs.append(self.signer.update_leverage(market_index=sp.market_id, leverage=want,
                                                         nonce=self._nonce + k))
-            await limiter_free(self.limiter)
+            if not await limiter_free(self.limiter, len(sigs)):
+                log.warning("leverage not set: no request budget")
+                return
             try:
-                await self.signer.send(sigs)
+                await asyncio.wait_for(self.signer.send(sigs), self.send_timeout_s)
                 self._nonce += len(sigs)
                 log.info("leverage set to %.1fx on %s", want, list(self.specs))
-            except SendError as e:
+            except Exception as e:  # noqa: BLE001 - not fatal; re-read the nonce
                 self._nonce_dirty = True
-                log.warning("leverage update refused: %s", e)
+                log.warning("leverage update refused or unknown: %s", e)
 
     async def _poll_loop(self) -> None:
         every = float(self.cfg["limits"]["reconcile_s"])
@@ -479,6 +537,11 @@ class LighterExchange(Exchange):
         act = await self._active_orders_rest()
         on_ex = {int(o.get("client_order_index", 0) or 0): o for o in act}
         now = self.clock()
+        for cid, o in on_ex.items():                     # the venue's price/size wins for settled orders
+            lo = self.orders.get(cid)
+            if lo is not None and lo.status == "open" and now - lo.modified > 5:
+                lo.price = _f(o.get("price"), lo.price)
+                lo.size = _f(o.get("remaining_base_amount"), lo.size)
         for cid, lo in list(self.orders.items()):
             if cid not in on_ex and now - lo.modified > 15 and lo.status != "pending":
                 log.warning("order %s (%s) not on the exchange any more: dropping it locally", cid, lo.symbol)
@@ -494,8 +557,8 @@ class LighterExchange(Exchange):
                 self.orders[cid] = LiveOrder(cid, sym, bool(o.get("is_ask")), _f(o.get("price")),
                                              _f(o.get("remaining_base_amount")), _f(o.get("initial_base_amount")),
                                              now, now, "open")
-                await limiter_free(self.limiter)
-                await self._send_chunk([self._approve(Cancel(sym, cid))], SubmitReport())
+                if await limiter_free(self.limiter):
+                    await self._send_chunk([self._approve(Cancel(sym, cid))], SubmitReport())
 
     # ------------------------------------------------------------------ account websocket
     def handle_account_msg(self, msg: dict) -> None:
@@ -546,11 +609,11 @@ class LighterExchange(Exchange):
         f = Fill(sym, sold, price, size, self.clock(), cid, fee_usd=price * size * rate, maker=maker,
                  mid=self.feed.books[sym].mid)
         self.book.apply(f)
+        self._fills_since_poll.append((sym, -size if sold else size, price))
         if self.on_fill:
             self.on_fill(f)
 
     def _ingest_orders(self, orders: dict, snapshot: bool) -> None:
-        seen: set[int] = set()
         for mkt, lst in orders.items():
             for o in lst if isinstance(lst, list) else [lst]:
                 sym = self.by_id.get(int(o.get("market_index", mkt)))
@@ -558,7 +621,6 @@ class LighterExchange(Exchange):
                 if sym is None or not cid:
                     continue
                 st = o.get("status", "")
-                seen.add(cid)
                 if st in DEAD_STATUSES:
                     self.orders.pop(cid, None)
                     continue
@@ -585,8 +647,19 @@ class LighterExchange(Exchange):
                     await ws.send(json.dumps({"type": "subscribe", "channel": f"account_all_orders/{a}",
                                               "auth": tok}))
                     t_conn, last_ping = time.monotonic(), time.monotonic()
+                    last_rx = time.monotonic()
                     while not self._stop:
-                        raw = await asyncio.wait_for(ws.recv(), timeout=20.0)
+                        try:
+                            raw = await asyncio.wait_for(ws.recv(), timeout=20.0)
+                        except asyncio.TimeoutError:
+                            # an account with no activity is silent: ping, and only give up when even
+                            # the pong does not come back
+                            if time.monotonic() - last_rx > 60.0:
+                                raise ConnectionError("account ws silent for 60 s, pong included")
+                            await ws.send(json.dumps({"type": "ping"}))
+                            last_ping = time.monotonic()
+                            continue
+                        last_rx = time.monotonic()
                         msg = json.loads(raw)
                         if msg.get("type") == "ping":
                             await ws.send(json.dumps({"type": "pong"}))
@@ -607,6 +680,6 @@ class LighterExchange(Exchange):
             backoff = min(backoff * 2, 30.0)
 
 
-async def limiter_free(limiter: SlidingWindow) -> None:
-    """Wait (briefly) for one request of budget for internal housekeeping calls."""
-    await limiter.acquire(1, max_wait=65.0)
+async def limiter_free(limiter: SlidingWindow, n: int = 1) -> bool:
+    """Wait (at most ~65 s) for `n` requests of budget for internal housekeeping; False = do not send."""
+    return await limiter.acquire(n, max_wait=65.0)

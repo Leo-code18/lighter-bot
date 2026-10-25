@@ -23,7 +23,7 @@ from .exchange import Exchange
 from .journal import Journal
 from .marketdata import LighterFeed
 from .markets import MarketSpec
-from .orders import Cancel, CancelAll, Fill, LiveOrder, Modify, Op, Place, Veto
+from .orders import Approved, Cancel, CancelAll, Fill, LiveOrder, Modify, Op, Place, Veto
 from .quoting import compute_quotes
 from .marketdata import Trade
 from .ratelimit import SlidingWindow
@@ -367,11 +367,15 @@ class Engine:
     async def dispatch(self, ops: list[Op], *, urgent: bool, now: float) -> None:
         if not ops:
             return
-        approved = []
+        only_cancels = all(isinstance(o, (Cancel, CancelAll)) for o in ops)
+        if not urgent and not only_cancels and now - self._last_batch < self.lim["min_batch_gap_s"]:
+            return
+        approved: list[Approved] = []
         for op in sorted(ops, key=lambda o: 0 if isinstance(o, (Cancel, CancelAll)) else
                          1 if isinstance(o, Modify) else 2):
             try:
-                approved.append(self.risk.approve(op))
+                # earlier ops of this same batch count toward this one's caps and self-cross check
+                approved.append(self.risk.approve(op, batch=approved))
             except Veto as v:
                 k = (v.reason, getattr(op, "symbol", None))
                 if now - self._veto_logged.get(k, -1e9) >= 10.0:          # counted always, logged at most every 10 s
@@ -381,16 +385,17 @@ class Engine:
                                        n=self.risk.vetoes.get(v.reason, 0))
         if not approved:
             return
-        only_cancels = all(isinstance(a.op, (Cancel, CancelAll)) for a in approved)
-        if not urgent and not only_cancels and now - self._last_batch < self.lim["min_batch_gap_s"]:
-            return
         reserve = 0 if (urgent or only_cancels) else self.lim["reserve"]
-        if not self.limiter.try_acquire(1, reserve=reserve):
-            self.deferred += 1
-            return
-        self._last_batch = now
-        for chunk_start in range(0, len(approved), 12):
-            chunk = approved[chunk_start:chunk_start + 12]
+        per_tx = self.lim.get("count", "tx") == "tx"
+        for k in range(0, len(approved), 12):
+            chunk = approved[k:k + 12]
+            # conservative by default: every transaction in a batch spends one unit of the 60/min budget
+            if not self.limiter.try_acquire(len(chunk) if per_tx else 1, reserve=reserve if k == 0 else 0):
+                if k == 0:
+                    self.deferred += 1
+                break
+            if k == 0:
+                self._last_batch = now
             rep = await self.ex.submit(chunk)
             self.sent["batches"] += 1
             for a, r in zip(chunk, rep.results):
@@ -406,9 +411,6 @@ class Engine:
                 n = self.limiter.note_breach()
                 self.risk.note_rate_breach(n)
                 break
-            if chunk_start + 12 < len(approved):
-                if not self.limiter.try_acquire(1, reserve=0):
-                    break
 
     # ------------------------------------------------------------------ the tick
     async def tick(self) -> None:
@@ -498,21 +500,29 @@ class Engine:
         self._stop = True
 
     async def shutdown(self, wait_s: float = 8.0) -> None:
-        """Cancel everything we have resting and wait (briefly) for the venue to confirm."""
+        """Pause (so an in-flight tick can place nothing new), cancel everything we have resting, and wait
+        (briefly) for the venue to confirm, re-cancelling anything still open. At shutdown a cancel goes out
+        even if the request budget is spent: a 429 is better than orders left behind."""
         self._stop = True
+        if not self.risk.paused:
+            self.risk.paused = "shutting down"
         try:
-            if self.live_orders():
-                a = self.risk.approve(CancelAll(None))
-                await self.ex.submit([a])
-                t0 = time.monotonic()
-                while self.live_orders() and time.monotonic() - t0 < wait_s:
-                    if hasattr(self.ex, "advance"):
-                        self.ex.advance(self.clock())
-                    if hasattr(self.ex, "stuck_cancels"):
-                        retry = self.ex.stuck_cancels(self.clock(), after_s=2.0)
-                        if retry:
-                            await self.ex.submit(retry)
-                    await asyncio.sleep(0.2)
+            t0 = time.monotonic()
+            last_all = -1e9
+            while self.live_orders() and time.monotonic() - t0 < wait_s:
+                now = self.clock()
+                if hasattr(self.ex, "advance"):
+                    self.ex.advance(now)
+                ops = []
+                if any(o.status != "cancelling" for o in self.live_orders()) and time.monotonic() - last_all >= 2.0:
+                    last_all = time.monotonic()
+                    ops.append(self.risk.approve(CancelAll(None)))
+                if hasattr(self.ex, "stuck_cancels"):
+                    ops += self.ex.stuck_cancels(now, after_s=2.0)
+                if ops:
+                    self.limiter.try_acquire(len(ops))
+                    await self.ex.submit(ops)
+                await asyncio.sleep(0.2)
         except Exception:  # noqa: BLE001
             log.exception("[%s] shutdown cancel-all failed", self.name)
         self.journal.write("stop", **self.status_dict())

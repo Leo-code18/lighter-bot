@@ -86,6 +86,8 @@ DEFAULTS: dict = {
         "unwind": {"enabled": True, "trigger_frac": 0.9, "target_frac": 0.5, "max_slippage_bps": 10.0},
     },
     "limits": {
+        "count": "tx",             # tx: every transaction in a sendTxBatch spends one unit (conservative until
+                                   # testnet shows a batch counts once); request: one unit per HTTP request
         "requests_per_min": 60,    # Standard tier: ONE budget for every REST call incl. sendTx
         "reserve": 12,             # held back for cancels, kill, reconcile
         "reconcile_s": 60.0,
@@ -150,9 +152,23 @@ def validate(cfg: dict) -> None:
         raise ConfigError("risk.daily_loss_usd must be positive (the loss limit cannot be disabled)")
     if not cfg["markets"]:
         raise ConfigError("markets is empty")
+    lim = cfg["limits"]
+    if not 1 <= lim["requests_per_min"] <= 60:
+        raise ConfigError("limits.requests_per_min must be 1..60 (Standard tier; the bot is built for it)")
+    if not 0 <= lim["reserve"] < lim["requests_per_min"]:
+        raise ConfigError("limits.reserve must be below limits.requests_per_min")
+    if lim.get("count", "tx") not in ("tx", "request"):
+        raise ConfigError("limits.count must be tx or request")
+    if not 330 <= cfg["quote"]["order_expiry_s"] <= 29 * 86400:
+        raise ConfigError("quote.order_expiry_s must be 330 s .. 29 days (the venue allows 5 min .. 30 days)")
     for m in cfg["markets"]:
         if m not in cfg["ref"]["symbols"]:
             raise ConfigError(f"no reference symbols configured for {m}")
+
+
+def channel_name(cfg: dict, mode: str) -> str:
+    """Log file and console channel of a bot: one per mode, and per data source for paper bots."""
+    return mode if mode != "paper" else f"paper-{cfg['env']}"
 
 
 def quote_params(cfg: dict, symbol: str, variant: dict | None = None) -> dict:
@@ -277,6 +293,10 @@ class SecretFilter(logging.Filter):
                 hit = True
         if hit:
             record.msg, record.args = msg, ()
+        if record.exc_info and not record.exc_text:          # tracebacks too (the formatter reuses exc_text)
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = scrub(record.exc_text)
         return True
 
 
