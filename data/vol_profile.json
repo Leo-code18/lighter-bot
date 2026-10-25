@@ -1,0 +1,415 @@
+{
+ "source": "Binance USDT-perp 1m candles",
+ "coins": {
+  "BTC": {
+   "from": "2026-04-25",
+   "to": "2026-10-25",
+   "minutes": 263519,
+   "vol_1m_bps": 5.34,
+   "range_1m_bps_mean": 5.45,
+   "range_1m_bps_pct": {
+    "0.5": 4.1,
+    "0.9": 11.3,
+    "0.99": 26.3,
+    "0.999": 51.3
+   },
+   "move_1m_bps_pct": {
+    "0.5": 2.2,
+    "0.9": 7.5,
+    "0.99": 18.9,
+    "0.999": 37.4
+   },
+   "windows": {
+    "US open 09:30-10:00 ET": {
+     "vol_ratio": 1.96,
+     "range_ratio": 2.58,
+     "minutes": 3900
+    },
+    "US open hour 09:30-10:30 ET": {
+     "vol_ratio": 1.88,
+     "range_ratio": 2.45,
+     "minutes": 7800
+    },
+    "US data 08:30-09:00 ET": {
+     "vol_ratio": 1.46,
+     "range_ratio": 1.48,
+     "minutes": 3900
+    },
+    "US close 15:45-16:15 ET": {
+     "vol_ratio": 1.01,
+     "range_ratio": 1.08,
+     "minutes": 3900
+    },
+    "00:00 UTC +-15 min": {
+     "vol_ratio": 0.85,
+     "range_ratio": 0.9,
+     "minutes": 5490
+    },
+    "Funding 00/08/16 UTC +-5 min": {
+     "vol_ratio": 0.94,
+     "range_ratio": 1.01,
+     "minutes": 5490
+    },
+    "Every hour :58-:02 UTC": {
+     "vol_ratio": 0.98,
+     "range_ratio": 0.99,
+     "minutes": 17568
+    },
+    "Weekend (Sat-Sun UTC)": {
+     "vol_ratio": 0.7,
+     "range_ratio": 0.6,
+     "minutes": 76319
+    },
+    "Weekdays (Mon-Fri UTC)": {
+     "vol_ratio": 1.1,
+     "range_ratio": 1.16,
+     "minutes": 187200
+    }
+   },
+   "events": {
+    "FOMC": {
+     "n": 4,
+     "vol_ratio_median": 2.47,
+     "vol_ratio_max": 2.81,
+     "max_1m_move_bps_median": 57.4
+    },
+    "NFP": {
+     "n": 6,
+     "vol_ratio_median": 1.33,
+     "vol_ratio_max": 3.88,
+     "max_1m_move_bps_median": 35.0
+    },
+    "CPI": {
+     "n": 6,
+     "vol_ratio_median": 1.93,
+     "vol_ratio_max": 2.89,
+     "max_1m_move_bps_median": 71.5
+    }
+   }
+  },
+  "ETH": {
+   "from": "2026-04-25",
+   "to": "2026-10-25",
+   "minutes": 263519,
+   "vol_1m_bps": 7.05,
+   "range_1m_bps_mean": 7.61,
+   "range_1m_bps_pct": {
+    "0.5": 5.7,
+    "0.9": 15.1,
+    "0.99": 36.6,
+    "0.999": 74.0
+   },
+   "move_1m_bps_pct": {
+    "0.5": 2.8,
+    "0.9": 9.7,
+    "0.99": 24.8,
+    "0.999": 52.7
+   },
+   "windows": {
+    "US open 09:30-10:00 ET": {
+     "vol_ratio": 1.86,
+     "range_ratio": 2.35,
+     "minutes": 3900
+    },
+    "US open hour 09:30-10:30 ET": {
+     "vol_ratio": 1.78,
+     "range_ratio": 2.24,
+     "minutes": 7800
+    },
+    "US data 08:30-09:00 ET": {
+     "vol_ratio": 1.43,
+     "range_ratio": 1.43,
+     "minutes": 3900
+    },
+    "US close 15:45-16:15 ET": {
+     "vol_ratio": 0.99,
+     "range_ratio": 1.05,
+     "minutes": 3900
+    },
+    "00:00 UTC +-15 min": {
+     "vol_ratio": 0.85,
+     "range_ratio": 0.9,
+     "minutes": 5490
+    },
+    "Funding 00/08/16 UTC +-5 min": {
+     "vol_ratio": 0.91,
+     "range_ratio": 0.99,
+     "minutes": 5490
+    },
+    "Every hour :58-:02 UTC": {
+     "vol_ratio": 0.97,
+     "range_ratio": 0.97,
+     "minutes": 17568
+    },
+    "Weekend (Sat-Sun UTC)": {
+     "vol_ratio": 0.79,
+     "range_ratio": 0.67,
+     "minutes": 76319
+    },
+    "Weekdays (Mon-Fri UTC)": {
+     "vol_ratio": 1.07,
+     "range_ratio": 1.13,
+     "minutes": 187200
+    }
+   },
+   "events": {
+    "FOMC": {
+     "n": 4,
+     "vol_ratio_median": 2.33,
+     "vol_ratio_max": 3.06,
+     "max_1m_move_bps_median": 60.1
+    },
+    "NFP": {
+     "n": 6,
+     "vol_ratio_median": 1.44,
+     "vol_ratio_max": 4.86,
+     "max_1m_move_bps_median": 44.7
+    },
+    "CPI": {
+     "n": 6,
+     "vol_ratio_median": 1.88,
+     "vol_ratio_max": 2.99,
+     "max_1m_move_bps_median": 80.3
+    }
+   }
+  },
+  "SOL": {
+   "from": "2026-04-25",
+   "to": "2026-10-25",
+   "minutes": 263519,
+   "vol_1m_bps": 8.38,
+   "range_1m_bps_mean": 9.86,
+   "range_1m_bps_pct": {
+    "0.5": 7.7,
+    "0.9": 18.6,
+    "0.99": 40.9,
+    "0.999": 82.5
+   },
+   "move_1m_bps_pct": {
+    "0.5": 3.8,
+    "0.9": 12.0,
+    "0.99": 28.9,
+    "0.999": 57.7
+   },
+   "windows": {
+    "US open 09:30-10:00 ET": {
+     "vol_ratio": 1.66,
+     "range_ratio": 1.96,
+     "minutes": 3900
+    },
+    "US open hour 09:30-10:30 ET": {
+     "vol_ratio": 1.65,
+     "range_ratio": 1.92,
+     "minutes": 7800
+    },
+    "US data 08:30-09:00 ET": {
+     "vol_ratio": 1.38,
+     "range_ratio": 1.29,
+     "minutes": 3900
+    },
+    "US close 15:45-16:15 ET": {
+     "vol_ratio": 1.05,
+     "range_ratio": 1.08,
+     "minutes": 3900
+    },
+    "00:00 UTC +-15 min": {
+     "vol_ratio": 0.89,
+     "range_ratio": 0.9,
+     "minutes": 5490
+    },
+    "Funding 00/08/16 UTC +-5 min": {
+     "vol_ratio": 0.97,
+     "range_ratio": 1.0,
+     "minutes": 5490
+    },
+    "Every hour :58-:02 UTC": {
+     "vol_ratio": 1.0,
+     "range_ratio": 1.0,
+     "minutes": 17568
+    },
+    "Weekend (Sat-Sun UTC)": {
+     "vol_ratio": 0.88,
+     "range_ratio": 0.78,
+     "minutes": 76319
+    },
+    "Weekdays (Mon-Fri UTC)": {
+     "vol_ratio": 1.04,
+     "range_ratio": 1.09,
+     "minutes": 187200
+    }
+   },
+   "events": {
+    "FOMC": {
+     "n": 4,
+     "vol_ratio_median": 2.22,
+     "vol_ratio_max": 3.0,
+     "max_1m_move_bps_median": 73.5
+    },
+    "NFP": {
+     "n": 6,
+     "vol_ratio_median": 1.18,
+     "vol_ratio_max": 4.03,
+     "max_1m_move_bps_median": 40.3
+    },
+    "CPI": {
+     "n": 6,
+     "vol_ratio_median": 1.91,
+     "vol_ratio_max": 3.1,
+     "max_1m_move_bps_median": 94.5
+    }
+   }
+  }
+ },
+ "hour_of_day_vol_ratio_utc": {
+  "BTC": {
+   "00wd": 1.05,
+   "00we": 0.66,
+   "01wd": 1.15,
+   "01we": 0.66,
+   "02wd": 1.1,
+   "02we": 0.6,
+   "03wd": 0.92,
+   "03we": 0.54,
+   "04wd": 0.83,
+   "04we": 0.61,
+   "05wd": 0.86,
+   "05we": 0.94,
+   "06wd": 0.84,
+   "06we": 0.55,
+   "07wd": 0.86,
+   "07we": 0.62,
+   "08wd": 0.99,
+   "08we": 0.57,
+   "09wd": 0.92,
+   "09we": 0.55,
+   "10wd": 0.83,
+   "10we": 0.57,
+   "11wd": 0.9,
+   "11we": 0.54,
+   "12wd": 1.3,
+   "12we": 0.59,
+   "13wd": 1.6,
+   "13we": 0.59,
+   "14wd": 1.71,
+   "14we": 0.78,
+   "15wd": 1.78,
+   "15we": 0.76,
+   "16wd": 1.25,
+   "16we": 0.68,
+   "17wd": 1.11,
+   "17we": 0.63,
+   "18wd": 1.14,
+   "18we": 0.59,
+   "19wd": 0.97,
+   "19we": 0.58,
+   "20wd": 0.92,
+   "20we": 0.59,
+   "21wd": 0.85,
+   "21we": 0.98,
+   "22wd": 0.87,
+   "22we": 1.2,
+   "23wd": 0.77,
+   "23we": 0.9
+  },
+  "ETH": {
+   "00wd": 1.04,
+   "00we": 0.67,
+   "01wd": 1.1,
+   "01we": 0.71,
+   "02wd": 1.11,
+   "02we": 0.67,
+   "03wd": 0.9,
+   "03we": 0.54,
+   "04wd": 0.78,
+   "04we": 0.68,
+   "05wd": 0.83,
+   "05we": 1.25,
+   "06wd": 0.83,
+   "06we": 0.59,
+   "07wd": 0.8,
+   "07we": 0.68,
+   "08wd": 0.92,
+   "08we": 0.65,
+   "09wd": 0.88,
+   "09we": 0.64,
+   "10wd": 0.82,
+   "10we": 0.59,
+   "11wd": 0.89,
+   "11we": 0.56,
+   "12wd": 1.26,
+   "12we": 0.58,
+   "13wd": 1.52,
+   "13we": 0.72,
+   "14wd": 1.6,
+   "14we": 1.04,
+   "15wd": 1.57,
+   "15we": 0.9,
+   "16wd": 1.26,
+   "16we": 0.73,
+   "17wd": 1.11,
+   "17we": 0.76,
+   "18wd": 1.15,
+   "18we": 0.69,
+   "19wd": 0.97,
+   "19we": 0.64,
+   "20wd": 1.03,
+   "20we": 0.69,
+   "21wd": 1.05,
+   "21we": 1.02,
+   "22wd": 0.89,
+   "22we": 1.26,
+   "23wd": 0.78,
+   "23we": 1.11
+  },
+  "SOL": {
+   "00wd": 1.07,
+   "00we": 0.81,
+   "01wd": 1.08,
+   "01we": 0.8,
+   "02wd": 1.07,
+   "02we": 0.82,
+   "03wd": 0.9,
+   "03we": 0.74,
+   "04wd": 0.85,
+   "04we": 1.01,
+   "05wd": 0.85,
+   "05we": 1.84,
+   "06wd": 0.86,
+   "06we": 0.7,
+   "07wd": 0.84,
+   "07we": 0.78,
+   "08wd": 0.93,
+   "08we": 0.69,
+   "09wd": 0.85,
+   "09we": 0.79,
+   "10wd": 0.82,
+   "10we": 0.69,
+   "11wd": 0.92,
+   "11we": 0.65,
+   "12wd": 1.22,
+   "12we": 0.68,
+   "13wd": 1.39,
+   "13we": 0.74,
+   "14wd": 1.55,
+   "14we": 0.97,
+   "15wd": 1.4,
+   "15we": 0.89,
+   "16wd": 1.22,
+   "16we": 0.79,
+   "17wd": 1.12,
+   "17we": 0.79,
+   "18wd": 1.14,
+   "18we": 0.71,
+   "19wd": 1.01,
+   "19we": 0.68,
+   "20wd": 0.92,
+   "20we": 0.73,
+   "21wd": 0.87,
+   "21we": 0.96,
+   "22wd": 0.89,
+   "22we": 1.17,
+   "23wd": 0.79,
+   "23we": 0.93
+  }
+ }
+}

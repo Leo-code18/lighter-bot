@@ -29,6 +29,7 @@ from .marketdata import Trade
 from .ratelimit import SlidingWindow
 from .reference import Reference, RefQuote
 from .risk import RiskManager, guard_reasons
+from .volguard import VolGuard
 
 log = logging.getLogger("lbot.engine")
 CID_EPOCH_MS = 1_767_225_600_000        # 2026-01-01T00:00:00Z
@@ -83,6 +84,9 @@ class Engine:
             q["min_edge_bps"] = max(q["min_edge_bps"], self.maker_fee_bps + q.get("fee_margin_bps", 0.5)
                                     if self.maker_fee_bps > 0 else q["min_edge_bps"])
         self.lim = {**cfg["limits"], **((variant or {}).get("limits") or {})}   # paper variants may override
+        # volatility guard: scheduled blackouts and the 1-minute filter only pull quotes / refuse new risk;
+        # positions are never closed by it (reduce-only exits and loss halts work as before)
+        self.vg = VolGuard.from_cfg(cfg, self.root, clock=clock, variant=variant)
         risk.view = self
         self.vol = {s: VolEst(self.qp[s]["vol_window_s"]) for s in specs}
         self._fair: dict[str, float | None] = {s: None for s in specs}
@@ -210,9 +214,12 @@ class Engine:
             self.ref.observe_lighter(sym, bk.mid)
         rq = self.ref.quote(sym)
         self._rq[sym] = rq
+        if rq is not None:
+            self.vg.observe(sym, rq.fair, now)
         gp = {**self.rp, "max_div_bps_ref": self.cfg["ref"]["max_div_bps"]}
         r = guard_reasons(book=bk, ref=rq, now=now, book_now=self.feed.clock(), p=gp,
                           liq_distance_pct=self.liq_distance_pct(sym))
+        r = r + self.vg.reasons(sym, now)
         if sym in self.disabled:
             r = ["disabled"] + r
         if not self.ex.healthy():

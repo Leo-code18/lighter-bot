@@ -1,0 +1,41 @@
+# Scheduled US macro events for the volatility guard (lbot/volguard.py). Times are America/New_York (ET);
+# the guard converts to UTC with daylight saving (EDT until 1 Nov 2026, EST after).
+#
+# Sources, read 25 Oct 2026:
+#   FOMC: federalreserve.gov/monetarypolicy/fomccalendars.htm (meeting dates; the 14:00 ET statement and 14:30
+#         ET press conference are the Fed's standing practice, not printed on that page)
+#   CPI and NFP (Employment Situation): bls.gov/schedule/2026/home.htm (08:30 ET; BLS may still move dates:
+#         re-check before each month)
+#
+# Blackout = [at - before_min, at + after_min], from config volguard.events (default 30/30); the per-kind
+# values below override it. An event with start/end instead of at blacks out exactly that span.
+kinds:
+  FOMC: {before_min: 30, after_min: 90}     # statement 14:00, press conference 14:30-15:30 ET
+  CPI: {}
+  NFP: {}
+  ELECTION: {}
+events:
+  - {kind: FOMC, at: "2026-04-29 14:00"}
+  - {kind: FOMC, at: "2026-06-17 14:00"}
+  - {kind: FOMC, at: "2026-07-29 14:00"}
+  - {kind: FOMC, at: "2026-09-16 14:00"}
+  - {kind: FOMC, at: "2026-10-28 14:00"}
+  - {kind: FOMC, at: "2026-12-09 14:00"}
+  - {kind: CPI, at: "2026-05-12 08:30"}
+  - {kind: CPI, at: "2026-06-10 08:30"}
+  - {kind: CPI, at: "2026-07-14 08:30"}
+  - {kind: CPI, at: "2026-08-12 08:30"}
+  - {kind: CPI, at: "2026-09-11 08:30"}
+  - {kind: CPI, at: "2026-10-14 08:30"}
+  - {kind: CPI, at: "2026-11-10 08:30"}
+  - {kind: CPI, at: "2026-12-10 08:30"}
+  - {kind: NFP, at: "2026-05-08 08:30"}
+  - {kind: NFP, at: "2026-06-05 08:30"}
+  - {kind: NFP, at: "2026-07-02 08:30"}
+  - {kind: NFP, at: "2026-08-07 08:30"}
+  - {kind: NFP, at: "2026-09-04 08:30"}
+  - {kind: NFP, at: "2026-10-02 08:30"}
+  - {kind: NFP, at: "2026-11-06 08:30"}
+  - {kind: NFP, at: "2026-12-04 08:30"}
+  # US midterm election night: polls close 18:00-01:00 ET; results run through the night
+  - {kind: ELECTION, name: "US election night", start: "2026-11-03 18:00", end: "2026-11-04 06:00"}

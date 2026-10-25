@@ -1,0 +1,19 @@
+# Paper A/B for the volatility guard across the 3-10 Nov 2026 events: US election night (3-4 Nov), NFP (6 Nov),
+# CPI (10 Nov). The 25 Oct replay could not test the event blackouts or the 99.9th-percentile filter: a Sunday
+# morning had no events and no extreme minutes. Same setting four times on one feed; only the guard differs.
+# Copy to config.volguard-ab-paper.yaml, make a shortcut with
+#   .venv\Scripts\python.exe tools\make_shortcuts.py --paper-config config.volguard-ab-paper.yaml --paper-hours 200
+# then start it through Explorer. Afterwards: tools\volguard_backtest.py, or `lbot report`, on its folder.
+mode: paper
+env: rh
+quote: {half_spread_bps: 5.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+limits: {min_batch_gap_s: 1.0}
+paper:
+  variants:
+    - name: vg_off
+    - name: vg_events
+      volguard: {events: {enabled: true}}
+    - name: vg_live999
+      volguard: {live: {enabled: true}}
+    - name: vg_both
+      volguard: {events: {enabled: true}, live: {enabled: true}}

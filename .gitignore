@@ -12,3 +12,4 @@ config.*-paper.yaml
 tmp/
 config.dn.yaml
 config.dn-*.yaml
+data/cache/

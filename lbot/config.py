@@ -14,6 +14,7 @@ import yaml
 from dotenv import dotenv_values
 
 from .envs import ENVS, REAL_ENVS, TEST_ENVS, EnvError, get_env
+from .volguard import DEFAULTS as VOLGUARD_DEFAULTS
 
 ROOT = Path(__file__).resolve().parent.parent
 MODES = ("paper", "testnet", "live")
@@ -107,6 +108,9 @@ DEFAULTS: dict = {
     # live mode refuses unless this is true AND permission_reference says where that permission is.
     "txflow": {"bot_permission_confirmed": False, "permission_reference": "", "agent_name": "lbot"},
     "supervisor": {"quiet_s": 300, "restart_s": 30},
+    # volatility guard (lbot/volguard.py; numbers chosen in docs/volatility.md): scheduled event blackouts,
+    # hour-of-day windows, a 1-minute live filter, and pre-event advice for the pair bot
+    "volguard": copy.deepcopy(VOLGUARD_DEFAULTS),
 }
 
 
@@ -170,6 +174,14 @@ def validate(cfg: dict) -> None:
     for m in cfg["markets"]:
         if m not in cfg["ref"]["symbols"]:
             raise ConfigError(f"no reference symbols configured for {m}")
+    vg = cfg["volguard"]
+    lv = vg["live"]
+    if not (lv["window_s"] >= 10 and lv["max_range_bps"] > 0 and lv["max_jump_bps"] > 0 and lv["calm_min"] >= 0):
+        raise ConfigError("volguard.live: window_s >= 10, max_range_bps > 0, max_jump_bps > 0, calm_min >= 0")
+    if not (vg["events"]["before_min"] >= 0 and vg["events"]["after_min"] >= 0):
+        raise ConfigError("volguard.events: before_min and after_min must be >= 0")
+    if not (0 < vg["pair"]["leverage_scale"] <= 1 and 0 < vg["pair"]["adl_scale"] <= 1):
+        raise ConfigError("volguard.pair: leverage_scale and adl_scale must be in (0, 1] (they only ever tighten)")
 
 
 def channel_name(cfg: dict, mode: str) -> str:
