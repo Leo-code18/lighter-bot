@@ -48,8 +48,7 @@ def main(argv=None) -> int:
         return 1
     vol24, oi = (a.platform_vol, a.platform_oi) if a.platform_vol and a.platform_oi else platform()
     if L["hours"] < 24:
-        print(f"note: only {L['hours']:.1f} h of data; the one-off opening trades dominate. Read after >= 24 h.
-")
+        print(f"note: only {L['hours']:.1f} h of data; the one-off opening trades dominate. Read after >= 24 h.\n")
     k = 168.0 / L["hours"]                                  # scale the run to a week
     wk_vol, wk_fees = L["tx_volume"] * k, L["tx_fees"] * k
     plat_vol = vol24 * 7
