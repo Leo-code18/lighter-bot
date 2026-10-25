@@ -100,6 +100,7 @@ way down.
 | A send with no answer in 10 s, or HTTP 5xx | Outcome unknown: the order stays pending, the nonce is re-read, reconcile settles it |
 | Clock > 20 s off the exchange's | Refuse to start (order expiries would be wrong) |
 | 5 consecutive engine errors | Pause |
+| Volatility guard (`lbot/volguard.py`, docs/volatility.md): FOMC/CPI/NFP/election blackouts, US-open windows, 1-minute range/move filter | Pull that market's quotes and refuse new risk, keeping one post-only reduce-only order on the reducing side; never closes a position. All three modes are OFF by default (no measured gain; the live filter journals shadow trips); a paper A/B over 3-10 Nov decides |
 
 ## 9. Points terms: how the bot stays inside them
 

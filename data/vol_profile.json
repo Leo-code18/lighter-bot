@@ -19,71 +19,93 @@
     "0.99": 18.9,
     "0.999": 37.4
    },
+   "event_windows_usd_volume_share_pct": 1.76,
    "windows": {
     "US open 09:30-10:00 ET": {
      "vol_ratio": 1.96,
      "range_ratio": 2.58,
-     "minutes": 3900
+     "minutes": 3900,
+     "time_share_pct": 1.48,
+     "usd_volume_share_pct": 5.06
     },
     "US open hour 09:30-10:30 ET": {
      "vol_ratio": 1.88,
      "range_ratio": 2.45,
-     "minutes": 7800
+     "minutes": 7800,
+     "time_share_pct": 2.96,
+     "usd_volume_share_pct": 9.55
     },
     "US data 08:30-09:00 ET": {
      "vol_ratio": 1.46,
      "range_ratio": 1.48,
-     "minutes": 3900
+     "minutes": 3900,
+     "time_share_pct": 1.48,
+     "usd_volume_share_pct": 3.09
     },
     "US close 15:45-16:15 ET": {
      "vol_ratio": 1.01,
      "range_ratio": 1.08,
-     "minutes": 3900
+     "minutes": 3900,
+     "time_share_pct": 1.48,
+     "usd_volume_share_pct": 1.36
     },
     "00:00 UTC +-15 min": {
      "vol_ratio": 0.85,
      "range_ratio": 0.9,
-     "minutes": 5490
+     "minutes": 5490,
+     "time_share_pct": 2.08,
+     "usd_volume_share_pct": 1.54
     },
     "Funding 00/08/16 UTC +-5 min": {
      "vol_ratio": 0.94,
      "range_ratio": 1.01,
-     "minutes": 5490
+     "minutes": 5490,
+     "time_share_pct": 2.08,
+     "usd_volume_share_pct": 2.38
     },
     "Every hour :58-:02 UTC": {
      "vol_ratio": 0.98,
      "range_ratio": 0.99,
-     "minutes": 17568
+     "minutes": 17568,
+     "time_share_pct": 6.67,
+     "usd_volume_share_pct": 7.17
     },
     "Weekend (Sat-Sun UTC)": {
      "vol_ratio": 0.7,
      "range_ratio": 0.6,
-     "minutes": 76319
+     "minutes": 76319,
+     "time_share_pct": 28.96,
+     "usd_volume_share_pct": 15.14
     },
     "Weekdays (Mon-Fri UTC)": {
      "vol_ratio": 1.1,
      "range_ratio": 1.16,
-     "minutes": 187200
+     "minutes": 187200,
+     "time_share_pct": 71.04,
+     "usd_volume_share_pct": 84.86
     }
    },
    "events": {
-    "FOMC": {
-     "n": 4,
-     "vol_ratio_median": 2.47,
-     "vol_ratio_max": 2.81,
-     "max_1m_move_bps_median": 57.4
-    },
-    "NFP": {
-     "n": 6,
-     "vol_ratio_median": 1.33,
-     "vol_ratio_max": 3.88,
-     "max_1m_move_bps_median": 35.0
-    },
     "CPI": {
      "n": 6,
-     "vol_ratio_median": 1.93,
-     "vol_ratio_max": 2.89,
-     "max_1m_move_bps_median": 71.5
+     "vol_ratio_median": 1.9,
+     "vol_ratio_max": 2.92,
+     "max_1m_move_bps_median": 71.5,
+     "baseline_days_min": 10
+    },
+    "NFP": {
+     "n": 5,
+     "vol_ratio_median": 1.43,
+     "vol_ratio_max": 3.89,
+     "max_1m_move_bps_median": 39.5,
+     "baseline_days_min": 20
+    },
+    "FOMC": {
+     "n": 3,
+     "vol_ratio_median": 2.49,
+     "vol_ratio_max": 2.52,
+     "max_1m_move_bps_median": 48.3,
+     "baseline_days_min": 20
     }
    }
   },
@@ -105,71 +127,93 @@
     "0.99": 24.8,
     "0.999": 52.7
    },
+   "event_windows_usd_volume_share_pct": 1.78,
    "windows": {
     "US open 09:30-10:00 ET": {
      "vol_ratio": 1.86,
      "range_ratio": 2.35,
-     "minutes": 3900
+     "minutes": 3900,
+     "time_share_pct": 1.48,
+     "usd_volume_share_pct": 4.61
     },
     "US open hour 09:30-10:30 ET": {
      "vol_ratio": 1.78,
      "range_ratio": 2.24,
-     "minutes": 7800
+     "minutes": 7800,
+     "time_share_pct": 2.96,
+     "usd_volume_share_pct": 8.59
     },
     "US data 08:30-09:00 ET": {
      "vol_ratio": 1.43,
      "range_ratio": 1.43,
-     "minutes": 3900
+     "minutes": 3900,
+     "time_share_pct": 1.48,
+     "usd_volume_share_pct": 2.91
     },
     "US close 15:45-16:15 ET": {
      "vol_ratio": 0.99,
      "range_ratio": 1.05,
-     "minutes": 3900
+     "minutes": 3900,
+     "time_share_pct": 1.48,
+     "usd_volume_share_pct": 1.31
     },
     "00:00 UTC +-15 min": {
      "vol_ratio": 0.85,
      "range_ratio": 0.9,
-     "minutes": 5490
+     "minutes": 5490,
+     "time_share_pct": 2.08,
+     "usd_volume_share_pct": 1.59
     },
     "Funding 00/08/16 UTC +-5 min": {
      "vol_ratio": 0.91,
      "range_ratio": 0.99,
-     "minutes": 5490
+     "minutes": 5490,
+     "time_share_pct": 2.08,
+     "usd_volume_share_pct": 2.25
     },
     "Every hour :58-:02 UTC": {
      "vol_ratio": 0.97,
      "range_ratio": 0.97,
-     "minutes": 17568
+     "minutes": 17568,
+     "time_share_pct": 6.67,
+     "usd_volume_share_pct": 6.8
     },
     "Weekend (Sat-Sun UTC)": {
      "vol_ratio": 0.79,
      "range_ratio": 0.67,
-     "minutes": 76319
+     "minutes": 76319,
+     "time_share_pct": 28.96,
+     "usd_volume_share_pct": 17.62
     },
     "Weekdays (Mon-Fri UTC)": {
      "vol_ratio": 1.07,
      "range_ratio": 1.13,
-     "minutes": 187200
+     "minutes": 187200,
+     "time_share_pct": 71.04,
+     "usd_volume_share_pct": 82.38
     }
    },
    "events": {
-    "FOMC": {
-     "n": 4,
-     "vol_ratio_median": 2.33,
-     "vol_ratio_max": 3.06,
-     "max_1m_move_bps_median": 60.1
-    },
-    "NFP": {
-     "n": 6,
-     "vol_ratio_median": 1.44,
-     "vol_ratio_max": 4.86,
-     "max_1m_move_bps_median": 44.7
-    },
     "CPI": {
      "n": 6,
      "vol_ratio_median": 1.88,
-     "vol_ratio_max": 2.99,
-     "max_1m_move_bps_median": 80.3
+     "vol_ratio_max": 2.95,
+     "max_1m_move_bps_median": 80.3,
+     "baseline_days_min": 10
+    },
+    "NFP": {
+     "n": 5,
+     "vol_ratio_median": 1.49,
+     "vol_ratio_max": 4.86,
+     "max_1m_move_bps_median": 48.4,
+     "baseline_days_min": 20
+    },
+    "FOMC": {
+     "n": 3,
+     "vol_ratio_median": 2.31,
+     "vol_ratio_max": 2.41,
+     "max_1m_move_bps_median": 58.7,
+     "baseline_days_min": 20
     }
    }
   },
@@ -191,71 +235,93 @@
     "0.99": 28.9,
     "0.999": 57.7
    },
+   "event_windows_usd_volume_share_pct": 1.36,
    "windows": {
     "US open 09:30-10:00 ET": {
      "vol_ratio": 1.66,
      "range_ratio": 1.96,
-     "minutes": 3900
+     "minutes": 3900,
+     "time_share_pct": 1.48,
+     "usd_volume_share_pct": 3.68
     },
     "US open hour 09:30-10:30 ET": {
      "vol_ratio": 1.65,
      "range_ratio": 1.92,
-     "minutes": 7800
+     "minutes": 7800,
+     "time_share_pct": 2.96,
+     "usd_volume_share_pct": 7.21
     },
     "US data 08:30-09:00 ET": {
      "vol_ratio": 1.38,
      "range_ratio": 1.29,
-     "minutes": 3900
+     "minutes": 3900,
+     "time_share_pct": 1.48,
+     "usd_volume_share_pct": 2.5
     },
     "US close 15:45-16:15 ET": {
      "vol_ratio": 1.05,
      "range_ratio": 1.08,
-     "minutes": 3900
+     "minutes": 3900,
+     "time_share_pct": 1.48,
+     "usd_volume_share_pct": 1.53
     },
     "00:00 UTC +-15 min": {
      "vol_ratio": 0.89,
      "range_ratio": 0.9,
-     "minutes": 5490
+     "minutes": 5490,
+     "time_share_pct": 2.08,
+     "usd_volume_share_pct": 1.76
     },
     "Funding 00/08/16 UTC +-5 min": {
      "vol_ratio": 0.97,
      "range_ratio": 1.0,
-     "minutes": 5490
+     "minutes": 5490,
+     "time_share_pct": 2.08,
+     "usd_volume_share_pct": 2.29
     },
     "Every hour :58-:02 UTC": {
      "vol_ratio": 1.0,
      "range_ratio": 1.0,
-     "minutes": 17568
+     "minutes": 17568,
+     "time_share_pct": 6.67,
+     "usd_volume_share_pct": 7.04
     },
     "Weekend (Sat-Sun UTC)": {
      "vol_ratio": 0.88,
      "range_ratio": 0.78,
-     "minutes": 76319
+     "minutes": 76319,
+     "time_share_pct": 28.96,
+     "usd_volume_share_pct": 21.31
     },
     "Weekdays (Mon-Fri UTC)": {
      "vol_ratio": 1.04,
      "range_ratio": 1.09,
-     "minutes": 187200
+     "minutes": 187200,
+     "time_share_pct": 71.04,
+     "usd_volume_share_pct": 78.69
     }
    },
    "events": {
-    "FOMC": {
-     "n": 4,
-     "vol_ratio_median": 2.22,
-     "vol_ratio_max": 3.0,
-     "max_1m_move_bps_median": 73.5
-    },
-    "NFP": {
-     "n": 6,
-     "vol_ratio_median": 1.18,
-     "vol_ratio_max": 4.03,
-     "max_1m_move_bps_median": 40.3
-    },
     "CPI": {
      "n": 6,
      "vol_ratio_median": 1.91,
-     "vol_ratio_max": 3.1,
-     "max_1m_move_bps_median": 94.5
+     "vol_ratio_max": 3.12,
+     "max_1m_move_bps_median": 94.5,
+     "baseline_days_min": 10
+    },
+    "NFP": {
+     "n": 5,
+     "vol_ratio_median": 1.2,
+     "vol_ratio_max": 3.99,
+     "max_1m_move_bps_median": 43.1,
+     "baseline_days_min": 20
+    },
+    "FOMC": {
+     "n": 3,
+     "vol_ratio_median": 2.13,
+     "vol_ratio_max": 2.36,
+     "max_1m_move_bps_median": 68.8,
+     "baseline_days_min": 20
     }
    }
   }

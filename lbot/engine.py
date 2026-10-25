@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import heapq
+import itertools
 import logging
 import math
 import time
@@ -33,6 +35,7 @@ from .volguard import VolGuard
 
 log = logging.getLogger("lbot.engine")
 CID_EPOCH_MS = 1_767_225_600_000        # 2026-01-01T00:00:00Z
+VG_PREFIXES = ("event:", "window:", "vol:")   # volatility-guard reasons (lbot/volguard.py)
 
 
 class VolEst:
@@ -87,6 +90,14 @@ class Engine:
         # volatility guard: scheduled blackouts and the 1-minute filter only pull quotes / refuse new risk;
         # positions are never closed by it (reduce-only exits and loss halts work as before)
         self.vg = VolGuard.from_cfg(cfg, self.root, clock=clock, variant=variant)
+        self.vg.on_trip = self._on_vol_trip
+        vp = self.vg.p
+        ne = self.vg.next_event(clock())
+        log.info("[%s] volguard: event blackouts %s, windows %s, live filter %s (shadow %s), pair advice %s; "
+                 "next event %s", name, "on" if self.vg.event_blackout else "off",
+                 "on" if vp["windows"]["enabled"] else "off", "on" if vp["live"]["enabled"] else "off",
+                 "on" if vp["live"].get("shadow") else "off", "on" if vp["pair"]["enabled"] else "off",
+                 f"{ne.kind} in {(ne.start - clock()) / 3600:.1f} h" if ne else "none")
         risk.view = self
         self.vol = {s: VolEst(self.qp[s]["vol_window_s"]) for s in specs}
         self._fair: dict[str, float | None] = {s: None for s in specs}
@@ -100,7 +111,8 @@ class Engine:
         self._last_cid = 0
         self._stop = False
         self._errors = 0
-        self._markouts: deque = deque()
+        self._markouts: list = []                      # heap of (due, seq, horizon, fill): due order, not fill order
+        self._mo_seq = itertools.count()
         self.markouts_skipped = 0
         self.mo_sum: dict[int, float] = {}
         self.mo_n: dict[int, int] = {}
@@ -180,7 +192,7 @@ class Engine:
             self.edge_n += 1
         if self.cfg["paper"]["mark_outs_s"]:
             for h in self.cfg["paper"]["mark_outs_s"]:
-                self._markouts.append((f.ts + h, h, f))
+                heapq.heappush(self._markouts, (f.ts + h, next(self._mo_seq), h, f))
         q = self.qp.get(f.symbol)
         if q and q["post_fill_bps"] > 0 and f.maker:
             self._post_fill_until[(f.symbol, f.is_ask)] = f.ts + q["post_fill_s"]
@@ -196,7 +208,7 @@ class Engine:
 
     def _process_markouts(self, now: float) -> None:
         while self._markouts and self._markouts[0][0] <= now:
-            due, h, f = self._markouts.popleft()
+            due, _, h, f = heapq.heappop(self._markouts)
             mid = self.mark(f.symbol)
             if not mid or now - due > 5.0:          # missed (sleep, stall): the price then is unknown, skip
                 self.markouts_skipped += 1
@@ -240,6 +252,11 @@ class Engine:
         self._fair[sym] = rq.fair if (rq and not any(x for x in self._guards[sym] if x not in ("hold",))) else \
             (rq.fair if rq else None)
 
+    def _on_vol_trip(self, sym: str, kind: str, rng: float, move: float) -> None:
+        """A minute crossed the live thresholds: journaled whether or not the filter is enforced (shadow)."""
+        self.journal.write("volguard", sym=sym, trip=kind, range_bps=round(rng, 1), move_bps=round(move, 1),
+                           enforced=bool(self.vg.p["live"]["enabled"]), engine=self.name)
+
     # ------------------------------------------------------------------ planning
     def _own(self, sym: str, is_ask: bool) -> list[LiveOrder]:
         return sorted((o for o in self.live_orders(sym) if o.is_ask == is_ask and o.tag == "quote"),
@@ -252,11 +269,16 @@ class Engine:
         urg: list[Op] = []
         orders = [o for o in self.live_orders(sym)]
         guards = self._guards[sym]
+        if guards and all(g.startswith(VG_PREFIXES) for g in guards):
+            return self.plan_reducing(sym)
         if guards:
             for o in orders:
-                if o.status != "cancelling" and o.tag == "quote":
+                if o.status != "cancelling" and o.tag in ("quote", "reduce"):
                     urg.append(Cancel(sym, o.cid))
             return urg, ops
+        for o in orders:                                   # a blackout's reducing quote ends with the blackout
+            if o.tag == "reduce" and o.status != "cancelling":
+                urg.append(Cancel(sym, o.cid))
         fair = self._fair[sym]
         bk = self.feed.books[sym]
         mid = bk.mid
@@ -337,6 +359,45 @@ class Engine:
                 (urg if aggressive else ops).append(Modify(sym, lo.cid, tgt.price, tgt.size, is_ask))
         return urg, ops
 
+    def plan_reducing(self, sym: str) -> tuple[list[Op], list[Op]]:
+        """While ONLY the volatility guard blocks a market: no new risk, but inventory is not frozen either. All
+        quotes come down except one post-only, reduce-only order on the side that shrinks the position, at the
+        normal half-spread from fair (never through the touch, never larger than the position). The guard
+        itself never closes anything: this order only fills if the market comes to it."""
+        urg: list[Op] = []
+        ops: list[Op] = []
+        sp, bk, q, fair = self.specs[sym], self.feed.books[sym], self.qp[sym], self._fair[sym]
+        pos = self.pos_units(sym)
+        target = None
+        if fair and bk.ready and abs(pos) >= sp.min_base:
+            is_ask = pos > 0
+            half = q["half_spread_bps"] / 1e4
+            px = sp.ceil_px(fair * (1 + half)) if is_ask else sp.floor_px(fair * (1 - half))
+            if is_ask and bk.best_bid is not None:
+                px = max(px, sp.ceil_px(bk.best_bid + sp.tick))
+            if not is_ask and bk.best_ask is not None:
+                px = min(px, sp.floor_px(bk.best_ask - sp.tick))
+            size = sp.floor_sz(min(q["size_usd"] / fair, abs(pos)))
+            if size >= max(sp.min_size(px), sp.min_base):
+                target = (is_ask, px, size)
+        keep = None
+        for o in self.live_orders(sym):
+            if o.status == "cancelling":
+                continue
+            if target and keep is None and o.tag == "reduce" and o.is_ask == target[0]:
+                keep = o
+            else:
+                urg.append(Cancel(sym, o.cid))
+        if target is None:
+            return urg, ops
+        is_ask, px, size = target
+        if keep is None:
+            ops.append(Place(sym, is_ask, px, size, self.new_cid(), "post_only", True, "reduce"))
+        elif keep.status != "pending" and (abs(keep.price - px) / fair * 1e4 > q["reprice_far_bps"]
+                                           or keep.size > abs(pos) + 1e-12):
+            ops.append(Modify(sym, keep.cid, px, size, is_ask))
+        return urg, ops
+
     def plan_unwind(self, sym: str, now: float, *, full: bool = False) -> list[Op]:
         """Reduce-only taker order, only when inventory is near the cap (or `full` = flatten).
         Our own quotes on the side it would hit are cancelled FIRST, and the IOC is only sent once
@@ -368,7 +429,9 @@ class Engine:
         is_ask = pos > 0                       # long -> sell
         slip = u["max_slippage_bps"] * 0.5
         limit = sp.floor_px(mid * (1 - slip / 1e4)) if is_ask else sp.ceil_px(mid * (1 + slip / 1e4))
-        opp = [o for o in self.live_orders(sym) if o.is_ask != is_ask]
+        # opposite-side orders could trade with the IOC; a resting reduce-only order on our side could
+        # fill together with it and overshoot the position: both go first
+        opp = [o for o in self.live_orders(sym) if o.is_ask != is_ask or o.tag == "reduce"]
         if opp:
             return [Cancel(sym, o.cid) for o in opp if o.status != "cancelling"]
         # any quote on our own side stays: it cannot be hit by our sell
@@ -377,6 +440,17 @@ class Engine:
 
     # ------------------------------------------------------------------ dispatch
     async def dispatch(self, ops: list[Op], *, urgent: bool, now: float) -> None:
+        seen: set = set()
+        uniq: list[Op] = []
+        for op in ops:                                   # one cancel per order per batch, however many reasons
+            k = (type(op).__name__, getattr(op, "symbol", None), getattr(op, "cid", None)) \
+                if isinstance(op, (Cancel, CancelAll)) else None
+            if k is not None and k in seen:
+                continue
+            if k is not None:
+                seen.add(k)
+            uniq.append(op)
+        ops = uniq
         if not ops:
             return
         only_cancels = all(isinstance(o, (Cancel, CancelAll)) for o in ops)

@@ -174,14 +174,22 @@ def validate(cfg: dict) -> None:
     for m in cfg["markets"]:
         if m not in cfg["ref"]["symbols"]:
             raise ConfigError(f"no reference symbols configured for {m}")
-    vg = cfg["volguard"]
+    for where, v in [("volguard", None)] + [(f"paper variant {x.get('name')}", x) for x in cfg["paper"]["variants"]
+                                             if x.get("volguard")]:
+        validate_volguard(_merge(cfg["volguard"], (v or {}).get("volguard") or {}), where)
+
+
+def validate_volguard(vg: dict, where: str = "volguard") -> None:
     lv = vg["live"]
-    if not (lv["window_s"] >= 10 and lv["max_range_bps"] > 0 and lv["max_jump_bps"] > 0 and lv["calm_min"] >= 0):
-        raise ConfigError("volguard.live: window_s >= 10, max_range_bps > 0, max_jump_bps > 0, calm_min >= 0")
+    if not lv["calm_min"] >= 0:
+        raise ConfigError(f"{where}.live.calm_min must be >= 0")
+    for m, th in (lv.get("by_market") or {}).items():
+        if not (float(th.get("max_range_bps", 0)) > 0 and float(th.get("max_jump_bps", 0)) > 0):
+            raise ConfigError(f"{where}.live.by_market.{m}: max_range_bps and max_jump_bps must be > 0")
     if not (vg["events"]["before_min"] >= 0 and vg["events"]["after_min"] >= 0):
-        raise ConfigError("volguard.events: before_min and after_min must be >= 0")
+        raise ConfigError(f"{where}.events: before_min and after_min must be >= 0")
     if not (0 < vg["pair"]["leverage_scale"] <= 1 and 0 < vg["pair"]["adl_scale"] <= 1):
-        raise ConfigError("volguard.pair: leverage_scale and adl_scale must be in (0, 1] (they only ever tighten)")
+        raise ConfigError(f"{where}.pair: leverage_scale and adl_scale must be in (0, 1] (they only ever tighten)")
 
 
 def channel_name(cfg: dict, mode: str) -> str:

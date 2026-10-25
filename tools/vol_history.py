@@ -28,16 +28,17 @@ UTC = timezone.utc
 
 
 def load(sym: str):
-    """[(t_s, r_bps, range_bps)] for consecutive minutes."""
+    """[(t_s, r_bps, range_bps, usd_volume)] per minute; key t = the candle's OPEN time, and r covers that minute
+    (previous close -> this close)."""
     rows = []
     with (CACHE / f"{sym}USDT-1m.csv").open(newline="") as f:
         for r in csv.reader(f):
-            rows.append((int(r[0]) // 1000, float(r[2]), float(r[3]), float(r[4])))
+            rows.append((int(r[0]) // 1000, float(r[2]), float(r[3]), float(r[4]), float(r[5])))
     out = []
-    for (t0, _, _, c0), (t1, h, lo, c1) in zip(rows, rows[1:]):
+    for (t0, _, _, c0, _), (t1, h, lo, c1, v) in zip(rows, rows[1:]):
         if t1 - t0 != 60 or c0 <= 0 or c1 <= 0:
             continue
-        out.append((t1, math.log(c1 / c0) * 1e4, (h - lo) / c1 * 1e4))
+        out.append((t1, math.log(c1 / c0) * 1e4, (h - lo) / c1 * 1e4, v * c1))
     return out
 
 
@@ -98,54 +99,63 @@ def main() -> int:
     for sym in SYMS:
         d = load(sym)
         t0, t1 = d[0][0], d[-1][0]
-        var_all = statistics.fmean(r * r for _, r, _ in d)
-        rng_all = statistics.fmean(g for _, _, g in d)
+        var_all = statistics.fmean(r * r for _, r, _, _ in d)
+        rng_all = statistics.fmean(g for _, _, g, _ in d)
+        usd_all = sum(u for *_, u in d)
         # hour of day (UTC) x weekday/weekend
         acc = defaultdict(list)
-        for t, r, g in d:
+        for t, r, g, _ in d:
             wd, m = utc_parts(t)
             acc[(m // 60, wd >= 5)].append(r * r)
         hour_tab[sym] = {k: math.sqrt(statistics.fmean(v) / var_all) for k, v in acc.items()}
         # named windows
         wins = {}
         for w in WINDOWS:
-            v = [r * r for t, r, _ in d if in_window(t, w)]
-            g = [x for t, _, x in d if in_window(t, w)]
-            wins[w[0]] = {"vol_ratio": round(math.sqrt(statistics.fmean(v) / var_all), 2),
-                          "range_ratio": round(statistics.fmean(g) / rng_all, 2), "minutes": len(v)}
+            sel = [(r, x, u) for t, r, x, u in d if in_window(t, w)]
+            wins[w[0]] = {"vol_ratio": round(math.sqrt(statistics.fmean(r * r for r, _, _ in sel) / var_all), 2),
+                          "range_ratio": round(statistics.fmean(x for _, x, _ in sel) / rng_all, 2),
+                          "minutes": len(sel), "time_share_pct": round(100 * len(sel) / len(d), 2),
+                          "usd_volume_share_pct": round(100 * sum(u for *_, u in sel) / usd_all, 2)}
         # event study
-        by_t = {t: (r, g) for t, r, g in d}
+        by_t = {t: (r, g, u) for t, r, g, u in d}
         ev_rows = defaultdict(list)
         ev_ts = [(e.start, e.end) for e in events]
+        ev_usd = 0.0
         for e in events:
             if not (t0 <= e.start and e.end <= t1):
                 continue
-            span = range(int(e.start) // 60 * 60 + 60, int(e.end) // 60 * 60 + 60, 60)
+            span = range(int(e.start) // 60 * 60, int(e.end), 60)       # minutes whose candle opens in the window
             vin = [by_t[t][0] ** 2 for t in span if t in by_t]
-            base = []
-            k, day = 0, 1
-            while k < 20 and day < 60:
-                sh = day * 86400
+            ev_usd += sum(by_t[t][2] for t in span if t in by_t)
+            base, k, day = [], 0, 1
+            while k < 20 and day < 60:                                   # same ET clock time on earlier weekdays
+                a_ = (datetime.fromtimestamp(e.start, ET) - timedelta(days=day)).timestamp()
+                b_ = (datetime.fromtimestamp(e.end, ET) - timedelta(days=day)).timestamp()
                 day += 1
-                if (datetime.fromtimestamp(e.start - sh, ET).weekday() >= 5 or
-                        any(a <= e.start - sh < b or a < e.end - sh <= b for a, b in ev_ts)):
+                if (datetime.fromtimestamp(a_, ET).weekday() >= 5 or
+                        any(a <= a_ < b or a < b_ <= b for a, b in ev_ts)):
                     continue
-                base += [by_t[t - sh][0] ** 2 for t in span if t - sh in by_t]
+                got = [by_t[t][0] ** 2 for t in range(int(a_), int(b_), 60) if t in by_t]
+                if len(got) < 0.8 * len(span):
+                    continue                                             # a day without data does not count
+                base += got
                 k += 1
-            if vin and base:
+            if vin and base and k >= 10:
                 mx = max(abs(by_t[t][0]) for t in span if t in by_t)
-                ev_rows[e.kind].append((math.sqrt(statistics.fmean(vin) / statistics.fmean(base)), mx))
-        evs = {k: {"n": len(v), "vol_ratio_median": round(statistics.median(x for x, _ in v), 2),
-                   "vol_ratio_max": round(max(x for x, _ in v), 2),
-                   "max_1m_move_bps_median": round(statistics.median(m for _, m in v), 1)} for k, v in ev_rows.items()}
-        # live filter calibration
-        rngs = [g for _, _, g in d]
-        absr = [abs(r) for _, r, _ in d]
+                ev_rows[e.kind].append((math.sqrt(statistics.fmean(vin) / statistics.fmean(base)), mx, k))
+        evs = {k: {"n": len(v), "vol_ratio_median": round(statistics.median(x for x, _, _ in v), 2),
+                   "vol_ratio_max": round(max(x for x, _, _ in v), 2),
+                   "max_1m_move_bps_median": round(statistics.median(m for _, m, _ in v), 1),
+                   "baseline_days_min": min(n for _, _, n in v)} for k, v in ev_rows.items()}
+        # live filter calibration (and how often a filter at each level would trip, per clock minute)
+        rngs = [g for _, _, g, _ in d]
+        absr = [abs(r) for _, r, _, _ in d]
         prof["coins"][sym] = {
             "from": datetime.fromtimestamp(t0, UTC).strftime("%Y-%m-%d"), "to": datetime.fromtimestamp(t1, UTC).strftime("%Y-%m-%d"),
             "minutes": len(d), "vol_1m_bps": round(math.sqrt(var_all), 2), "range_1m_bps_mean": round(rng_all, 2),
             "range_1m_bps_pct": {q: round(pct(rngs, q), 1) for q in (0.5, 0.9, 0.99, 0.999)},
             "move_1m_bps_pct": {q: round(pct(absr, q), 1) for q in (0.5, 0.9, 0.99, 0.999)},
+            "event_windows_usd_volume_share_pct": round(100 * ev_usd / usd_all, 2),
             "windows": wins, "events": evs}
     out = ROOT / "data" / "vol_profile.json"
     out.write_text(json.dumps({**prof, "hour_of_day_vol_ratio_utc": {
@@ -162,20 +172,24 @@ def main() -> int:
         rp, mp = x["range_1m_bps_pct"], x["move_1m_bps_pct"]
         print(f"| {s} | {x['vol_1m_bps']} | {rp[0.5]} / {rp[0.9]} / {rp[0.99]} / {rp[0.999]} | "
               f"{mp[0.5]} / {mp[0.9]} / {mp[0.99]} / {mp[0.999]} |")
-    print("\nNamed windows, vol ratio (1.0 = an average minute), BTC / ETH / SOL:\n")
-    print("| window | BTC | ETH | SOL |")
-    print("|---|---|---|---|")
+    print("\nNamed windows: vol ratio (1.0 = an average minute) and share of Binance USD volume, BTC / ETH / SOL:\n")
+    print("| window | vol ratio BTC | ETH | SOL | time share % | USD volume share % BTC / ETH / SOL |")
+    print("|---|---|---|---|---|---|")
     for w in WINDOWS:
-        print(f"| {w[0]} | " + " | ".join(str(c[s]['windows'][w[0]]['vol_ratio']) for s in SYMS) + " |")
+        ws = [c[s]["windows"][w[0]] for s in SYMS]
+        print(f"| {w[0]} | " + " | ".join(str(x["vol_ratio"]) for x in ws) + f" | {ws[0]['time_share_pct']} | "
+              + " / ".join(str(x["usd_volume_share_pct"]) for x in ws) + " |")
+    print("\nEvent windows (all kinds) hold " + " / ".join(str(c[s]["event_windows_usd_volume_share_pct"]) for s in SYMS)
+          + " % of USD volume (BTC / ETH / SOL)")
     print("\nScheduled events (window vs the same clock window on the 20 previous event-free weekdays):\n")
-    print("| event | n | vol ratio median BTC / ETH / SOL | vol ratio max BTC / ETH / SOL | median largest 1-min move bps BTC / ETH / SOL |")
-    print("|---|---|---|---|---|")
+    print("| event | n | vol ratio median BTC / ETH / SOL | vol ratio max BTC / ETH / SOL | median largest 1-min move bps BTC / ETH / SOL | min baseline days |")
+    print("|---|---|---|---|---|---|")
     for k in ("FOMC", "CPI", "NFP"):
         if all(k in c[s]["events"] for s in SYMS):
             e = [c[s]["events"][k] for s in SYMS]
             print(f"| {k} | {e[0]['n']} | " + " / ".join(str(x["vol_ratio_median"]) for x in e) + " | "
                   + " / ".join(str(x["vol_ratio_max"]) for x in e) + " | "
-                  + " / ".join(str(x["max_1m_move_bps_median"]) for x in e) + " |")
+                  + " / ".join(str(x["max_1m_move_bps_median"]) for x in e) + f" | {min(x['baseline_days_min'] for x in e)} |")
     print("\nHour of day (UTC) vol ratio, weekdays / weekend, BTC:\n")
     print("| UTC hour | " + " | ".join(f"{h:02d}" for h in range(24)) + " |")
     print("|---|" + "---|" * 24)

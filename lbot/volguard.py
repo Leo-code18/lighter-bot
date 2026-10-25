@@ -4,8 +4,9 @@ Modes (config `volguard`, each switchable; defaults chosen by the backtest in do
   events   scheduled blackouts around US macro events (data/events.yaml: FOMC, CPI, NFP, election night):
            from `before_min` before to `after_min` after, no new quotes, entries, flips or rebalances;
   windows  recurring hour-of-day / weekday blackouts (only windows the price history supports);
-  live     1-minute filter on the reference price: when its 1-minute range or 1-minute move exceeds a
-           threshold, new risk pauses until the price has stayed below the thresholds for `calm_min` minutes;
+  live     1-minute filter on the reference price, per clock minute: when the minute's range or its move from
+           the previous minute's close exceeds that market's threshold, new risk pauses until no minute has
+           exceeded it for `calm_min` minutes (markets without thresholds are not filtered);
   pair     advice for the pair bot ahead of a scheduled event: lower leverage, tighter auto-deleverage
            thresholds (positions stay open).
 The guard never closes a position. It only answers "may new risk be added now?" and gives advice; callers
@@ -14,10 +15,12 @@ keep their own exits (reduce-only unwinds, loss halts) exactly as before.
 Interface (stable, the pair bot relies on it):
   VolGuard.from_cfg(cfg, root, clock)        build from the merged config
   observe(sym, price, t=None)                feed the reference price (any cadence, >= 1 per few seconds)
-  reasons(sym, now=None) -> list[str]        [] = clear; else e.g. ["event:CPI"], ["vol:range 31.2bps"]
+  reasons(sym, now=None) -> list[str]        [] = clear; else "event:CPI", "window:us-open", "vol:range",
+                                             "vol:jump" or "vol:calm" (constant strings; numbers in status())
   blocked(sym, now=None) -> bool             reasons() != []
   scheduled(now=None) -> str | None          the event/window blackout alone (all symbols)
-  pair_advice(now=None) -> PairAdvice|None   inside `lead_min` of an event (or during it): scales to apply
+  pair_advice(now=None) -> PairAdvice|None   from `lead_min` before an event's BLACKOUT START until its end:
+                                             scales to apply (the caller applies them; the guard does not)
   next_event(now=None) -> Event | None
   status(now=None) -> dict                   for logs and the console
 """
@@ -26,7 +29,6 @@ from __future__ import annotations
 import logging
 import math
 import time
-from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,9 +48,16 @@ DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 DEFAULTS = {
     "enabled": True,
     "events": {"enabled": False, "file": "data/events.yaml", "before_min": 30, "after_min": 30, "kinds": None},
-    "windows": {"enabled": False, "list": []},
-    "live": {"enabled": False, "window_s": 60, "max_range_bps": 51.0, "max_jump_bps": 37.0, "calm_min": 5,
-             "by_market": {"ETH": {"max_range_bps": 74.0, "max_jump_bps": 53.0},
+    # the two windows the history ranks worst; `enabled: true` alone switches both on
+    "windows": {"enabled": False, "list": [
+        {"name": "us-open", "tz": "America/New_York", "days": "mon-fri", "start": "09:30", "end": "10:30"},
+        {"name": "us-data", "tz": "America/New_York", "days": "mon-fri", "start": "08:25", "end": "09:00"}]},
+    # live: judged per clock minute, like the candles the thresholds come from: the minute's running range
+    # (high - low) and its move from the previous minute's last price. `shadow` records trips (status, the
+    # engine's journal) while the filter is off, so every run collects evidence at no cost.
+    "live": {"enabled": False, "shadow": True, "calm_min": 5,
+             "by_market": {"BTC": {"max_range_bps": 51.0, "max_jump_bps": 37.0},
+                           "ETH": {"max_range_bps": 74.0, "max_jump_bps": 53.0},
                            "SOL": {"max_range_bps": 83.0, "max_jump_bps": 58.0}}},
     "pair": {"enabled": True, "lead_min": 120, "leverage_scale": 0.5, "adl_scale": 0.75},
 }
@@ -167,12 +176,17 @@ class VolGuard:
         self.events = sorted(events, key=lambda e: e.start)      # for blackouts and/or pair advice
         self.event_blackout = bool(self.p["events"]["enabled"])
         self.windows = parse_windows(self.p["windows"]["list"]) if self.p["windows"]["enabled"] else []
-        lv = self.p["live"]
-        self.window_s = float(lv["window_s"])
-        self.calm_s = float(lv["calm_min"]) * 60.0
-        self._px: dict[str, deque] = {}
-        self._over: dict[str, float] = {}          # last time the live thresholds were exceeded
-        self._last: dict[str, tuple[float, float]] = {}   # sym -> (range_bps, jump_bps) at the last observation
+        self.calm_s = float(self.p["live"]["calm_min"]) * 60.0
+        self._min: dict[str, list] = {}            # sym -> [minute start, hi, lo, last, previous minute's last]
+        self._over: dict[str, float] = {}          # last time a minute exceeded the thresholds
+        self._kind: dict[str, str] = {}            # "vol:range" / "vol:jump" of the last excess
+        self._last: dict[str, tuple[float, float]] = {}   # sym -> (range_bps, move_bps) of the current minute
+        self.trips: list[tuple[float, str, str, float, float]] = []   # (t, sym, kind, range, move), last 200
+        self.on_trip: Callable[[str, str, float, float], None] | None = None   # (sym, kind, range, move)
+        self._warned: set = set()
+        if self.p["enabled"] and (self.event_blackout or self.p["pair"]["enabled"]) and self.next_event() is None:
+            log.warning("volguard: the event calendar has no future events: event blackouts and pair advice do "
+                        "nothing until data/events.yaml is extended")
 
     @classmethod
     def from_cfg(cls, cfg: dict, root=None, clock: Callable[[], float] = time.time, *,
@@ -188,31 +202,48 @@ class VolGuard:
         return cls(p, ev, clock)
 
     # ------------------------------------------------------------------ live filter
+    def thresholds(self, sym: str) -> tuple[float, float] | None:
+        m = (self.p["live"].get("by_market") or {}).get(sym)
+        if not m:
+            return None
+        return float(m["max_range_bps"]), float(m["max_jump_bps"])
+
     def observe(self, sym: str, price: float, t: float | None = None) -> None:
-        if not self.p["enabled"] or not self.p["live"]["enabled"]:
+        lv = self.p["live"]
+        if not self.p["enabled"] or not (lv["enabled"] or lv.get("shadow")):
             return
         if not price or not math.isfinite(price) or price <= 0:
             return
+        th = self.thresholds(sym)
+        if th is None:
+            if sym not in self._warned:
+                self._warned.add(sym)
+                log.warning("volguard: no live thresholds for %s (volguard.live.by_market): not filtered", sym)
+            return
         t = self.clock() if t is None else t
-        d = self._px.setdefault(sym, deque())
-        d.append((t, price))
-        while d and d[0][0] < t - self.window_s:
-            d.popleft()
-        if len(d) < 2 or t - d[0][0] < 0.8 * self.window_s:
-            return                                   # not a full minute yet: no judgement
-        hi = max(p for _, p in d)
-        lo = min(p for _, p in d)
-        rng = (hi - lo) / price * 1e4
-        jump = abs(price - d[0][1]) / d[0][1] * 1e4
-        self._last[sym] = (rng, jump)
-        max_rng, max_jump = self.thresholds(sym)
-        if rng > max_rng or jump > max_jump:
-            self._over[sym] = t
-
-    def thresholds(self, sym: str) -> tuple[float, float]:
-        lv = self.p["live"]
-        m = (lv.get("by_market") or {}).get(sym) or {}
-        return float(m.get("max_range_bps", lv["max_range_bps"])), float(m.get("max_jump_bps", lv["max_jump_bps"]))
+        m0 = t // 60 * 60
+        st = self._min.get(sym)
+        if st is None or m0 < st[0]:                       # first sample, or the clock stepped back: restart
+            st = self._min[sym] = [m0, price, price, price, None]
+            if self._over.get(sym, -1e18) > t:
+                self._over[sym] = t
+        elif m0 > st[0]:                                   # a new clock minute
+            prev = st[3] if m0 - st[0] <= 120 else None    # after a gap the old close says nothing
+            st[:] = [m0, price, price, price, prev]
+        else:
+            st[1], st[2], st[3] = max(st[1], price), min(st[2], price), price
+        rng = (st[1] - st[2]) / price * 1e4
+        move = abs(price - st[4]) / st[4] * 1e4 if st[4] else 0.0
+        self._last[sym] = (rng, move)
+        kind = "vol:range" if rng > th[0] else "vol:jump" if move > th[1] else None
+        if kind:
+            fresh = t - self._over.get(sym, -1e18) >= self.calm_s
+            self._over[sym], self._kind[sym] = t, kind
+            if fresh:
+                self.trips.append((t, sym, kind, round(rng, 1), round(move, 1)))
+                del self.trips[:-200]
+                if self.on_trip:
+                    self.on_trip(sym, kind, rng, move)
 
     def live(self, sym: str, now: float | None = None) -> str | None:
         if not self.p["enabled"] or not self.p["live"]["enabled"]:
@@ -222,8 +253,7 @@ class VolGuard:
         if t_over is None:
             return None
         if now - t_over < 1.0:
-            rng, jump = self._last.get(sym, (0.0, 0.0))
-            return f"vol:range {rng:.1f}bps" if rng > self.thresholds(sym)[0] else f"vol:jump {jump:.1f}bps"
+            return self._kind.get(sym, "vol:range")
         if now - t_over < self.calm_s:
             return "vol:calm"
         return None
@@ -266,8 +296,9 @@ class VolGuard:
         return bool(self.reasons(sym, now))
 
     def pair_advice(self, now: float | None = None) -> PairAdvice | None:
-        """Inside `lead_min` before a scheduled event, or during its blackout: scale leverage and the
-        auto-deleverage trigger distance down. Positions stay open; this never asks for a close."""
+        """From `lead_min` before an event's blackout START (a CPI at 08:30 ET with its 30 min lead-in: from
+        06:00 ET) until the blackout ends: scale leverage and the auto-deleverage trigger distance down. Advice
+        only: the caller applies it; positions stay open and nothing here ever asks for a close."""
         if not self.p["enabled"] or not self.p["pair"]["enabled"]:
             return None
         now = self.clock() if now is None else now
@@ -281,7 +312,9 @@ class VolGuard:
         now = self.clock() if now is None else now
         e = self.next_event(now)
         return {"scheduled": self.scheduled(now),
-                "live": {s: self.live(s, now) for s in self._px},
+                "live": {s: self.live(s, now) for s in self._min},
+                "minute_bps": {s: {"range": round(r, 1), "move": round(m, 1)} for s, (r, m) in self._last.items()},
+                "trips": len(self.trips),
                 "next_event": None if e is None else {"kind": e.kind, "name": e.name,
                                                       "start_utc": datetime.fromtimestamp(e.start, timezone.utc)
                                                       .strftime("%Y-%m-%d %H:%M"),
