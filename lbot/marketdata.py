@@ -57,6 +57,9 @@ class Rest:
     class RateLimited(Exception):
         pass
 
+    class NoBudget(Exception):
+        """Our own budget is spent: nothing was sent (not a venue 429, so not a breach)."""
+
     def __init__(self, base: str, limiter=None, session: aiohttp.ClientSession | None = None):
         self.base = base.rstrip("/")
         self.limiter = limiter
@@ -76,9 +79,11 @@ class Rest:
             await self._session.close()
             self._session = None
 
-    async def get(self, path: str, params: dict | None = None, headers: dict | None = None):
+    async def get(self, path: str, params: dict | None = None, headers: dict | None = None,
+                  max_wait: float = 30.0):
         if self.limiter is not None:
-            await self.limiter.acquire(1)
+            if not await self.limiter.acquire(1, max_wait=max_wait):
+                raise Rest.NoBudget(f"no request budget for {path}")
         sess = self._session
         if sess is None:
             raise RuntimeError("Rest not entered")

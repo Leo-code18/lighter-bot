@@ -118,7 +118,7 @@ class SdkSigner:
         tok, err = self.client.create_auth_token_with_expiry(ttl_s, api_key_index=self.api_key_index)
         if err:
             raise SignError(scrub(str(err)))
-        SecretFilter.register(tok)                 # an auth token is a credential too: never logged
+        SecretFilter.register_token(tok)           # an auth token is a credential too: never logged
         return tok
 
     async def send(self, signed: list[Signed]) -> dict:

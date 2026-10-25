@@ -77,6 +77,11 @@ class Engine:
         self.root = cfg["_root"]
         self.rp = cfgmod.risk_params(cfg, variant)
         self.qp = {s: cfgmod.quote_params(cfg, s, variant) for s in specs}
+        # a maker fill must at least pay its own fee: min_edge never below the maker fee + margin
+        self.maker_fee_bps = float(getattr(exchange, "maker_fee_bps", 0.0) or 0.0)
+        for q in self.qp.values():
+            q["min_edge_bps"] = max(q["min_edge_bps"], self.maker_fee_bps + q.get("fee_margin_bps", 0.5)
+                                    if self.maker_fee_bps > 0 else q["min_edge_bps"])
         self.lim = {**cfg["limits"], **((variant or {}).get("limits") or {})}   # paper variants may override
         risk.view = self
         self.vol = {s: VolEst(self.qp[s]["vol_window_s"]) for s in specs}

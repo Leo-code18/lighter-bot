@@ -68,6 +68,8 @@ class LighterExchange(Exchange):
             raise ValueError(f"{env.name} is a real-money exchange: refused outside the gated live path")
         if mode == "live" and not env.real_money:
             raise ValueError(f"mode live on test exchange {env.name}")
+        if creds.env != env.name:
+            raise ValueError(f"credentials are for {creds.env!r}, not {env.name!r}")
         self.env, self.creds, self.specs, self.feed = env, creds, specs, feed
         self.rest, self.limiter, self.cfg, self.mode, self.clock = rest, limiter, cfg, mode, clock
         self.by_id = {sp.market_id: s for s, sp in specs.items()}
@@ -100,6 +102,7 @@ class LighterExchange(Exchange):
         self.max_approval_age_s = 2.0
         self.send_timeout_s = 10.0
         self._fills_since_poll: list[tuple[str, float, float]] = []   # (sym, signed qty, price)
+        self._last_fill_ms = int(clock() * 1000)       # fills older than our start are history
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self, background: bool = True) -> None:
@@ -181,9 +184,16 @@ class LighterExchange(Exchange):
 
     # ------------------------------------------------------------------ nonce
     async def _fetch_nonce(self) -> int:
-        await self._budget()
-        d = await self.rest.get("/api/v1/nextNonce", {"account_index": self.creds.account_index,
-                                                      "api_key_index": self.creds.api_key_index})
+        """Read nextNonce, waiting at most 2 s for budget: this runs under the send lock, so it must never
+        stall the kill path (a cancel that cannot be signed now is retried on the next tick)."""
+        if getattr(self.rest, "limiter", None) is self.limiter:
+            d = await self.rest.get("/api/v1/nextNonce", {"account_index": self.creds.account_index,
+                                                          "api_key_index": self.creds.api_key_index}, max_wait=2.0)
+        else:
+            if not await self.limiter.acquire(1, max_wait=2.0):
+                raise Rest.NoBudget("no request budget for nextNonce")
+            d = await self.rest.get("/api/v1/nextNonce", {"account_index": self.creds.account_index,
+                                                          "api_key_index": self.creds.api_key_index})
         return int(d["nonce"])
 
     async def _ensure_nonce(self) -> None:
@@ -227,10 +237,17 @@ class LighterExchange(Exchange):
     # stuck_cancels(): the kill path does not depend on a single mechanism working.
 
     def stuck_cancels(self, now: float, after_s: float = 4.0) -> list[Approved]:
+        """Per-order cancels for orders still alive after a cancel; 4 s, then doubling up to 60 s per order
+        so a venue that ignores cancels cannot make us burn the request budget."""
         out: list[Approved] = []
         for o in self.orders.values():
-            if o.status == "cancelling" and o.cancel_at is not None and now - o.cancel_at > after_s:
+            if o.status != "cancelling" or o.cancel_at is None:
+                continue
+            tries = getattr(o, "_cancel_tries", 0)
+            wait = after_s if o.cancel_at == 0.0 else min(60.0, after_s * (2 ** tries))
+            if now - o.cancel_at > wait:
                 o.cancel_at = now
+                o._cancel_tries = tries + 1                     # type: ignore[attr-defined]
                 out.append(self._approve(Cancel(o.symbol, o.cid)))
         return out
 
@@ -318,6 +335,7 @@ class LighterExchange(Exchange):
                     return [OpResult(False, f"rate-limited:{e.code}", e.code) for _ in chunk]
                 if e.status == 0 or e.status >= 500:
                     # a gateway error says nothing about whether the sequencer took it: unknown outcome
+                    self._keep_alt(chunk)
                     self._nonce_dirty = True
                     self.errors += 1
                     log.warning("send got HTTP %s: outcome unknown, nonce marked dirty", e.status)
@@ -338,6 +356,7 @@ class LighterExchange(Exchange):
             except Exception as e:  # noqa: BLE001 - timeouts, resets, aiohttp ClientErrors, bad bodies
                 # outcome unknown: do NOT guess. Keep the orders pending (reconcile resolves them) and
                 # re-read the nonce before anything else is signed.
+                self._keep_alt(chunk)
                 self._nonce_dirty = True
                 self.errors += 1
                 log.warning("send outcome unknown (%r); nonce marked dirty", e)
@@ -354,6 +373,15 @@ class LighterExchange(Exchange):
             self.last_quota = resp.get("volume_quota_remaining")
             return [OpResult(True, "accepted") for _ in chunk]
         return [OpResult(False, "nonce-retry-exhausted") for _ in chunk]
+
+    def _keep_alt(self, chunk: list[Approved]) -> None:
+        """After an unconfirmed modify the venue holds either the old or the new price: the risk gate
+        counts both (orders.LiveOrder.alt) until the WebSocket or reconcile settles it."""
+        for a in chunk:
+            if isinstance(a.op, Modify):
+                o = self.orders.get(a.op.cid)
+                if o is not None and hasattr(o, "_prev"):
+                    o.alt = o._prev                                   # type: ignore[attr-defined]
 
     # local order bookkeeping ------------------------------------------------------------------
     def _mark_pending(self, chunk: list[Approved]) -> None:
@@ -480,8 +508,9 @@ class LighterExchange(Exchange):
         ops = []
         for o in act:
             sym = self.by_id.get(int(o.get("market_index", -1)))
-            cid = int(o.get("client_order_index", 0) or 0)
-            if sym is None:
+            # cancel takes either index; an order placed by hand has no client index
+            cid = int(o.get("client_order_index", 0) or 0) or int(o.get("order_index", 0) or 0)
+            if sym is None or not cid:
                 continue
             lo = LiveOrder(cid=cid, symbol=sym, is_ask=bool(o.get("is_ask")), price=_f(o.get("price")),
                            size=_f(o.get("remaining_base_amount")), orig_size=_f(o.get("initial_base_amount")),
@@ -535,13 +564,14 @@ class LighterExchange(Exchange):
         if acct:
             self._ingest_account(acct)
         act = await self._active_orders_rest()
-        on_ex = {int(o.get("client_order_index", 0) or 0): o for o in act}
+        on_ex = {int(o.get("client_order_index", 0) or 0) or int(o.get("order_index", 0) or 0): o for o in act}
         now = self.clock()
         for cid, o in on_ex.items():                     # the venue's price/size wins for settled orders
             lo = self.orders.get(cid)
-            if lo is not None and lo.status == "open" and now - lo.modified > 5:
+            if lo is not None and lo.status in ("open", "pending") and now - lo.modified > 5:
                 lo.price = _f(o.get("price"), lo.price)
                 lo.size = _f(o.get("remaining_base_amount"), lo.size)
+                lo.alt = None
         for cid, lo in list(self.orders.items()):
             if cid not in on_ex and now - lo.modified > 15 and lo.status != "pending":
                 log.warning("order %s (%s) not on the exchange any more: dropping it locally", cid, lo.symbol)
@@ -578,7 +608,10 @@ class LighterExchange(Exchange):
             for mkt, tr in (msg.get("trades") or {}).items():
                 items = tr if isinstance(tr, list) else [tr]
                 for t_ in items:
-                    self._ingest_trade(t_, history=first)
+                    # a (re)subscribe snapshot is history, EXCEPT trades newer than the last fill we
+                    # processed: those happened while the socket was down and must still count
+                    ts = int(t_.get("timestamp", 0) or 0)
+                    self._ingest_trade(t_, history=first and ts <= self._last_fill_ms)
             if first:
                 self._first_snapshot.set()
         elif t in ("subscribed/account_all_orders", "update/account_all_orders"):
@@ -609,11 +642,19 @@ class LighterExchange(Exchange):
         f = Fill(sym, sold, price, size, self.clock(), cid, fee_usd=price * size * rate, maker=maker,
                  mid=self.feed.books[sym].mid)
         self.book.apply(f)
+        self._last_fill_ms = max(self._last_fill_ms, int(t.get("timestamp", 0) or 0))
         self._fills_since_poll.append((sym, -size if sold else size, price))
         if self.on_fill:
             self.on_fill(f)
 
     def _ingest_orders(self, orders: dict, snapshot: bool) -> None:
+        if snapshot:
+            listed = {int(o.get("client_order_index", 0) or 0)
+                      for lst in orders.values() for o in (lst if isinstance(lst, list) else [lst])}
+            now = self.clock()
+            for cid, lo in list(self.orders.items()):          # the snapshot is the venue's whole truth
+                if cid not in listed and lo.status != "pending" and now - lo.modified > 15:
+                    self.orders.pop(cid, None)
         for mkt, lst in orders.items():
             for o in lst if isinstance(lst, list) else [lst]:
                 sym = self.by_id.get(int(o.get("market_index", mkt)))
@@ -633,6 +674,7 @@ class LighterExchange(Exchange):
                     lo.status = "open" if st == "open" else "pending"
                 lo.size = rem
                 lo.price = _f(o.get("price"), lo.price)
+                lo.alt = None                                  # the venue told us where the order is
 
     async def _ws_loop(self) -> None:
         backoff = 1.0

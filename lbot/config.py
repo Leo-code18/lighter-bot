@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 from dotenv import dotenv_values
 
-from .envs import ENVS, REAL_ENVS, TEST_ENVS, EnvError
+from .envs import ENVS, REAL_ENVS, TEST_ENVS, EnvError, get_env
 
 ROOT = Path(__file__).resolve().parent.parent
 MODES = ("paper", "testnet", "live")
@@ -96,12 +96,16 @@ DEFAULTS: dict = {
     "paper": {
         "latency_place_ms": None,  # None = the env's Standard-tier delay + 100 ms network
         "latency_cancel_ms": None,
-        "fee_bps": 0.0,            # Standard tier: 0 / 0
+        "fee_bps": None,           # maker fee; None = the env's (Lighter Standard 0, TxFlow VIP0 1.5)
+        "taker_fee_bps": None,     # None = the env's (Lighter Standard 0, TxFlow VIP0 4.5)
         "variants": [],            # [{name:, quote:{...}, risk:{...}}] run side by side on one feed
         "mark_outs_s": [1, 5, 30],
         "readonly_ws": True,       # wss://...?readonly=true : market data only, for restricted regions
     },
     "console": {"file": True, "poll_s": 0.1},
+    # TxFlow (env txflow / txflow_testnet). Its Terms (3.1(l)) forbid bots without written permission:
+    # live mode refuses unless this is true AND permission_reference says where that permission is.
+    "txflow": {"bot_permission_confirmed": False, "permission_reference": "", "agent_name": "lbot"},
     "supervisor": {"quiet_s": 300, "restart_s": 30},
 }
 
@@ -153,8 +157,10 @@ def validate(cfg: dict) -> None:
     if not cfg["markets"]:
         raise ConfigError("markets is empty")
     lim = cfg["limits"]
-    if not 1 <= lim["requests_per_min"] <= 60:
-        raise ConfigError("limits.requests_per_min must be 1..60 (Standard tier; the bot is built for it)")
+    venue = get_env(cfg["env"]).venue
+    cap = 60 if venue == "lighter" else 480           # Lighter Standard 60/min; TxFlow /exchange 10/s per IP
+    if not 1 <= lim["requests_per_min"] <= cap:
+        raise ConfigError(f"limits.requests_per_min must be 1..{cap} on {venue}")
     if not 0 <= lim["reserve"] < lim["requests_per_min"]:
         raise ConfigError("limits.reserve must be below limits.requests_per_min")
     if lim.get("count", "tx") not in ("tx", "request"):
@@ -257,8 +263,48 @@ def check_live_gate(cfg: dict, mode: str, live_flag: bool) -> None:
             raise EnvError("live trading is OFF: set `live: true` in config.yaml (key 1 of 2)")
         if not live_flag:
             raise EnvError("live trading is OFF: start with the --live flag (key 2 of 2)")
+        if ENVS[env].venue == "txflow":
+            tx = cfg.get("txflow") or {}
+            if tx.get("bot_permission_confirmed") is not True or not str(tx.get("permission_reference", "")).strip():
+                raise EnvError("TxFlow live trading needs TxFlow's WRITTEN bot permission (Terms 3.1(l)): set "
+                               "txflow.bot_permission_confirmed: true and txflow.permission_reference")
         return
     raise EnvError(f"unknown mode {mode!r}")
+
+
+class TxFlowCreds:
+    """TxFlow trading credentials: the ACCOUNT address (public) and an AGENT key that can only trade.
+    The account's own wallet key is never read by the bot (approveAgent is signed in Jenson's wallet)."""
+    __slots__ = ("env", "account", "_agent_pk")
+
+    def __init__(self, env: str, account: str, agent_private_key: str):
+        self.env = env
+        self.account = account.lower()
+        self._agent_pk = agent_private_key
+
+    def private_key(self) -> str:
+        return self._agent_pk
+
+    def __repr__(self) -> str:
+        return f"TxFlowCreds(env={self.env!r}, account={self.account!r}, agent_key=<hidden>)"
+
+    __str__ = __repr__
+
+
+def load_txflow_creds(root: Path | None = None) -> TxFlowCreds:
+    root = Path(root) if root else ROOT
+    vals = dotenv_values(root / ".env")
+    env = (vals.get("TXFLOW_ENV") or "").strip()
+    acct = (vals.get("TXFLOW_ACCOUNT_ADDRESS") or "").strip()
+    pk = (vals.get("TXFLOW_AGENT_PRIVATE_KEY") or "").strip()
+    if not (env and acct and pk):
+        raise ConfigError("missing TxFlow credentials: .env needs TXFLOW_ENV, TXFLOW_ACCOUNT_ADDRESS and "
+                          "TXFLOW_AGENT_PRIVATE_KEY (docs/txflow-setup.md)")
+    if env not in ENVS or ENVS[env].venue != "txflow":
+        raise ConfigError(f"TXFLOW_ENV={env!r} is not a TxFlow env (txflow_testnet | txflow)")
+    if not (acct.startswith("0x") and len(acct) == 42):
+        raise ConfigError("TXFLOW_ACCOUNT_ADDRESS must be a 0x address (the account, not the agent)")
+    return TxFlowCreds(env, acct, pk)
 
 
 def check_creds_match(cfg: dict, creds: Creds) -> None:
@@ -273,6 +319,7 @@ def check_creds_match(cfg: dict, creds: Creds) -> None:
 class SecretFilter(logging.Filter):
     """Replaces any registered secret (and its 0x-stripped form) in every log record."""
     _secrets: set[str] = set()
+    _tokens: list[str] = []                     # short-lived auth tokens: only the newest few are kept
 
     @classmethod
     def register(cls, secret: str) -> None:
@@ -280,6 +327,16 @@ class SecretFilter(logging.Filter):
         if len(s) >= 8:
             cls._secrets.add(s)
             cls._secrets.add(s[2:] if s.startswith("0x") else "0x" + s)
+
+    @classmethod
+    def register_token(cls, token: str, keep: int = 16) -> None:
+        t = token.strip()
+        if len(t) < 8 or t in cls._tokens:
+            return
+        cls._tokens.append(t)
+        cls._secrets.add(t)
+        while len(cls._tokens) > keep:
+            cls._secrets.discard(cls._tokens.pop(0))
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:

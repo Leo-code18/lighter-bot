@@ -91,10 +91,17 @@ class App:
         if not singleton.acquire(mutex, fail_closed=(mode != "paper")):
             raise EnvError(f"another {mode} bot is already running on this machine (named mutex held)")
         readonly = bool(mode == "paper" and cfg["paper"]["readonly_ws"])
-        async with Rest(env.rest) as rest:
-            specs = await load_specs(rest, env, cfg["markets"])
-        self.specs = specs
-        self.feed = LighterFeed(env, specs, readonly=readonly)
+        if env.venue == "txflow":
+            from .txflow_marketdata import TxFlowFeed, TxRest, load_specs_txflow
+            async with TxRest(env.rest) as rest:
+                specs = await load_specs_txflow(rest, env, cfg["markets"])
+            self.specs = specs
+            self.feed = TxFlowFeed(env, specs)
+        else:
+            async with Rest(env.rest) as rest:
+                specs = await load_specs(rest, env, cfg["markets"])
+            self.specs = specs
+            self.feed = LighterFeed(env, specs, readonly=readonly)
         self.ref = self._reference()
         self.sources = build_sources(self.ref, cfg["ref"], cfg["markets"])
         if mode == "paper":
@@ -116,8 +123,11 @@ class App:
         variants = pc["variants"] or [{"name": "base"}]
         for i, v in enumerate(variants):
             name = v.get("name", f"v{i}")
-            ex = PaperExchange(self.feed, self.specs, cfg["capital_usd"], lat_p, lat_c, pc["fee_bps"],
-                               latency_taker_s=lat_t)
+            maker_fee = pc["fee_bps"] if pc.get("fee_bps") is not None else env.maker_fee_bps
+            taker_fee = pc["taker_fee_bps"] if pc.get("taker_fee_bps") is not None else env.taker_fee_bps
+            ex = PaperExchange(self.feed, self.specs, cfg["capital_usd"], lat_p, lat_c, maker_fee,
+                               latency_taker_s=lat_t, taker_fee_bps=taker_fee,
+                               modify_keeps_queue=(env.venue == "txflow"))
             risk = RiskManager(cfgmod.risk_params(cfg, v), cfg["capital_usd"], self.specs, self.root)
             j = Journal(self.paper_dir, prefix=name)
             lim = SlidingWindow(cfg["limits"]["requests_per_min"])
@@ -127,7 +137,8 @@ class App:
             self.feed.on_book.append(ex.on_book)
             self.engines[name] = eng
             j.write("start", engine=name, mode="paper", env=env.name, variant=v, markets=list(self.specs),
-                    capital=cfg["capital_usd"], lat_place=lat_p, lat_cancel=lat_c)
+                    capital=cfg["capital_usd"], lat_place=lat_p, lat_cancel=lat_c, maker_fee_bps=maker_fee,
+                    taker_fee_bps=taker_fee)
 
     async def _build_exchange(self, env: Env) -> None:
         from .lighter_exchange import LighterExchange          # lazy: paper never imports the SDK

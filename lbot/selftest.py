@@ -66,11 +66,16 @@ async def run_selftest(cfg: dict, factory=None, *, settle_s: float = 6.0) -> int
     if cfg["env"] not in TEST_ENVS:
         print(f"selftest only runs on a test exchange, config env is {cfg['env']!r}: refusing")
         return 2
+    if factory is None:
+        from . import singleton
+        if not singleton.acquire(singleton.BOT["testnet"], fail_closed=True):
+            print("a testnet bot is running: stop it first (selftest cancels leftover orders, its too)")
+            return 2
     try:
         cfgmod.check_live_gate(cfg, "testnet", False)
         env, rest, feed, ex, lim = await (factory or _default_factory)(cfg)
     except (EnvError, cfgmod.ConfigError) as e:
-        print(f"selftest cannot start: {e}")
+        print(cfgmod.scrub(f"selftest cannot start: {e}"))
         return 2
     results: list[tuple[str, bool, str]] = []
 
@@ -92,7 +97,7 @@ async def run_selftest(cfg: dict, factory=None, *, settle_s: float = 6.0) -> int
         try:
             await ex.start()
         except SignError as e:
-            print(f"selftest cannot start: {e}")
+            print(cfgmod.scrub(f"selftest cannot start: {e}"))
             return 2
         sp = ex.specs["BTC"]
         mid = feed.books["BTC"].mid

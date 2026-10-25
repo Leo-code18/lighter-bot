@@ -51,15 +51,26 @@ class Approved:
     op: Op
     reason: str = ""
     t: float | None = None           # when the gate approved it; adapters refuse stale approvals
-    _token: object = field(default=None, repr=False, compare=False)
+    # not an __init__ field: dataclasses.replace(approved, op=other) cannot carry the token across
+    _token: object = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self):
-        if self._token is not _MINT:
+        if _MINTING.get(id(self)) is not True:
             raise PermissionError("Approved can only be minted by RiskManager")
+        object.__setattr__(self, "_token", _MINT)
+
+
+_MINTING: dict[int, bool] = {}
 
 
 def _mint(op: Op, reason: str = "", t: float | None = None) -> Approved:
-    return Approved(op, reason, t, _MINT)
+    obj = Approved.__new__(Approved)
+    _MINTING[id(obj)] = True
+    try:
+        Approved.__init__(obj, op, reason, t)
+    finally:
+        _MINTING.pop(id(obj), None)
+    return obj
 
 
 @dataclass
@@ -80,6 +91,7 @@ class LiveOrder:
     active_at: float = 0.0           # paper: when the order starts resting (placement latency)
     queue_ahead: float = 0.0         # paper: size queued in front of us at our price
     cancel_at: float | None = None   # paper: when a cancel takes effect
+    alt: tuple | None = None         # (price, size) the venue may still hold after an unconfirmed modify
 
 
 @dataclass(frozen=True)

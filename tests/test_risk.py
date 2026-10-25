@@ -333,33 +333,17 @@ def test_spread_blowout_and_crossed(feed):
     assert "book-crossed" in kc(feed.books["BTC"], Ref())
 
 
-def test_rebase_only_when_paused_flat_and_without_orders(cfg, clock, tmp_path):
+def test_rebase_moves_start_equity_by_the_transfer_only_when_paused(cfg, clock, tmp_path):
     r = RiskManager(cfgmod.risk_params(cfg), 500.0, {"BTC": BTC, "ETH": ETH, "SOL": SOL}, tmp_path, clock=clock,
                     day_store=DayStore(tmp_path / "d.json"))
     r.view = View(clock)
     r.tick_day(500.0)
-    assert "refused: pause first" in r.rebase(900.0)            # running: never
+    assert "refused: pause first" in r.rebase(250.0)            # running: never
     r.paused = "killed from console"
-    r.view.pos["BTC"] = 0.001
-    assert "positions open" in r.rebase(900.0)                   # a position could hide a trading loss
-    r.view.pos["BTC"] = 0.0
-    r.view.add(7, "BTC", False, 79000.0, 0.001)
-    assert "orders are still resting" in r.rebase(900.0)
-    r.view.orders.clear()
-    assert "500.0 -> 900.00" in r.rebase(900.0)                  # flat, paused, nothing resting: a transfer
-    assert r.start_equity == 900.0
-
-
-def test_a_withdrawal_that_tripped_the_halt_is_cleared_only_by_a_flat_rebase(cfg, clock, tmp_path):
-    r = RiskManager(cfgmod.risk_params(cfg), 500.0, {"BTC": BTC}, tmp_path, clock=clock,
-                    day_store=DayStore(tmp_path / "d.json"))
-    r.view = View(clock)
-    r.tick_day(500.0)
-    r.paused = "flatten from console"
-    r.tick_day(400.0)                                           # you withdrew 100 while flat
-    assert r.loss_halt
-    assert "-> 400.00" in r.rebase(400.0)
-    assert r.loss_halt is None and r.resume() == "resumed"
+    assert "usage" in r.rebase(None)
+    assert "500.00 -> 750.00" in r.rebase(250.0)                # a 250 deposit
+    r.tick_day(745.0)
+    assert r.day_pnl(745.0) == -5.0                             # trading P&L is untouched by the deposit
 
 
 def test_reducing_quote_allowed_while_over_the_cap(rm):

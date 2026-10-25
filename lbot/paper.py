@@ -35,14 +35,18 @@ class PaperExchange(Exchange):
     def __init__(self, feed: LighterFeed, specs: dict[str, MarketSpec], capital_usd: float,
                  latency_place_s: float, latency_cancel_s: float, fee_bps: float = 0.0,
                  clock: Callable[[], float] = time.time, mmr: float = 0.024,
-                 latency_taker_s: float = 0.4):
+                 latency_taker_s: float = 0.4, taker_fee_bps: float | None = None,
+                 modify_keeps_queue: bool = False):
         self.feed = feed
         self.specs = specs
         self.capital = capital_usd
         self.lat_place = latency_place_s
         self.lat_cancel = latency_cancel_s
         self.lat_taker = latency_taker_s
-        self.fee_bps = fee_bps
+        self.fee_bps = fee_bps                      # maker fills
+        self.maker_fee_bps = fee_bps
+        self.taker_fee_bps = fee_bps if taker_fee_bps is None else taker_fee_bps
+        self.modify_keeps_queue = modify_keeps_queue  # TxFlow modify2 keeps the order's sequence number
         self.clock = clock
         self.mmr = mmr
         self.orders: dict[int, LiveOrder] = {}
@@ -137,11 +141,24 @@ class PaperExchange(Exchange):
             o = self.orders[cid]
             pm = self._pending_mod.get(cid)
             if pm and now >= pm[2] and o.status != "cancelling":
+                del self._pending_mod[cid]
+                if self.modify_keeps_queue and o.status == "open":
+                    # amended in place: no re-queue at the back. Moving to a new price, assume half the level
+                    # arrived before our original time (the venue keeps our sequence, the book does not say
+                    # where that puts us); a size-only change keeps the queue exactly.
+                    bk = self.feed.books[o.symbol]
+                    if abs(pm[0] - o.price) > 1e-12:
+                        if bk.ready and ((not o.is_ask and bk.best_ask is not None and pm[0] >= bk.best_ask) or
+                                         (o.is_ask and bk.best_bid is not None and pm[0] <= bk.best_bid)):
+                            self.post_only_rejects += 1           # an amendment that would cross is refused:
+                            continue                             # the order stays where it was
+                        o.queue_ahead = 0.5 * bk.size_at(pm[0], o.is_ask)
+                    o.price, o.size, o.orig_size = pm[0], pm[1], pm[1]
+                    continue
                 o.price, o.size = pm[0], pm[1]
                 o.orig_size = pm[1]
                 o.status = "pending"
                 o.active_at = now
-                del self._pending_mod[cid]
             if o.status == "pending" and now >= o.active_at:
                 self._activate(o, now)
             if o.status == "cancelling" and o.cancel_at is not None and now >= o.cancel_at:
@@ -173,7 +190,7 @@ class PaperExchange(Exchange):
         if got > 0:
             px = cost / got
             f = Fill(o.symbol, o.is_ask, px, sp.floor_sz(got) or got, now, o.cid,
-                     fee_usd=cost * self.fee_bps / 1e4, maker=False, mid=bk.mid)
+                     fee_usd=cost * self.taker_fee_bps / 1e4, maker=False, mid=bk.mid)
             self.book.apply(f)
             self.fills.append(f)
             if self.on_fill:

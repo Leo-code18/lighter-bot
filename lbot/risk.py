@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -76,9 +77,9 @@ CORRUPT = "corrupt"
 
 
 class DayStore:
-    """Start-of-UTC-day equity AND the daily-loss halt, persisted so a restart cannot reset either.
-    `load` returns None (no record for today), CORRUPT (a file exists but cannot be read: the caller
-    fails closed), or (start_equity, loss_halt_or_None)."""
+    """Start-of-UTC-day equity, the daily-loss halt and a fail-closed pause, persisted so a restart can
+    reset none of them. `load` returns None (no record for today), CORRUPT (a file exists but cannot be
+    read: the caller fails closed and the bad file is kept aside), or (start_equity, loss_halt, pause)."""
 
     def __init__(self, path: Path | None):
         self.path = path
@@ -90,21 +91,35 @@ class DayStore:
             d = json.loads(self.path.read_text(encoding="utf-8"))
             if d.get("date") != today:
                 return None
-            return float(d["start_equity"]), d.get("loss_halt")
-        except (OSError, ValueError, KeyError, TypeError):
+            start = float(d["start_equity"])
+            if not math.isfinite(start):
+                return CORRUPT
+            return start, d.get("loss_halt"), d.get("pause")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return CORRUPT
 
-    def save(self, today: str, start_equity: float, loss_halt: str | None = None) -> None:
+    def quarantine(self) -> None:
+        """Keep an unreadable file for a human to look at instead of overwriting it."""
+        if self.path and self.path.exists():
+            try:
+                self.path.replace(self.path.with_name(f"{self.path.name}.corrupt-{int(time.time())}"))
+            except OSError:
+                log.exception("could not move the unreadable day file aside")
+
+    def save(self, today: str, start_equity: float, loss_halt: str | None = None,
+             pause: str | None = None) -> bool:
         if not self.path:
-            return
+            return True
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"date": today, "start_equity": start_equity, "loss_halt": loss_halt}),
-                           encoding="utf-8")
+            tmp.write_text(json.dumps({"date": today, "start_equity": start_equity, "loss_halt": loss_halt,
+                                       "pause": pause}), encoding="utf-8")
             tmp.replace(self.path)
+            return True
         except OSError:
             log.exception("could not persist day state")
+            return False
 
 
 class RiskManager:
@@ -124,6 +139,7 @@ class RiskManager:
         self.rate_halt: str | None = None
         self.exchange_halt: str | None = None  # set by the engine from exchange.fatal (e.g. error 52002)
         self.start_equity: float | None = None
+        self._persisted_pause: str | None = None
         self.day_key: str | None = None
         self.vetoes: dict[str, int] = {}
         self.last_veto: str | None = None
@@ -159,45 +175,53 @@ class RiskManager:
             self.day_key = today
             self.loss_halt = None
             if stored is CORRUPT:
-                # cannot know today's start: fail closed until a human looks (`resume` after checking)
+                # cannot know today's start: keep the bad file, and stay paused (also across restarts)
+                # until a human has checked P&L and typed `resume`
+                self.day.quarantine()
                 self.start_equity = equity
-                self.paused = (f"day state file {self.day.path} unreadable: check P&L by hand, then `resume`")
+                self.paused = "day state file unreadable (kept as .corrupt-*): check P&L by hand, then `resume`"
+                self._persisted_pause = self.paused
                 log.error("PAUSED: %s", self.paused)
-                self.day.save(today, equity)
+                self._save(today)
             elif stored is None:
                 self.start_equity = equity
-                self.day.save(today, equity)
+                self._save(today)
             else:
-                self.start_equity, self.loss_halt = stored       # a halt survives restarts
+                self.start_equity, self.loss_halt, pause = stored       # halt and pause survive restarts
+                if pause:
+                    self.paused = self._persisted_pause = pause
         pnl = equity - (self.start_equity if self.start_equity is not None else equity)
         if pnl <= -self.p["daily_loss_usd"] and not self.loss_halt:
             self.loss_halt = f"daily loss {pnl:.2f} USD <= -{self.p['daily_loss_usd']:.2f}"
             log.error("HALT: %s", self.loss_halt)
-            self.day.save(today, self.start_equity, self.loss_halt)
+            self._save(today)
 
-    def rebase(self, equity: float | None, reason: str = "deposit/withdrawal") -> str:
-        """Console `rebase`: after YOU moved money in or out, make today's start equity the current one.
-        Only allowed while the bot is paused (`kill` or `flatten`), every position is flat and no order rests:
-        then equity can only have moved by a transfer, so no trading loss can be hidden. If a withdrawal
-        tripped the loss halt, this is also how it is cleared. Procedure: `flatten`, wait until `pos` is flat,
-        move the money, `rebase`, `resume`."""
-        if equity is None:
-            return "no equity reading yet"
-        v = self.view
+    def _save(self, today: str | None = None) -> None:
+        ok = self.day.save(today or self.utc_day(), self.start_equity, self.loss_halt, self._persisted_pause)
+        if not ok and not self.paused:
+            # a limit that cannot be remembered across a restart is not a limit: stop adding risk
+            self.paused = "cannot write the day state file: fix the disk/permissions, then `resume`"
+            log.error("PAUSED: %s", self.paused)
+
+    def rebase(self, amount: float | None) -> str:
+        """Console `rebase <transfer USD>`: tell the bot about money YOU moved: `rebase 250` after a
+        deposit, `rebase -100` after (or just before) a withdrawal. Today's start equity moves by exactly
+        that amount, so trading P&L is untouched. Only while paused (a deliberate act), and never while the
+        daily-loss halt is on: a halt cannot be talked away; it clears at 00:00 UTC. Every rebase is logged."""
+        if amount is None or not math.isfinite(amount):
+            return "usage: rebase <transfer USD>  (deposit: positive, withdrawal: negative)"
+        if self.loss_halt:
+            return f"refused: the daily-loss halt is on ({self.loss_halt}); it clears at 00:00 UTC"
         if not self.paused:
-            return "refused: pause first (`kill` or `flatten`), then rebase"
-        if v is not None:
-            if v.live_orders():
-                return "refused: orders are still resting; wait until `quotes` is empty"
-            open_pos = [s for s in self.specs if abs(v.pos_units(s)) > 1e-12]
-            if open_pos:
-                return f"refused: positions open in {open_pos}; `flatten` and wait until flat"
+            return "refused: pause first (`kill`), then rebase, then `resume`"
+        if self.start_equity is None:
+            return "no start equity yet"
         old = self.start_equity
-        self.start_equity = equity
-        self.loss_halt = None
-        self.day.save(self.utc_day(), equity, None)
-        log.warning("day start equity rebased %s -> %.2f while flat and paused (%s)", old, equity, reason)
-        return f"day start equity {old} -> {equity:.2f}; still paused: `resume` when ready"
+        self.start_equity = old + amount
+        self._save()
+        log.warning("day start equity rebased by %+.2f (%.2f -> %.2f) for a transfer", amount, old,
+                    self.start_equity)
+        return f"day start equity {old:.2f} -> {self.start_equity:.2f} ({amount:+.2f}); still paused: `resume`"
 
     def day_pnl(self, equity: float | None) -> float | None:
         if equity is None or self.start_equity is None:
@@ -214,6 +238,9 @@ class RiskManager:
         self.paused = None
         self.flatten = False
         self.rate_halt = None
+        if self._persisted_pause:                 # a human acknowledged it: clear it on disk too
+            self._persisted_pause = None
+            self._save()
         if self.stop_file():
             return "STOP file still present: delete it first"
         if self.loss_halt:
@@ -231,6 +258,9 @@ class RiskManager:
         approved for the same send) lands: its modifies applied, its places added. Cancels are NOT
         subtracted: a cancelling order can still fill until the cancel lands, so it keeps counting."""
         out = {o.cid: (o.cid, o.is_ask, o.price, o.size) for o in self.view.live_orders(sym)}
+        for o in self.view.live_orders(sym):
+            if getattr(o, "alt", None):            # a modify the venue has not confirmed: count both prices
+                out[-o.cid - 1] = (-o.cid - 1, o.is_ask, o.alt[0], o.alt[1])
         for a in batch or []:
             op = a.op
             if isinstance(op, Place) and op.symbol == sym:

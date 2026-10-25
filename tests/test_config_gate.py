@@ -146,8 +146,13 @@ def test_chain_ids_and_urls_belong_together():
     assert ENVS["rh_testnet"].chain_id == 300 and "rh-testnet" in ENVS["rh_testnet"].rest
     assert ENVS["rh"].real_money and ENVS["mainnet"].real_money
     assert not ENVS["testnet"].real_money and not ENVS["rh_testnet"].real_money
+    assert ENVS["txflow"].chain_id == 869 and ENVS["txflow"].eip712_name == "TxFlow-Mainnet"
+    assert ENVS["txflow_testnet"].chain_id == 2511 and ENVS["txflow_testnet"].eip712_name == "TxFlow-Testnet"
+    assert ENVS["txflow"].real_money and not ENVS["txflow_testnet"].real_money
+    assert "txflow-testnet" in ENVS["txflow_testnet"].rest and ENVS["txflow"].rest == "https://rpc.txflow.com"
     for e in ENVS.values():
-        assert e.ws.startswith("wss://") and e.ws.replace("wss", "https").rsplit("/stream", 1)[0] == e.rest
+        suffix = "/ws" if e.venue == "txflow" else "/stream"
+        assert e.ws.startswith("wss://") and e.ws.replace("wss", "https").rsplit(suffix, 1)[0] == e.rest
 
 
 # ------------------------------------------------------------------ config sanity
