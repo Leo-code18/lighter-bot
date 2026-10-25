@@ -239,7 +239,8 @@ class TxFlowFeed:
         backoff = 1.0
         while not self._stop:
             try:
-                async with websockets.connect(self.env.ws, max_size=None, ping_interval=None) as ws:
+                async with websockets.connect(self.env.ws, max_size=None, ping_interval=None,
+                                              proxy=None) as ws:   # never via a proxy (TxFlow Terms 1.4)
                     self.connected = True
                     self.last_msg = self.clock()          # a fresh socket gets its own 20 s of grace
                     backoff = 1.0

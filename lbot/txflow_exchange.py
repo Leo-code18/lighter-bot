@@ -34,6 +34,7 @@ import json
 import logging
 import math
 import time
+from collections import deque
 from typing import Callable
 
 import websockets
@@ -143,6 +144,7 @@ class TxFlowExchange(Exchange):
         self._reconcile_soon = False                   # a "not found" answer: let a reconcile confirm it now
         self._gap_first_done = False
         self._mismatch_first: dict[str, float] = {}
+        self._recent: deque = deque(maxlen=200)       # orders closed lately, so late fills still find their cid
         self._unsettled: dict[str, bool] = {}          # sym -> a send's outcome is unknown until reconcile
         self._ws_connected = False
         self._ws_up = asyncio.Event()
@@ -924,8 +926,36 @@ class TxFlowExchange(Exchange):
     def _drop(self, cid: int) -> None:
         lo = self.orders.pop(cid, None)
         self._miss.pop(cid, None)
-        if lo is not None and lo.exch_id is not None:
-            self.by_oid.pop(lo.exch_id, None)
+        if lo is not None:
+            self._recent.append((self.clock(), lo))
+            if lo.exch_id is not None:
+                self.by_oid.pop(lo.exch_id, None)
+
+    def _cid_for_fill(self, sym: str, sold: bool, price: float, maker: bool, oid=None) -> int:
+        """Our client order id for a fill. TxFlow's trade stream names no order, so: by oid when the venue
+        gives one (userFills), else the one order of ours on that side that the trade price fits: a resting
+        quote at that price (either version while a modify is unconfirmed) or an IOC whose limit it is inside.
+        Orders closed in the last 60 s count too (the Filled update can beat the trade). 0 = no match."""
+        try:
+            oid = int(oid) if oid not in (None, "") else None
+        except (TypeError, ValueError):
+            oid = None
+        now = self.clock()
+        cands = list(self.orders.values()) + [lo for t, lo in reversed(self._recent) if now - t <= 60.0]
+        if oid:
+            for lo in cands:
+                if lo.exch_id == oid:
+                    return lo.cid if lo.cid > 0 else 0
+        half = self.specs[sym].tick / 2
+        for lo in cands:
+            if lo.symbol != sym or lo.is_ask != sold or lo.cid <= 0:
+                continue
+            if lo.tif == "ioc":
+                if not maker and ((sold and price >= lo.price - half) or (not sold and price <= lo.price + half)):
+                    return lo.cid
+            elif maker and (abs(lo.price - price) <= half or (lo.alt and abs(lo.alt[0] - price) <= half)):
+                return lo.cid
+        return 0
 
     # ------------------------------------------------------------------ account websocket
     def handle_account_msg(self, msg: dict) -> None:
@@ -994,9 +1024,9 @@ class TxFlowExchange(Exchange):
     def _ingest_fill_row(self, r: dict) -> int:
         maker = r.get("tradeSide") == "Maker" if r.get("tradeSide") else None
         return self._fill(r.get("tid"), self._sym_of(r.get("instrumentId"), r.get("coin")), r.get("side") == "A",
-                          r.get("px"), r.get("sz"), r.get("time"), r.get("fee"), maker)
+                          r.get("px"), r.get("sz"), r.get("time"), r.get("fee"), maker, oid=r.get("oid"))
 
-    def _fill(self, tid, sym: str | None, sold: bool, px, sz, ts_ms, fee, maker: bool | None) -> int:
+    def _fill(self, tid, sym: str | None, sold: bool, px, sz, ts_ms, fee, maker: bool | None, oid=None) -> int:
         try:
             tid = int(tid)
         except (TypeError, ValueError):
@@ -1019,8 +1049,8 @@ class TxFlowExchange(Exchange):
         fee_usd = _f(fee, None) if fee not in (None, "") else None
         if fee_usd is None:
             fee_usd = price * size * (self.maker_fee_bps if maker else self.taker_fee_bps) / 1e4
-        f = Fill(sym, sold, price, size, self.clock(), 0, fee_usd=fee_usd, maker=maker,
-                 mid=self.feed.books[sym].mid)
+        f = Fill(sym, sold, price, size, self.clock(), self._cid_for_fill(sym, sold, price, maker, oid),
+                 fee_usd=fee_usd, maker=maker, mid=self.feed.books[sym].mid)
         self.book.apply(f)
         self.positions[sym] = self.positions.get(sym, 0.0) + (-size if sold else size)
         self._last_fill_at[sym] = self.clock()
@@ -1039,7 +1069,8 @@ class TxFlowExchange(Exchange):
         backoff = 1.0
         while not self._stop:
             try:
-                async with websockets.connect(self.env.ws, max_size=None, ping_interval=None) as ws:
+                async with websockets.connect(self.env.ws, max_size=None, ping_interval=None,
+                                              proxy=None) as ws:   # never via a proxy (TxFlow Terms 1.4)
                     for sub in self.subscriptions():
                         await ws.send(json.dumps({"method": "subscribe", "type": sub["type"], "subscription": sub}))
                     self._ws_connected = True

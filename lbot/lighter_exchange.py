@@ -680,7 +680,7 @@ class LighterExchange(Exchange):
         backoff = 1.0
         while not self._stop:
             try:
-                async with websockets.connect(self.env.ws, max_size=None, ping_interval=None) as ws:
+                async with websockets.connect(self.env.ws, max_size=None, ping_interval=None, proxy=None) as ws:
                     self._ws_connected = True
                     backoff = 1.0
                     tok = self.signer.auth_token(7 * 3600)

@@ -371,3 +371,41 @@ def test_orphans_are_never_treated_as_quotes(ex):
     c = ex._register_venue_order({"asset": 1, "oid": 9, "side": "A", "limitPx": "81000.0", "sz": "0.001",
                                   "origSz": "0.001"})
     assert ex.order(c).tag == "orphan"
+
+
+# ------------------------------------------------------------------ requests from the pair bot's audit
+def _tr(tid, side, users, px, clock, sz="0.001"):
+    return {"channel": "trades", "data": [{"instrumentId": 1, "side": side, "px": px, "sz": sz,
+            "time": int(clock.t * 1000), "tid": tid, "users": users}]}
+
+
+@pytest.mark.asyncio
+async def test_fills_carry_our_client_order_id(ex, clock):
+    other = "0x" + "22" * 20
+    await ex.submit([place(7), place(8, True, 80010.0)])
+    ex.handle_account_msg(upd(8, 88, "Open", side="A", px="80010.0"))
+    fills = []
+    ex.on_fill = fills.append
+    ex.handle_account_msg(upd(8, 88, "Filled", side="A", px="80010.0", sz="0"))   # Filled beats the trade
+    ex.handle_account_msg(_tr(1, "B", [other, ACCT], "80010.0", clock))            # buyer lifted our ask
+    ex.handle_account_msg(_tr(2, "A", [other, ACCT], "79990.0", clock))            # seller hit our bid
+    ex.handle_account_msg(_tr(3, "A", [other, ACCT], "79000.0", clock))            # no order of ours there
+    assert [f.cid for f in fills] == [8, 7, 0]
+    await ex.submit([place(9, True, 79900.0, tif="ioc", ro=True)])
+    ex.handle_account_msg(_tr(4, "A", [ACCT, other], "79950.0", clock))            # our IOC sell took a bid
+    assert fills[-1].cid == 9 and not fills[-1].maker
+    n = ex._ingest_fill_row({"tid": 5, "instrumentId": 1, "side": "B", "px": "79990.0", "sz": "0.001",
+                             "time": int(clock.t * 1000), "fee": "0.01", "tradeSide": "Maker", "oid": 88})
+    assert n == 1 and fills[-1].cid == 8                                           # by oid (userFills)
+
+
+def test_no_websocket_goes_through_a_proxy():
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "lbot"
+    for p in root.glob("*.py"):
+        src = p.read_text(encoding="utf-8")
+        i = 0
+        while (i := src.find("websockets.connect(", i)) >= 0:
+            call = src[i:src.find(" as ws", i)]
+            assert "proxy=None" in call, f"{p.name}: {call[:80]}"
+            i += 1

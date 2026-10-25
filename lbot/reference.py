@@ -156,7 +156,7 @@ class _WsSource:
         while not self._stop:
             try:
                 async with websockets.connect(self.url(), max_size=None, ping_interval=20,
-                                              ping_timeout=20) as ws:
+                                              ping_timeout=20, proxy=None) as ws:
                     self.ref.connected[self.name] = True
                     backoff = 1.0
                     for m in self.subscribe_msgs():

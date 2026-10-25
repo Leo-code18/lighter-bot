@@ -221,7 +221,7 @@ class LighterFeed:
         backoff = 1.0
         while not self._stop:
             try:
-                async with websockets.connect(self._url(), max_size=None, ping_interval=None) as ws:
+                async with websockets.connect(self._url(), max_size=None, ping_interval=None, proxy=None) as ws:
                     self._ws = ws
                     self.connected = True
                     backoff = 1.0
