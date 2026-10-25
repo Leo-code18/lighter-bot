@@ -69,9 +69,17 @@ class DnPaperExchange(PaperExchange):
         return max(0.0, min(100.0, (eq - mm) / (abs(pos) * mark) * 100.0))
 
 
+TRADING_KEYS = {"LIGHTER_API_PRIVATE_KEY", "TXFLOW_AGENT_PRIVATE_KEY", "HL_AGENT_PRIVATE_KEY"}
+RAW_KEY = re.compile(r"^(0x)?[0-9a-fA-F]{64}$")
+PHRASE = re.compile(r"^([a-z]+\s+){11,}[a-z]+$")
+
+
 def check_no_wallet_key(root: Path) -> None:
-    """The bot must never sit next to a key that can move funds: refuse a .env with a wallet key or seed."""
-    names = [k for k in dotenv_values(root / ".env") if WALLET_KEY.search(k or "")]
+    """The bot must never sit next to a key that can move funds: refuse a .env with a wallet key or seed, by
+    name, or by value (a raw 32-byte key or a 12+ word phrase under any name the bot does not use; audit 5, L4)."""
+    vals = dotenv_values(root / ".env")
+    names = [k for k, v in vals.items() if WALLET_KEY.search(k or "") or (
+        k not in TRADING_KEYS and (RAW_KEY.match((v or "").strip()) or PHRASE.match((v or "").strip().lower())))]
     if names:
         raise EnvError(f".env carries {', '.join(sorted(names))}: the bot takes trading keys only (TxFlow agent "
                        "key, Lighter API key). Remove wallet keys and seed phrases from this machine's bot folder")
@@ -92,6 +100,7 @@ class DnApp:
         self.fb: FundingBook | None = None
         self.exit_code = 0
         self.engines: dict = {}                 # core Console compatibility (unused)
+        self._stats_seen: dict[str, tuple[int, float]] = {}
 
     # ------------------------------------------------------------------ build
     async def build(self) -> None:
@@ -128,6 +137,12 @@ class DnApp:
         dncfg.check_venue_leverage(cfg, TX, tx_max)
         h_specs, h_max, h_mmr = await self._hedge_specs()
         dncfg.check_venue_leverage(cfg, HEDGE, h_max)
+        dl = cfg["dn"]["deleverage"]
+        for s, m in h_mmr.items():                      # the venue's own maintenance per market (audit 5, L8)
+            room = (1.0 / dncfg.leverage(cfg, HEDGE) - m) * 100.0
+            if room < dl["min_pct"] * dl["entry_headroom"]:
+                raise EnvError(f"dn.leverage.hedge leaves {room:.1f}% to liquidation on {s} at full size (maintenance "
+                               f"{m * 100:.1f}%), under the entry floor {dl['min_pct'] * dl['entry_headroom']:.1f}%")
         self.tx_feed = TxFlowFeed(tx_env, tx_specs)
         self.hl_feed = self._hedge_feed(h_specs)
         cap = cfg["capital_usd"]                        # TxFlow collateral
@@ -159,7 +174,9 @@ class DnApp:
                 raise EnvError(f"{type(ex).__name__} has no approver/halt_check hooks: refusing to trade through it")
             if hasattr(ex, "approver"):
                 ex.approver = r.approve            # wired BEFORE start(): startup orphan cancels pass the gate too
-                ex.halt_check = r.halted
+                # the hedge adapter re-checks halts before sending and passes only reduce-only orders: there, only
+                # STOP may stop a hedge (the gate vetoes everything else under a halt; audit 5, M1)
+                ex.halt_check = r.stop_halt if r is hl_risk else r.halted
         if mode != "paper":
             for ex in (tx_ex, hl_ex):
                 self.extra_stoppers.append(ex.stop)
@@ -327,8 +344,16 @@ class DnApp:
                             if f not in (None, ""):
                                 self.fb.update(TX, s, float(f))                  # percent per hour
                         if hl_rest is None:
+                            now = time.time()
                             for s in ids:
                                 st = self.hl_feed.stats.get(s) or {}
+                                # the feed replaces the dict on every market_stats message: one that stays the same
+                                # object is stale, and is not re-stamped as fresh (funding-stale trips; audit 5, L7)
+                                seen = self._stats_seen.get(s)
+                                if seen is None or seen[0] != id(st):
+                                    self._stats_seen[s] = (id(st), now)
+                                elif now - seen[1] > float(self.cfg["dn"]["funding"]["stale_s"]):
+                                    continue
                                 f = st.get("current_funding_rate")
                                 if f not in (None, ""):
                                     self.fb.update(HEDGE, s, float(f))           # Lighter: percent per hour

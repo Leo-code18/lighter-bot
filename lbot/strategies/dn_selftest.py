@@ -129,7 +129,7 @@ async def run_selftest(cfg: dict) -> int:
             order = staticmethod(lambda c: ex.order(c))
 
         risk.view = View()
-        ex.approver, ex.halt_check = risk.approve, risk.halted
+        ex.approver, ex.halt_check = risk.approve, risk.stop_halt
         await ex.start()
         eq = ex.equity()
         l1_ok, l1_note = True, ""

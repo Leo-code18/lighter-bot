@@ -47,6 +47,13 @@ class LegRisk(RiskManager):
             return reason, False
         return reason, True               # reduce-only exits and hedges stay possible
 
+    def stop_halt(self) -> tuple[str, bool] | None:
+        """For the hedge venue's adapter, which re-checks a halt right before sending and lets only reduce-only
+        orders through one: only STOP stops a hedge (the gate already vetoes every non-hedge, non-reduce order under
+        any halt). With `halted` wired there, an OPENING hedge was refused under kill or a rate halt and the TxFlow
+        fill stayed naked until the legging guard flattened it (audit 5, M1)."""
+        return ("STOP file", False) if self.stop_file() else None
+
     def approve(self, op: Op, batch: list[Approved] | None = None) -> Approved:
         if isinstance(op, Place) and op.tag == "hedge":
             return self._approve_hedge(op, batch)

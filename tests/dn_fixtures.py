@@ -17,6 +17,9 @@ TX_SPECS = {"BTC": MarketSpec("BTC", 1, 1, 4, 0.0001, 1.0), "ETH": MarketSpec("E
             "SOL": MarketSpec("SOL", 13, 2, 2, 0.01, 1.0)}
 HL_SPECS = {"BTC": MarketSpec("BTC", 0, 1, 5, 0.00001, 10.0), "ETH": MarketSpec("ETH", 1, 2, 4, 0.0001, 10.0),
             "SOL": MarketSpec("SOL", 5, 4, 2, 0.01, 10.0)}
+# Lighter-RH's real minimums (orderBookDetails, 25 Oct): BTC 0.0002, ETH 0.005, SOL 0.1, $10 min quote
+LIGHTER_SPECS = {"BTC": MarketSpec("BTC", 1, 1, 5, 0.0002, 10.0), "ETH": MarketSpec("ETH", 0, 2, 4, 0.005, 10.0),
+                 "SOL": MarketSpec("SOL", 3, 3, 3, 0.1, 10.0)}
 TX_PX = {"BTC": (80000.0, 80000.1), "ETH": (2400.00, 2400.01), "SOL": (100.00, 100.01)}
 HL_PX = {"BTC": (80090.0, 80091.0), "ETH": (2402.6, 2402.7), "SOL": (100.11, 100.12)}   # ~ -11 bps basis
 
@@ -88,16 +91,18 @@ def make_cfg(tmp_path: Path, profile: str = "mechanics", **dn_over) -> dict:
     return cfg
 
 
-def build_pair(tmp_path: Path, clock: Clock, cfg: dict | None = None, carry: float = 0.002, limiter=None):
+def build_pair(tmp_path: Path, clock: Clock, cfg: dict | None = None, carry: float = 0.002, limiter=None,
+               hedge_specs: dict | None = None):
     cfg = cfg or make_cfg(tmp_path)
-    txf, hlf = FakeFeed(TX_SPECS, clock), FakeFeed(HL_SPECS, clock)
+    HS = hedge_specs or HL_SPECS
+    txf, hlf = FakeFeed(TX_SPECS, clock), FakeFeed(HS, clock)
     for s in TX_SPECS:
         txf.set(s, *TX_PX[s])
         hlf.set(s, *HL_PX[s])
     cap, hl_cap = cfg["capital_usd"], cfg["dn"]["hedge_capital_usd"]
     tx_ex = PaperExchange(txf, TX_SPECS, cap, 0.3, 0.3, 1.5, clock=clock, latency_taker_s=0.4, taker_fee_bps=4.5,
                           modify_keeps_queue=True, mmr=0.012)
-    hl_ex = PaperExchange(hlf, HL_SPECS, hl_cap, 0.3, 0.3, 1.5, clock=clock, latency_taker_s=0.3, taker_fee_bps=4.5,
+    hl_ex = PaperExchange(hlf, HS, hl_cap, 0.3, 0.3, 1.5, clock=clock, latency_taker_s=0.3, taker_fee_bps=4.5,
                           mmr=0.0125)
     txf.on_trades.append(tx_ex.on_trades)
     txf.on_book.append(tx_ex.on_book)
@@ -105,7 +110,7 @@ def build_pair(tmp_path: Path, clock: Clock, cfg: dict | None = None, carry: flo
     hlf.on_trades.append(hl_ex.on_trades)
     root = Path(cfg["_root"])
     tx_risk = LegRisk(dncfg.leg_risk_params(cfg, TX), cap, TX_SPECS, root, leg=TX, dn=cfg["dn"], clock=clock)
-    hl_risk = LegRisk(dncfg.leg_risk_params(cfg, HEDGE), hl_cap, HL_SPECS, root, leg=HEDGE, dn=cfg["dn"], clock=clock)
+    hl_risk = LegRisk(dncfg.leg_risk_params(cfg, HEDGE), hl_cap, HS, root, leg=HEDGE, dn=cfg["dn"], clock=clock)
     pair = RiskManager(dncfg.leg_risk_params(cfg), cap + hl_cap, TX_SPECS, root,
                        day_store=DayStore(root / "state" / "day.json"), clock=clock)
     fb = FundingBook(cfg["dn"]["carry"]["tau_h"], clock)
@@ -115,7 +120,7 @@ def build_pair(tmp_path: Path, clock: Clock, cfg: dict | None = None, carry: flo
     j = Journal(root / "logs" / "dn-test", prefix="dn")
     mmr = {s: 0.012 for s in TX_SPECS}
     ctl = PairController(cfg, "paper", Leg(TX, tx_ex, txf, TX_SPECS, tx_risk, paper=True, mmr=mmr, venue="txflow"),
-                         Leg(HEDGE, hl_ex, hlf, HL_SPECS, hl_risk, paper=True, mmr={**mmr},
+                         Leg(HEDGE, hl_ex, hlf, HS, hl_risk, paper=True, mmr={**mmr},
                              venue=dncfg.hedge_venue(cfg), limiter=limiter), j, pair, fb, clock=clock,
                          state_path=root / "state" / "dn.json")
     ctl.mono = clock                                   # heartbeats on the test clock

@@ -258,11 +258,13 @@ def test_a_wallet_key_next_to_the_bot_is_refused(tmp_path):
 def test_no_code_anywhere_can_move_funds():
     """The bot never holds a withdrawal-capable key AND never signs a withdrawal or transfer: no such call or
     action type exists in lbot/ (Lighter SDK, TxFlow and Hyperliquid action names)."""
-    calls = re.compile(r"\b(sign_withdraw|create_withdraw|withdraw|sign_transfer|transfer|transfer_same_master_account"
-                       r"|usd_transfer|spot_transfer|withdraw_from_bridge|vault_usd_transfer|mint_shares|"
-                       r"stake_assets)\s*\(")
+    # any call whose name mentions a fund or account-control action (Lighter SDK: sign_withdraw, sign_transfer,
+    # transfer_same_master_account, sign_mint/burn_shares, (un)stake_assets, create_public_pool, update_margin,
+    # approve_integrator, change_api_key, create_sub_account; Hyperliquid: usd_transfer, withdraw_from_bridge ...)
+    calls = re.compile(r"\b\w*(withdraw|transfer|mint_shares|burn_shares|stake_assets|public_pool|update_margin|"
+                       r"approve_integrator|change_api_key|sub_account)\w*\s*\(", re.I)
     actions = re.compile(r"[\"'](withdraw3|vaultTransfer|tokenSend|usdSend|spotSend|usdClassTransfer|"
-                         r"agentSendAsset|sendAsset|withdraw)[\"']")
+                         r"agentSendAsset|sendAsset|withdraw|subAccountTransfer|approveBuilderFee)[\"']")
     for p in (ROOT / "lbot").rglob("*.py"):
         src = p.read_text(encoding="utf-8")
         for i, line in enumerate(src.splitlines(), 1):
@@ -416,3 +418,145 @@ def test_a_volguard_block_stops_new_risk_only(tmp_path, clock):
     assert "volguard" not in ctl.exit_blockers("BTC")
     ctl._observe(clock())
     assert set(seen) == {"BTC", "ETH", "SOL"}
+
+
+# ---------------------------------------------------------------- audit-5 regressions (Lighter-shaped specs)
+
+async def test_a5_m1_the_lighter_adapter_lets_an_opening_hedge_through_a_kill_but_not_stop(tmp_path, feed, clock):
+    from test_lighter_exchange import SECRET, FakeRest, FakeSigner
+    from lbot.config import Creds
+    from lbot.envs import ENVS
+    from lbot.lighter_exchange import LighterExchange
+    from lbot.orders import _mint
+    from lbot.strategies.dn_risk import LegRisk
+    cfg = make_cfg(tmp_path)
+    risk = LegRisk(dncfg.leg_risk_params(cfg, "hedge"), 250.0, feed.specs, tmp_path, leg="hedge", dn=cfg["dn"],
+                   clock=clock)
+    ex = LighterExchange(env=ENVS["testnet"], creds=Creds("testnet", 7, 5, SECRET), specs=feed.specs, feed=feed,
+                         rest=FakeRest(), limiter=SlidingWindow(60, clock=clock), cfg=dncfg.leg_cfg(cfg, "hedge"),
+                         mode="testnet", signer=FakeSigner(), clock=clock)
+    ex.approver, ex.halt_check = risk.approve, risk.stop_halt          # as dn_app wires the hedge leg
+    risk.paused = "killed from console"
+
+    def hedge(cid):
+        return _mint(Place("BTC", True, 79990.0, 0.001, cid, tif="ioc", tag="hedge"), "hedge", clock())
+    rep = await ex.submit([hedge(11)])
+    assert rep.results[0].ok and len(ex.signer.batches) == 1         # `kill` keeps hedging, as the console says
+    ex.halt_check = risk.halted                                        # the wiring audit 5 found
+    assert (await ex.submit([hedge(12)])).results[0].detail == "halted-before-send"
+    ex.halt_check = risk.stop_halt
+    (tmp_path / "STOP").write_text("")
+    assert (await ex.submit([hedge(13)])).results[0].detail == "halted-before-send"   # STOP still stops it
+
+
+async def test_a5_m2_a_residual_under_the_venue_minimum_is_neither_hedged_nor_naked(tmp_path, clock):
+    from dn_fixtures import LIGHTER_SPECS
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, hedge_specs=LIGHTER_SPECS)
+    tx_ex.pos_units = lambda s: 0.00014 if s == "BTC" else 0.0      # $11.2 left: under Lighter's 0.0002 BTC
+    sent = []
+    orig = hl_ex.submit
+
+    async def spy(ops):
+        sent.extend(ops)
+        return await orig(ops)
+    hl_ex.submit = spy
+    await step(ctl, clock, txf, hlf, s=0.5, n=40)                    # 20 s > legging.max_s (10 s)
+    assert not [a for a in sent if getattr(a.op, "tag", None) in ("hedge", "unwind")]
+    assert ctl.naked_usd("BTC") > 11 and ctl.tol("BTC") > ctl.naked_usd("BTC") and ctl.ledger.forced_flattens == 0
+
+
+async def test_a5_m2_a_failed_hedge_send_backs_off(tmp_path, clock):
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock)
+    tx_ex.pos_units = lambda s: 0.003 if s == "BTC" else 0.0
+    calls = []
+    orig = ctl.send
+
+    async def refuse(leg, ops, why=None, urgent=None):
+        if leg is ctl.hl:
+            calls.append(clock.t)
+            return [None] * len(ops)
+        return await orig(leg, ops, why, urgent)
+    ctl.send = refuse
+    for _ in range(20):                                              # 5 s of safety ticks
+        clock.advance(0.25)
+        txf.touch()
+        hlf.touch()
+        await ctl.safety_tick()
+    assert len(calls) == 2 and calls[1] - calls[0] >= 2.0           # at once, then 2 s later (the next: 4 s)
+
+
+async def test_a5_m3_a_trim_below_the_minimum_order_rounds_up_and_completes(tmp_path, clock):
+    from dn_fixtures import LIGHTER_SPECS, buy_through
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, make_cfg(tmp_path, profile="default"), carry=0.004,
+                                             hedge_specs=LIGHTER_SPECS)
+    await step(ctl, clock, txf, hlf)
+    clock.advance(0.4)
+    tx_ex.advance(clock.t)
+    sell_through(txf, "BTC", 79999.0)                                # a $200 slice: about 0.0025 BTC
+    await step(ctl, clock, txf, hlf, s=0.5, n=2)
+    buy_through(hlf, "BTC", 80092.0)                                 # a buyer through it: the maker hedge fills
+    await step(ctl, clock, txf, hlf, s=0.5, n=2)
+    u0 = tx_ex.pos_units("BTC")
+    assert u0 >= 0.0024 and abs(ctl.naked_usd("BTC")) < 15          # a $200 slice (floored to the step)
+    hl_ex.liq_distance_pct = lambda s: 2.9 if s == "BTC" and hl_ex.pos_units(s) else None   # 0.97 T: maker trim
+    await step(ctl, clock, txf, hlf, s=0.5, n=2)
+    assert ctl.delever and not ctl.delever["urgent"]
+    assert ctl.plans["BTC"].units == pytest.approx(u0 - 0.0003)     # 5% = $10 < the $16.8 minimum: 0.0003
+    o = tx_ex.order(ctl.work["BTC"])
+    assert o is not None and o.is_ask and o.reduce_only and o.size == pytest.approx(0.0003)
+    hl_ex.liq_distance_pct = lambda s: 3.8 if s == "BTC" and hl_ex.pos_units(s) else None
+    clock.advance(0.4)
+    tx_ex.advance(clock.t)
+    buy_through(txf, "BTC", 80000.2)                                 # the trim fills
+    await step(ctl, clock, txf, hlf, s=0.5, n=2)
+    sell_through(hlf, "BTC", 80089.0)                                # its maker hedge fills
+    await step(ctl, clock, txf, hlf, s=0.5, n=2)
+    assert ctl.delever is None and "delever_done" in [r["kind"] for r in records(tmp_path)]
+
+
+async def test_a5_m3_l1_a_trim_that_cannot_progress_never_trims_one_leg_and_is_cleared(tmp_path, clock):
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock)
+    await open_btc(ctl, clock, txf, hlf)
+    u0 = tx_ex.pos_units("BTC")
+    hl_ex.liq_distance_pct = lambda s: 2.4 if s == "BTC" and hl_ex.pos_units(s) else None
+    txf.connected = False                                            # TxFlow unreachable: nothing can trim
+    await step(ctl, clock, txf, hlf, s=10.0, n=55)                   # 550 s: maker wait, urgent, stall
+    assert tx_ex.pos_units("BTC") == pytest.approx(u0)              # no trim on either leg alone
+    kinds = [r["kind"] for r in records(tmp_path)]
+    assert "delever_urgent" in kinds and "delever_stalled" in kinds
+    assert not [r for r in records(tmp_path, "order") if r["tag"] == "unwind"]
+
+
+def test_a5_l4_a_raw_key_or_seed_phrase_under_any_other_name_is_refused(tmp_path):
+    from lbot.dn_app import check_no_wallet_key
+    key = "0x" + "ab" * 32
+    (tmp_path / ".env").write_text("TXFLOW_AGENT_PRIVATE_KEY=" + key + "\nLIGHTER_API_PRIVATE_KEY=" + "cd" * 40 + "\n",
+                                   encoding="utf-8")
+    check_no_wallet_key(tmp_path)                                    # the trading keys themselves are fine
+    for bad in ("DEPLOYER_PRIVATE_KEY=" + key, "METAMASK=" + "ab" * 32,
+                "RECOVERY=" + " ".join(["abandon"] * 11 + ["about"])):
+        (tmp_path / ".env").write_text("LIGHTER_ENV=rh\n" + bad + "\n", encoding="utf-8")
+        with pytest.raises(EnvError, match="trading keys only"):
+            check_no_wallet_key(tmp_path)
+
+
+def test_a5_l6_the_collateral_alert_clears_only_past_its_band(tmp_path, clock):
+    ctl, *_ = build_pair(tmp_path, clock)
+    ctl.tx.gross = ctl.hl.gross = lambda m: 2700.0                   # 3x: initial margin $900 on each leg
+    ctl.tx.funding_paid, ctl.hl.funding_paid = 400.0, -150.0
+    ctl._collateral_guard(clock())
+    assert ctl.collateral
+    ctl.hl.funding_paid = 1005.6 - 1000.0                            # hedge free margin 10.5%: inside the band
+    ctl._collateral_guard(clock())
+    assert ctl.collateral
+    ctl.hl.funding_paid = 1028.6 - 1000.0                            # 12.5%: clears
+    ctl._collateral_guard(clock())
+    assert ctl.collateral is None
+
+
+def test_a5_l5_the_activity_floor_respects_the_reentry_cooldown(tmp_path, clock):
+    ctl = activity_pair(tmp_path, clock)
+    ctl.plans["SOL"] = MarketPlan(0, 0.0, 0.0, clock.t - 1 * H)     # left an hour ago
+    ctl._activity(clock())
+    assert ctl.plans["SOL"].dir == 0                                 # SOL waits; a slice may go to ETH instead
+    assert all(r["to"] != "SOL" for r in records(tmp_path, "activity"))
