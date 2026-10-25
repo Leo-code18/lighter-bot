@@ -17,10 +17,16 @@ risk:
   max_order_usd: 150
   daily_loss_usd: 15       # 3% of $500: halt + cancel + flatten until 00:00 UTC; cannot be disabled
 
-# quote shape (see docs/design.md for why these numbers)
+# quote shape: the paper-run-2 choice "w5_all_g1" (docs/design.md section 10, docs/report.md section 2)
 quote:
-  half_spread_bps: 4.0
+  half_spread_bps: 5.0
   size_usd: 80
+  fast_move_bps: 1.0      # pull the threatened side when Binance moves 1 bp in 0.3 s
+  flow_k: 3.0              # pull the side a one-way burst of taker flow runs into
+  post_fill_bps: 3.0       # quote 3 bps wider on a side for 5 s after it fills
+  post_fill_s: 5.0
+limits:
+  min_batch_gap_s: 1.0
 
 # To run several parameter sets side by side on one live feed (PAPER mode only):
 # paper:
@@ -34,4 +40,4 @@ quote:
 # txflow:
 #   bot_permission_confirmed: false   # true only once the written permission exists
 #   permission_reference: ""          # who / date / subject of that email; required with the flag
-# limits: {requests_per_min: 300, reserve: 30}   # TxFlow allows 10 /exchange requests per second per IP
+# and under limits: requests_per_min: 300, reserve: 30   (TxFlow allows 10 /exchange requests per second per IP)

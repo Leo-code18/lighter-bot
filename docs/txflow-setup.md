@@ -68,13 +68,15 @@ The page can only forward an ApproveAgent message for the `.env` agent, or the r
 
 ## 4. Config and the testnet selftest
 
-1. Copy `config.example.yaml` to `config.txflow-testnet.yaml` and set:
+1. Copy `config.example.yaml` to `config.txflow-testnet.yaml`. In the copy, change these lines (edit them where they already are; do not add a second `limits:` block):
 
 ```yaml
 env: txflow_testnet
 mode: testnet
-markets: [BTC, ETH, SOL]
-limits: {requests_per_min: 300, reserve: 30}
+limits:
+  min_batch_gap_s: 1.0
+  requests_per_min: 300
+  reserve: 30
 ```
 
 2. Run the lifecycle selftest (it places one tiny post-only order 2% away from the market, then removes it):
