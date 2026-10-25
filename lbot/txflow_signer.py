@@ -78,6 +78,19 @@ class SignError(Exception):
     pass
 
 
+class _Hidden:
+    """Holds the key object; its repr never shows the key (eth_keys' own repr is the hex key)."""
+    __slots__ = ("k",)
+
+    def __init__(self, k):
+        self.k = k
+
+    def __repr__(self) -> str:
+        return "<hidden>"
+
+    __str__ = __repr__
+
+
 class AgentSigner:
     """Signs agent-flow actions. The key never leaves this object (repr hidden, no getter)."""
     __slots__ = ("_key", "address", "network", "chain_id")
@@ -85,10 +98,10 @@ class AgentSigner:
     def __init__(self, private_key_hex: str, network: str, chain_id: int):
         h = private_key_hex[2:] if private_key_hex.startswith("0x") else private_key_hex
         try:
-            self._key = keys.PrivateKey(bytes.fromhex(h))
+            self._key = _Hidden(keys.PrivateKey(bytes.fromhex(h)))
         except Exception:  # noqa: BLE001 - never echo the bad value
             raise SignError("TxFlow agent key is not a 32-byte hex private key") from None
-        self.address = self._key.public_key.to_checksum_address()
+        self.address = self._key.k.public_key.to_checksum_address()
         self.network = network
         self.chain_id = chain_id
 
@@ -96,7 +109,7 @@ class AgentSigner:
         return f"AgentSigner(address={self.address}, network={self.network}, key=<hidden>)"
 
     def sign_hash(self, h: bytes) -> dict:
-        sig = self._key.sign_msg_hash(h)
+        sig = self._key.k.sign_msg_hash(h)
         r, s, v = sig.r, sig.s, sig.v
         if s > SECP256K1_N // 2:                       # canonical low-S (the node rejects high-S)
             s = SECP256K1_N - s

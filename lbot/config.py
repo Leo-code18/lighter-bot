@@ -325,8 +325,9 @@ class SecretFilter(logging.Filter):
     def register(cls, secret: str) -> None:
         s = secret.strip()
         if len(s) >= 8:
-            cls._secrets.add(s)
-            cls._secrets.add(s[2:] if s.startswith("0x") else "0x" + s)
+            bare = s[2:] if s.startswith("0x") else s
+            for form in (s, bare, "0x" + bare):
+                cls._secrets.update((form, form.lower(), form.upper()))   # hex keys show up in either case
 
     @classmethod
     def register_token(cls, token: str, keep: int = 16) -> None:

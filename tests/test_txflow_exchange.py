@@ -212,7 +212,7 @@ async def test_rejected_post_only_and_cancel_remove_the_order(ex):
     ex.handle_account_msg(upd(8, 2, "Open", side="A", px="80010.0"))
     rep = await ex.submit([_mint(Cancel("BTC", 8))])
     assert rep.results[0].ok and ex.order(8).status == "cancelling"
-    assert ex.venue.sent[-1]["action"] == {"type": "cancelByCloid", "cancels": [{"asset": 1, "cloid": "lb8"}]}
+    assert ex.venue.sent[-1]["action"] == {"type": "cancel", "cancels": [{"a": 1, "o": 2}]}   # oid known: by oid
     ex.handle_account_msg(upd(8, 2, "Canceled", side="A"))
     assert ex.order(8) is None
 
@@ -225,8 +225,8 @@ async def test_cancel_all_lists_every_order_and_orphans_go_by_oid(ex, clock):
     rep = await ex.submit([_mint(CancelAll(None))])
     assert rep.results[0].ok
     acts = [b["action"] for b in ex.venue.sent[-2:]]
-    assert acts[0] == {"type": "cancelByCloid", "cancels": [{"asset": 1, "cloid": "lb7"}, {"asset": 1, "cloid": "lb8"}]}
-    assert acts[1] == {"type": "cancel", "cancels": [{"a": 1, "o": 999}]}
+    assert acts[0] == {"type": "cancel", "cancels": [{"a": 1, "o": 999}]}
+    assert acts[1] == {"type": "cancelByCloid", "cancels": [{"asset": 1, "cloid": "lb7"}, {"asset": 1, "cloid": "lb8"}]}
     assert all(o.status == "cancelling" for o in ex.live_orders())
 
 
@@ -311,11 +311,15 @@ async def test_unauthorised_agent_is_fatal(ex):
 async def test_stuck_cancels_back_off(ex, clock):
     await ex.submit([place(7)])
     await ex.submit([_mint(Cancel("BTC", 7))])
-    sends = []
+    sends = 0
     for _ in range(120):
         clock.advance(1.0)
-        sends += ex.stuck_cancels(clock.t)
-    assert 3 <= len(sends) <= 7
+        stuck = ex.stuck_cancels(clock.t)
+        assert ex.stuck_cancels(clock.t) == stuck            # asking does not use up the back-off ...
+        if stuck:
+            await ex.submit(stuck)                           # ... sending does
+            sends += len(stuck)
+    assert 3 <= sends <= 7
 
 
 # ------------------------------------------------------------------ fills, positions, equity
@@ -355,8 +359,12 @@ def test_venue_state_sets_equity_positions_and_liquidation(ex, txfeed, clock):
     st["assetPositions"] = []
     ex.handle_account_msg({"channel": "clearinghouseState", "data": {**st, "user": ACCT}})
     assert ex.pos_units("BTC") == 0.002                          # one disagreement may be a stale read
+    clock.advance(1.0)
     ex.handle_account_msg({"channel": "clearinghouseState", "data": {**st, "user": ACCT}})
-    assert ex.pos_units("BTC") == 0.0                            # two in a row: the venue wins
+    assert ex.pos_units("BTC") == 0.002                          # still inside the 3 s window
+    clock.advance(2.5)
+    ex.handle_account_msg({"channel": "clearinghouseState", "data": {**st, "user": ACCT}})
+    assert ex.pos_units("BTC") == 0.0                            # lasted 3 s with no fill: the venue wins
 
 
 # ------------------------------------------------------------------ startup and reconcile
@@ -387,8 +395,8 @@ async def test_start_cancels_orphans_through_the_gate_then_sets_leverage(ex):
     ex.approver = lambda op: (seen.append(op), gate(op))[1]
     await ex.start(background=False)
     acts = [(b["action"]["type"], b.get("confirm")) for b in ex.venue.sent]
-    assert acts[0] == ("cancelByCloid", "executed")
-    assert ex.venue.sent[0]["action"]["cancels"] == [{"asset": 1, "cloid": "lb17"}]   # other markets untouched
+    assert acts[0] == ("cancel", "executed")
+    assert ex.venue.sent[0]["action"]["cancels"] == [{"a": 1, "o": 4242}]               # other markets untouched
     assert seen == [Cancel("BTC", 17)]
     assert ex.order(17) is None                                  # executed: gone locally at once
     lev = [b["action"] for b in ex.venue.sent if b["action"]["type"] == "updateLeverage"]
@@ -408,18 +416,20 @@ async def test_reconcile_drops_ghosts_cancels_orphans_and_refills_missed_fills(e
                              "origSz": "0.001"}]
     ex._ws_connected = True
     ex._gap_since = clock.t - 5
+    ex._reconnected_at = clock.t - 20
     t = int(clock.t * 1000)
     ex.venue.fills = [{"tid": 50, "instrumentId": 1, "side": "A", "px": "80010.0", "sz": "0.001", "time": t - 2000,
                        "fee": "0.012", "tradeSide": "Maker"}]
     fills = []
     ex.on_fill = fills.append
     await ex.reconcile()
-    assert ex.order(8) is None                                   # gone from the venue: ghost dropped
+    assert ex.order(8) is not None                               # one miss is not proof (F12)
     assert ex.venue.sent[-1]["action"] == {"type": "cancel", "cancels": [{"a": 1, "o": 3}]}
     assert ex.order(-3).status == "cancelling"
-    assert len(fills) == 1 and fills[0].is_ask and ex._gap_since is None
+    assert len(fills) == 1 and fills[0].is_ask and ex._gap_since is not None   # userFills may lag: refill again
     await ex.reconcile()                                         # tids are remembered: no double count
-    assert len(fills) == 1
+    assert len(fills) == 1 and ex._gap_since is None
+    assert ex.order(8) is None                                   # missed twice: ghost dropped
 
 
 # ------------------------------------------------------------------ secrets

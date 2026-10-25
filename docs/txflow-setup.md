@@ -83,13 +83,17 @@ limits: {requests_per_min: 300, reserve: 30}
 .venv\Scripts\python.exe -m lbot --config config.txflow-testnet.yaml selftest
 ```
 
-All 6 checks must say PASS:
+Steps 1 to 6 must say PASS:
 - a post-only order rests;
 - modify2 changes the price and keeps the order id;
 - modify2's size is the new total;
-- cancel by client id works;
+- cancel works;
 - a crossing post-only order never rests or trades;
 - CancelAll removes everything.
+
+Step 7 joins the best bid with a tiny order and waits up to 90 s for a fill. If it fills, it checks the fill path and closes the position with a reduce-only IOC. If it does not fill, it says SKIP; run the selftest again later until step 7 has passed once.
+
+Copy the "info:" line after step 3 into the report: it tells us how TxFlow reports sizes after a modify.
 
 ## 5. Run the bot on testnet
 

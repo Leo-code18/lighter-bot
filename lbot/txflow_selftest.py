@@ -5,8 +5,11 @@ lifecycle the bot depends on, against the venue's own answers (POST /info fronte
   3. modify2's size is the new TOTAL size (the adapter adds what already filled),
   4. cancelByCloid removes it,
   5. a post-only order that would cross is refused and never trades,
-  6. CancelAll (one cancelByCloid listing every order: TxFlow has no native cancel-all) removes everything.
-One minimum-size order 2% away from the market (it cannot fill). Refuses to run on a real-money exchange.
+  6. CancelAll (one cancel action listing every order: TxFlow has no native cancel-all) removes everything,
+  7. (if the testnet book obliges within 90 s) a joined post-only bid fills, the fill arrives on the account
+     trades stream, userFills shows the same trade id and side, and a reduce-only IOC closes it again.
+Steps 1-6 use one minimum-size order 2% away from the market (it cannot fill). Refuses to run on a real-money
+exchange.
 """
 from __future__ import annotations
 
@@ -134,6 +137,11 @@ async def run_txflow_selftest(cfg: dict, factory=None, *, settle_s: float = 8.0)
         got = (await active()).get(cloid_of(c1), {})
         ok("remaining size equals the requested size", await until(size_is_total),
            f"(wanted {size2}, saw {got.get('sz')})")
+        rep = await send(Modify("BTC", c1, px1, size, False))           # shrink back
+        await asyncio.sleep(3.0)
+        row = (await active()).get(cloid_of(c1), {})
+        print(f"     info: after a shrink the venue reports origSz={row.get('origSz')} sz={row.get('sz')} "
+              f"filledAmount={row.get('filledAmount')} (the adapter does not rely on origSz)")
 
         print("4. cancelByCloid")
         rep = await send(Cancel("BTC", c1))
@@ -161,6 +169,37 @@ async def run_txflow_selftest(cfg: dict, factory=None, *, settle_s: float = 8.0)
         async def none_left():
             return not any(str(k or "").startswith("lb") for k in await active())
         ok("CancelAll removed every bot order (the kill path)", await until(none_left))
+
+        print("7. fills path (only if the testnet book fills a joined bid within 90 s; else SKIP)")
+        c4, c5 = base_cid + 4, base_cid + 5
+        vol0, pos0 = ex.book.volume(), ex.pos_units("BTC")
+        await send(Place("BTC", False, feed.books["BTC"].best_bid, size, c4))
+
+        async def filled():
+            return ex.book.volume() > vol0
+        if await until(filled, 90.0):
+            ok("the fill arrived on the account trades stream", True,
+               f"(position {pos0:+.5f} -> {ex.pos_units('BTC'):+.5f})")
+            await asyncio.sleep(5.0)
+            uf = await ex._info({"type": "userFills", "user": ex.creds.account, "accountType": ["perp"],
+                                 "startTimeMs": ex._t0_ms, "limit": 50})
+            rows = (uf or {}).get("data") or []
+            ours = [r for r in rows if int(r.get("tid", -1)) in ex._seen_tids]
+            ok("userFills shows the same trade id, as our side (B)", bool(ours) and ours[0].get("side") == "B",
+               f"({len(rows)} rows, {len(ours)} matched)")
+            if ex.live_orders():
+                await send(CancelAll(None))
+                await asyncio.sleep(2.0)
+            m = feed.books["BTC"].mid
+            await send(Place("BTC", True, sp.floor_px(m * (1 - 8 / 1e4)), sp.floor_sz(abs(ex.pos_units("BTC") - pos0)),
+                             c5, "ioc", True, "flatten"))
+
+            async def flat():
+                return abs(ex.pos_units("BTC") - pos0) < sp.step / 2
+            ok("reduce-only IOC closed it again", await until(flat, 15.0))
+        else:
+            print("  [SKIP] no fill within 90 s (testnet flow is thin); run the selftest again later")
+            await send(CancelAll(None))
         rc = 0 if all(r[1] for r in results) else 1
     finally:
         try:

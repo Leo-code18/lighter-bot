@@ -413,7 +413,8 @@ class Engine:
                                    if hasattr(a.op, "is_ask") else None,
                                    ok=r.ok, detail=r.detail, engine=self.name)
             if rep.rate_limited:
-                n = self.limiter.note_breach()
+                # Lighter's 429 is a 60 s firewall ban; TxFlow's is a per-second bucket with Retry-After
+                n = self.limiter.note_breach(rep.retry_after if rep.retry_after is not None else 60.0)
                 self.risk.note_rate_breach(n)
                 break
 

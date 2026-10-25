@@ -64,9 +64,15 @@ class TxRest:
         headers = {"Content-Type": "application/json", "x-api-version": API_VERSION}
         async with self._session.post(self.base + path, data=json.dumps(body), headers=headers) as r:
             if r.status == 429:
+                try:
+                    ra = max(0.0, float(r.headers.get("Retry-After") or 1.0))
+                except ValueError:
+                    ra = 1.0
                 if self.limiter is not None:
-                    self.limiter.note_breach(float(r.headers.get("Retry-After", 60) or 60))
-                raise TxRest.RateLimited(f"429 on {path}")
+                    self.limiter.note_breach(ra)
+                exc = TxRest.RateLimited(f"429 on {path}")
+                exc.retry_after = ra                  # a TxFlow 429 is a per-second bucket, not a firewall ban
+                raise exc
             d = await r.json(content_type=None)
             if raw:
                 return r.status, d
@@ -234,6 +240,7 @@ class TxFlowFeed:
             try:
                 async with websockets.connect(self.env.ws, max_size=None, ping_interval=None) as ws:
                     self.connected = True
+                    self.last_msg = self.clock()          # a fresh socket gets its own 20 s of grace
                     backoff = 1.0
                     for b in self.books.values():
                         b.reset()

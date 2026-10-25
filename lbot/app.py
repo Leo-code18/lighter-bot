@@ -91,6 +91,10 @@ class App:
         mutex = singleton.BOT[mode] + (f"-{cfg['env']}" if mode == "paper" else "")
         if not singleton.acquire(mutex, fail_closed=(mode != "paper")):
             raise EnvError(f"another {mode} bot is already running on this machine (named mutex held)")
+        # the delta-neutral pair bot also trades TxFlow (its mutex: dn_app.DN_BOT); two bots on one TxFlow
+        # account would cancel each other's orders as orphans and adopt each other's positions
+        if mode != "paper" and env.venue == "txflow" and singleton.held_elsewhere(f"Global\\lbot-dn-{mode}-bot"):
+            raise EnvError(f"the delta-neutral pair bot is running in {mode} mode: one bot per TxFlow account")
         readonly = bool(mode == "paper" and cfg["paper"]["readonly_ws"])
         if env.venue == "txflow":
             from .txflow_marketdata import TxFlowFeed, TxRest, load_specs_txflow

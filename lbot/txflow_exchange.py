@@ -2,7 +2,7 @@
 
 Same port and the same safety properties as LighterExchange (tests/test_txflow_exchange.py):
   * submit() takes only Approved ops, so every order has been through RiskManager.approve(); internal
-    cancels (orphans at startup and in reconcile) go through the same approver;
+    cancels (orphans at startup, in reconcile and in the final sweep, stuck cancels) go through the same approver;
   * a real-money env is refused unless mode is live AND live_ok (set only on the gated live path) AND
     `txflow.bot_permission_confirmed` with a `permission_reference` (TxFlow Terms 3.1(l): bots need written
     permission). That is the third check; config.check_live_gate is the first;
@@ -13,15 +13,19 @@ Same port and the same safety properties as LighterExchange (tests/test_txflow_e
 TxFlow facts this relies on (docs.txflow.com, read 25 Oct 2026):
   * one /exchange status per action, and "success" means accepted by CONSENSUS, not executed: whether an
     order rested, filled, or was rejected (a post-only that would cross) comes only from orderUpdates or
-    frontendOpenOrders. So a place stays `pending` until orderUpdates names its oid;
+    frontendOpenOrders. So a place stays `pending` until orderUpdates names its oid, and a modify keeps the
+    old price counted (LiveOrder.alt) until an update shows the new one;
   * nonces are millisecond timestamps, unique per signer: we send strictly increasing ones;
-  * there is no native cancel-all and no order expiry on perps (no dead-man switch): CancelAll is one
-    cancelByCloid action listing every order, and an order rests until cancelled. A bot that dies leaves
-    its quotes up until the supervisor restarts it (startup cancels orphans) or a human cancels them;
-  * modify2 needs the venue's oid and keeps queue priority; a rate-limited (429) action did not execute;
+  * there is no native cancel-all and no order expiry on perps (no dead-man switch): CancelAll is one cancel
+    action listing every order (split per order if the venue refuses the batch), the venue is re-read every
+    5 s while halted, and stop() sweeps whatever is still resting. A bot that dies leaves its quotes up until
+    the supervisor restarts it (startup cancels orphans) or a human cancels them;
+  * modify2 needs the venue's oid, keeps queue priority, and takes the new TOTAL size; whether it re-checks
+    post-only is not documented, so a modify that would land at the touch is sent as a cancel instead;
+  * /exchange allows 10 requests/s per IP (we keep to 8/s); a 429 did not execute and carries Retry-After;
     a timeout or 5xx is an unknown outcome, resolved by reading, never by guessing;
-  * fills come from the account's own trades (users = [taker, maker], tid), gaps are refilled from
-    userFills by tid; positions and equity from clearinghouseState (WS push + REST every reconcile_s).
+  * fills come from the account's own trades (users = [taker, maker], tid), gaps are refilled from userFills
+    by tid; positions and equity from clearinghouseState (WS push + REST every reconcile_s).
 """
 from __future__ import annotations
 
@@ -53,6 +57,7 @@ OPEN = {"Open", "PartialFilled"}
 FATAL_TEXT = ("is not authorized by any account", "not in whitelist", "please deposit first",
               "no trading account", "blacklisted", "exchange is not allowed", "not authorized for this channel")
 CLOID_PREFIX = "lb"
+NEAR_TOUCH_BPS = 0.5          # a modify this close to the opposite best goes out as a cancel (post-only safety)
 
 
 def _f(x, default=0.0) -> float:
@@ -68,8 +73,11 @@ def cloid_of(cid: int) -> str:
 
 
 def cid_of(cloid) -> int | None:
-    if isinstance(cloid, str) and cloid.startswith(CLOID_PREFIX) and cloid[len(CLOID_PREFIX):].isdigit():
-        return int(cloid[len(CLOID_PREFIX):])
+    """Our cloids only, in canonical form ('lb007' is not ours: it would map onto 'lb7')."""
+    if isinstance(cloid, str) and cloid.startswith(CLOID_PREFIX):
+        s = cloid[len(CLOID_PREFIX):]
+        if s.isdigit() and str(int(s)) == s and int(s) > 0:
+            return int(s)
     return None
 
 
@@ -108,31 +116,41 @@ class TxFlowExchange(Exchange):
         self.rest_equity: float | None = None
         self._rest_mark: dict[str, float] = {}
         self._rest_pos: dict[str, float] = {}
-        self._rest_at = 0.0
-        self._mismatch: dict[str, int] = {}
+        self._rest_at = 0.0                           # when the last USABLE accountValue arrived
+        self._mismatch_since: dict[str, float] = {}
+        self._last_fill_at: dict[str, float] = {}
+        self._miss: dict[int, int] = {}               # consecutive reconciles an order was not listed
         self._fills_since_poll: list[tuple[str, float, float]] = []
         self.fatal: str | None = None
         self.approver: Callable | None = None         # risk.approve: internal cancels go through it too
         self.halt_check: Callable[[], tuple | None] | None = None
         self.max_approval_age_s = 2.0
-        self.send_timeout_s = 10.0
+        self.send_timeout_s = 4.0
+        self.confirm_timeout_s = 12.0                 # confirm=executed waits for execution (startup only)
         self.info_lim = SlidingWindow(600)             # /info allows 50/s per IP; we stay far below
+        self.ex_lim = SlidingWindow(8, window=1.0)     # /exchange allows 10/s per IP, shared with other clients
+        self._retry_after = 1.0
         self._lock = asyncio.Lock()
         self._last_nonce = 0
         self._seen_tids: set[int] = set()
-        self._t0_ms = int(clock() * 1000)              # trades before this run are history
+        self._t0_ms = int(clock() * 1000)              # trades before this run are history (venue time at start)
         self._gap_since: float | None = None           # account WS was down from here: refill fills
+        self._gap_refills = 0
+        self._reconnected_at = 0.0
+        self._last_rx_wall = 0.0
+        self._warned: set = set()
         self._ws_connected = False
         self._ws_up = asyncio.Event()
         self._ws_task: asyncio.Task | None = None
         self._poll_task: asyncio.Task | None = None
         self._stop = False
+        self._started = False
         self.errors = 0
         self.agent_address: str | None = None
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self, background: bool = True) -> None:
-        """Check the agent and the account, read state, cancel orphans, set leverage, then
+        """Check the agent, the account and the clock, read state, cancel orphans, set leverage, then
         (background=True) start the account WebSocket and the reconcile loop."""
         if self.rest is None:
             self.rest = TxRest(self.env.rest)
@@ -151,12 +169,22 @@ class TxFlowExchange(Exchange):
                             "TXFLOW_ACCOUNT_ADDRESS: wrong agent key or wrong account in .env")
         await self._check_eligible()
         st = await self._info({"type": "clearinghouseState", "user": self.creds.account, "accountType": "perp"})
-        self._ingest_state(st or {}, first=True)
+        st = st or {}
+        vt = st.get("time")
+        if vt:
+            skew = abs(self.clock() - float(vt) / 1000.0)
+            if skew > 20:
+                raise SignError(f"this computer's clock is {skew:.0f} s off TxFlow's: fix the Windows clock first")
+            self._t0_ms = int(vt)                     # fills are judged against the venue's clock, not ours
+        if any(str(ap.get("type") or "").lower() == "hedge" for ap in st.get("assetPositions") or []):
+            raise SignError("the TxFlow account is in hedge position mode: the bot needs one-way mode")
+        self._ingest_state(st, first=True)
         log.info("txflow account %s...%s on %s ok (agent %s...%s), equity %s", self.creds.account[:6],
                  self.creds.account[-4:], self.env.name, self.signer.address[:6], self.signer.address[-4:],
                  self.rest_equity)
         await self._clear_orphans()
         await self._ensure_leverage()
+        self._started = True
         if not background:
             self._ws_connected = True
             self._ws_up.set()
@@ -174,8 +202,29 @@ class TxFlowExchange(Exchange):
             if t:
                 t.cancel()
         await asyncio.gather(*(t for t in (self._ws_task, self._poll_task) if t), return_exceptions=True)
+        if self._started and self.approver is not None and self.rest is not None:
+            try:
+                await asyncio.wait_for(self.sweep(), 15.0)
+            except Exception as e:  # noqa: BLE001 - best effort; the next start cancels orphans too
+                log.warning("txflow final sweep failed (%r): check the TxFlow app for resting orders", e)
         if self._own_rest and self.rest is not None:
             await self.rest.close()
+
+    async def sweep(self) -> int:
+        """Read the venue and cancel everything still resting on our markets (TxFlow orders never expire)."""
+        rows = await self._open_orders()
+        cids = []
+        for r in rows:
+            c = self._cid_for_row(r)
+            if c is None:
+                c = self._register_venue_order(r)
+            if c is not None and c in self.orders:
+                cids.append(c)
+        if cids:
+            log.warning("final sweep: cancelling %d order(s) still on TxFlow", len(cids))
+            ops = [self._approve(Cancel(self.orders[c].symbol, c)) for c in cids]
+            await self._send_group("cancel", ops, SubmitReport(), confirm=True)
+        return len(cids)
 
     async def _check_eligible(self) -> None:
         """accountStatus is a pre-check, not the authority (/exchange is): a refusal stops us with a
@@ -222,6 +271,8 @@ class TxFlowExchange(Exchange):
         return abs(m - lp) / m * 100.0
 
     def healthy(self) -> bool:
+        """False (quotes pulled) when the account stream is down, equity is older than 2 minutes, or the
+        venue refused the agent/account."""
         return self._ws_connected and self.clock() - self._rest_at < 120 and self.fatal is None
 
     # ------------------------------------------------------------------ requests
@@ -238,13 +289,18 @@ class TxFlowExchange(Exchange):
     async def _post_action(self, action: dict, *, confirm: bool = False) -> tuple[str, str, int | None]:
         """Sign and send one action. Returns (kind, detail, code); kind is ok | rejected | rate | nonce |
         unknown. Only `ok` and `unknown` may have executed."""
+        if not await self.ex_lim.acquire(1, max_wait=3.0):
+            self._retry_after = 1.0
+            return "rate", "local /exchange budget busy", None
         body = self.signer.envelope(action, self._next_nonce())
         body["signatureChainId"] = None
         if confirm:
             body["confirm"] = "executed"
         try:
-            status, d = await asyncio.wait_for(self.rest.post("/exchange", body, raw=True), self.send_timeout_s)
-        except TxRest.RateLimited:
+            status, d = await asyncio.wait_for(self.rest.post("/exchange", body, raw=True),
+                                               self.confirm_timeout_s if confirm else self.send_timeout_s)
+        except TxRest.RateLimited as e:
+            self._retry_after = float(getattr(e, "retry_after", 1.0) or 1.0)
             return "rate", "429", 429
         except asyncio.CancelledError:
             raise
@@ -262,6 +318,7 @@ class TxFlowExchange(Exchange):
         code = d.get("code")
         low = msg.lower()
         if "rate limit" in low:
+            self._retry_after = 1.0
             return "rate", msg[:120], code
         if "nonce" in low:
             return "nonce", msg[:120], code
@@ -272,7 +329,9 @@ class TxFlowExchange(Exchange):
 
     # ------------------------------------------------------------------ submit
     def stuck_cancels(self, now: float, after_s: float = 4.0) -> list[Approved]:
-        """Per-order cancels for orders still alive after a cancel; 4 s, then doubling up to 60 s per order."""
+        """Per-order cancels for orders still alive after a cancel; 4 s, then doubling up to 60 s per order.
+        Pure: the timer and the try count only move when a cancel is actually sent (_mark_pending), so a
+        tick that cannot send (budget, back-off) does not use up the back-off."""
         out: list[Approved] = []
         for o in self.orders.values():
             if o.status != "cancelling" or o.cancel_at is None:
@@ -280,8 +339,6 @@ class TxFlowExchange(Exchange):
             tries = getattr(o, "_cancel_tries", 0)
             wait = after_s if o.cancel_at == 0.0 else min(60.0, after_s * (2 ** tries))
             if now - o.cancel_at > wait:
-                o.cancel_at = now
-                o._cancel_tries = tries + 1                     # type: ignore[attr-defined]
                 out.append(self._approve(Cancel(o.symbol, o.cid)))
         return out
 
@@ -290,8 +347,19 @@ class TxFlowExchange(Exchange):
             raise RuntimeError("TxFlowExchange.approver (risk.approve) is not wired")
         return self.approver(op)
 
+    def _near_touch(self, lo: LiveOrder, price: float) -> bool:
+        bk = self.feed.books.get(lo.symbol)
+        if bk is None:
+            return True
+        m = NEAR_TOUCH_BPS / 1e4
+        if lo.is_ask:
+            bb = bk.best_bid
+            return bb is None or price <= bb * (1 + m)
+        ba = bk.best_ask
+        return ba is None or price >= ba * (1 - m)
+
     async def submit(self, ops: list[Approved]) -> SubmitReport:
-        """Consecutive ops of one kind share one action (orders: one `order`, cancels: one cancelByCloid);
+        """Consecutive ops of one kind share one action (orders: one `order`, cancels: one cancel action);
         every modify is its own modify2. Actions go out in the order given."""
         self.require_approved(ops)
         rep = SubmitReport(requests_used=0)
@@ -308,10 +376,15 @@ class TxFlowExchange(Exchange):
                 results[i] = OpResult(False, "unknown-order")           # already gone: harmless
                 continue
             elif isinstance(op, Modify):
-                if self.orders[op.cid].exch_id is None:
+                lo = self.orders[op.cid]
+                if lo.exch_id is None:
                     results[i] = OpResult(False, "no-order-id-yet")      # orderUpdates has not named it
                     continue
-                kind = "modify"
+                if self._near_touch(lo, op.price):
+                    # modify2 may not re-check post-only: never amend into the touch, take the quote down
+                    a, kind = self._approve(Cancel(op.symbol, op.cid)), "cancel"
+                else:
+                    kind = "modify"
             elif isinstance(op, Cancel):
                 kind = "cancel"
             elif isinstance(op, Place):
@@ -360,9 +433,25 @@ class TxFlowExchange(Exchange):
             it = iter(res)
             return [r if r is not None else next(it) for r in results]
 
+    def _cancel_targets(self, chunk: list[Approved]) -> tuple[dict, dict]:
+        """({(asset, oid): op idx}, {(asset, cloid): op idx}): cancel by the venue's oid when we know it,
+        by our cloid while the order is still unconfirmed."""
+        by_oid: dict[tuple[int, int], set[int]] = {}
+        by_cloid: dict[tuple[int, str], set[int]] = {}
+        for i, a in enumerate(chunk):
+            op = a.op
+            targets = ([o for o in self.orders.values() if op.symbol is None or o.symbol == op.symbol]
+                       if isinstance(op, CancelAll) else [self.orders[op.cid]] if op.cid in self.orders else [])
+            for o in targets:
+                asset = self.specs[o.symbol].market_id
+                if o.exch_id is not None:
+                    by_oid.setdefault((asset, o.exch_id), set()).add(i)
+                elif o.cid > 0:
+                    by_cloid.setdefault((asset, cloid_of(o.cid)), set()).add(i)
+        return by_oid, by_cloid
+
     def _build(self, kind: str, chunk: list[Approved]) -> list[tuple[dict, list[int]]]:
-        """[(action, indices of the ops it carries)]. A cancel group can need two actions: cancelByCloid for
-        our orders and cancel-by-oid for orphans that carry no cloid of ours."""
+        """[(action, indices of the ops it carries)]."""
         if kind == "place":
             bodies = []
             for a in chunk:
@@ -374,31 +463,41 @@ class TxFlowExchange(Exchange):
             return [(order_action(bodies), list(range(len(chunk))))]
         if kind == "modify":
             # modify2 takes the new TOTAL size and keeps what already filled; Modify.size is the size we
-            # want resting, so total = filled so far + wanted remainder
+            # want resting, so total = filled so far + wanted remainder. `filled` comes from our own record
+            # of the total we last sent (orig_size) minus the venue's remainder, corrected by the venue's
+            # filledAmount on every reconcile: it does not depend on what origSz means after a modify2
             op = chunk[0].op
             lo = self.orders[op.cid]
             sp = self.specs[lo.symbol]
             filled = max(0.0, lo.orig_size - lo.size)
             return [(modify_action(lo.exch_id, fmt_decimal(op.price, sp.price_dec),
                                    fmt_decimal(filled + op.size, sp.size_dec)), [0])]
-        by_cloid: dict[tuple[int, str], set[int]] = {}
-        by_oid: dict[tuple[int, int], set[int]] = {}
-        for i, a in enumerate(chunk):
-            op = a.op
-            targets = ([o for o in self.orders.values() if op.symbol is None or o.symbol == op.symbol]
-                       if isinstance(op, CancelAll) else [self.orders[op.cid]] if op.cid in self.orders else [])
-            for o in targets:
-                asset = self.specs[o.symbol].market_id
-                if o.cid > 0:
-                    by_cloid.setdefault((asset, cloid_of(o.cid)), set()).add(i)
-                elif o.exch_id is not None:
-                    by_oid.setdefault((asset, o.exch_id), set()).add(i)
+        by_oid, by_cloid = self._cancel_targets(chunk)
         out = []
-        if by_cloid:
-            out.append((cancel_by_cloid_action(list(by_cloid)), sorted(set().union(*by_cloid.values()))))
         if by_oid:
             out.append((cancel_action(list(by_oid)), sorted(set().union(*by_oid.values()))))
+        if by_cloid:
+            out.append((cancel_by_cloid_action(list(by_cloid)), sorted(set().union(*by_cloid.values()))))
         return out
+
+    async def _post_with_retries(self, action: dict, kind: str, confirm: bool) -> tuple[str, str, int | None]:
+        """One action: a nonce rejection is re-signed once; a cancel that meets a 429 waits Retry-After
+        (at most 2 s) and tries again, up to 3 times, because a kill must not wait for the engine's back-off."""
+        nonce_retry, rate_retry = True, 3 if kind == "cancel" else 0
+        while True:
+            try:
+                res, detail, code = await self._post_action(action, confirm=confirm)
+            except SignError as e:
+                return "rejected", f"sign-error:{e}"[:120], None
+            if res == "nonce" and nonce_retry:
+                nonce_retry = False
+                log.warning("txflow nonce rejected (%s): re-signing once with a fresh nonce", detail)
+                continue
+            if res == "rate" and rate_retry > 0:
+                rate_retry -= 1
+                await asyncio.sleep(min(2.0, max(0.2, self._retry_after)))
+                continue
+            return res, detail, code
 
     async def _send_locked(self, kind: str, chunk: list[Approved], rep: SubmitReport,
                            confirm: bool) -> list[OpResult]:
@@ -412,18 +511,17 @@ class TxFlowExchange(Exchange):
         self._mark_pending(chunk)
         out: list[OpResult | None] = [None] * len(chunk)
         for action, idx in actions:
-            for attempt in (1, 2):
-                rep.requests_used += 1
-                try:
-                    res, detail, code = await self._post_action(action, confirm=confirm)
-                except SignError as e:
-                    res, detail, code = "rejected", f"sign-error:{e}"[:120], None
-                if res == "nonce" and attempt == 1:
-                    log.warning("txflow nonce rejected (%s): re-signing once with a fresh nonce", detail)
-                    continue
-                break
+            rep.requests_used += 1
+            res, detail, code = await self._post_with_retries(action, kind, confirm)
+            entries = action.get("cancels") or []
+            if kind == "cancel" and res == "rejected" and len(entries) > 1:
+                # the venue may refuse a whole batch for one bad entry (an order that is already gone):
+                # fall back to one cancel per order so the others still go
+                res, detail, code = await self._cancel_one_by_one(action, rep, confirm)
             part = [chunk[i] for i in idx]
             if res == "ok":
+                if kind == "modify":
+                    self._keep_alt(part)       # accepted is not executed: count the old price until confirmed
                 r = OpResult(True, "accepted")
             elif res == "unknown":
                 self._keep_alt(part)
@@ -432,6 +530,7 @@ class TxFlowExchange(Exchange):
                 r = OpResult(True, "unknown-outcome")
             elif res == "rate":
                 rep.rate_limited = True
+                rep.retry_after = self._retry_after
                 self._unmark(part)
                 r = OpResult(False, "rate-limited", code)
             else:
@@ -445,9 +544,19 @@ class TxFlowExchange(Exchange):
                 break
         return [r if r is not None else OpResult(False, "skipped-after-error") for r in out]
 
+    async def _cancel_one_by_one(self, action: dict, rep: SubmitReport, confirm: bool) -> tuple[str, str, int | None]:
+        worst = ("ok", "accepted", 0)
+        for e in action["cancels"]:
+            single = {"type": action["type"], "cancels": [e]}
+            rep.requests_used += 1
+            res, detail, code = await self._post_with_retries(single, "cancel", confirm)
+            if res != "ok" and worst[0] in ("ok", "unknown"):
+                worst = (res, detail, code)
+        return worst
+
     def _keep_alt(self, chunk: list[Approved]) -> None:
-        """After an unconfirmed modify the venue holds either the old or the new price: the risk gate
-        counts both (LiveOrder.alt) until orderUpdates or reconcile settles it."""
+        """After a modify that is not yet confirmed the venue holds either the old or the new price: the risk
+        gate counts both (LiveOrder.alt) until an orderUpdate shows the new price, or reconcile settles it."""
         for a in chunk:
             if isinstance(a.op, Modify):
                 o = self.orders.get(a.op.cid)
@@ -478,6 +587,9 @@ class TxFlowExchange(Exchange):
                         if o.status != "cancelling":
                             o._prev_status = o.status                 # type: ignore[attr-defined]
                             o.status = "cancelling"
+                            o._cancel_tries = 0                       # type: ignore[attr-defined]
+                        else:
+                            o._cancel_tries = getattr(o, "_cancel_tries", 0) + 1   # type: ignore[attr-defined]
                         o.cancel_at = now
 
     def _unmark(self, chunk: list[Approved]) -> None:
@@ -491,6 +603,7 @@ class TxFlowExchange(Exchange):
                 if o and hasattr(o, "_prev"):
                     o.price, o.size = o._prev                          # type: ignore[attr-defined]
                     o.orig_size = getattr(o, "_prev_orig", o.orig_size)
+                    o.alt = None
             elif isinstance(op, Cancel):
                 # never back to `open`: stuck_cancels() re-sends in 4 s, or reconcile drops a gone order
                 o = self.orders.get(op.cid)
@@ -502,30 +615,52 @@ class TxFlowExchange(Exchange):
                         o.cancel_at = 0.0
 
     # ------------------------------------------------------------------ account state
+    def _sym_of(self, *vals) -> str | None:
+        """Instrument id (int or numeric string) first, then a display name ('BTC-USDC', 'BTC')."""
+        for v in vals:
+            if v is None or v == "":
+                continue
+            try:
+                return self.by_id.get(int(v))
+            except (TypeError, ValueError):
+                pass
+            base = str(v).upper().split("-")[0].split("/")[0]
+            if base in self.specs:
+                return base
+        return None
+
+    def _warn_once(self, key, msg: str, *args) -> None:
+        if key not in self._warned:
+            self._warned.add(key)
+            log.warning(msg, *args)
+
     def _ingest_state(self, st: dict, first: bool = False) -> None:
-        """clearinghouseState (REST or WS push): equity, positions, liquidation prices, leverage."""
-        ms = st.get("marginSummary") or {}
-        eq = ms.get("accountValue")
-        if eq not in (None, ""):
-            self.rest_equity = _f(eq, self.rest_equity)
-        self._rest_at = self.clock()
-        self._rest_pos, self._rest_mark = {}, {}
-        self._fills_since_poll = []
+        """clearinghouseState (REST or WS push): equity, positions, liquidation prices, leverage. Equity and
+        its mark baseline only move on a usable accountValue; healthy() goes False when it gets old."""
+        raw = (st.get("marginSummary") or {}).get("accountValue")
+        eq = _f(raw, None) if raw not in (None, "") else None
+        fresh = eq is not None
+        if fresh:
+            self.rest_equity = eq
+            self._rest_at = self.clock()
+            self._rest_pos, self._rest_mark = {}, {}
+            self._fills_since_poll = []
+        else:
+            self._warn_once(("noeq", str(raw)[:20]), "txflow clearinghouseState without a usable accountValue "
+                            "(%r): equity not refreshed", raw)
         seen = set()
         for ap in st.get("assetPositions") or []:
             p = ap.get("position") or {}
-            try:
-                sym = self.by_id.get(int(p.get("asset")))
-            except (TypeError, ValueError):
-                sym = None
+            sym = self._sym_of(p.get("asset"), p.get("coin"))
             if sym is None:
                 continue
             seen.add(sym)
             units = _f(p.get("szi"))
-            self._rest_pos[sym] = units
-            m = self.feed.books[sym].mid
-            if m:
-                self._rest_mark[sym] = m
+            if fresh:
+                self._rest_pos[sym] = units
+                m = self.feed.books[sym].mid
+                if m:
+                    self._rest_mark[sym] = m
             lp = _f(p.get("liquidationPx"))
             if lp > 0:
                 self.liq_price[sym] = lp
@@ -533,7 +668,7 @@ class TxFlowExchange(Exchange):
                 self.liq_price.pop(sym, None)
             lev = (p.get("leverage") or {}).get("value")
             if lev:
-                self.leverage[sym] = int(lev)
+                self.leverage[sym] = int(_f(lev))
             self._adopt_position(sym, units, first)
         for s in self.specs:
             if s not in seen:
@@ -541,39 +676,71 @@ class TxFlowExchange(Exchange):
                 self._adopt_position(s, 0.0, first)          # closed positions are not listed
 
     def _adopt_position(self, sym: str, units: float, first: bool) -> None:
-        """Our fills are applied as they stream in, so one disagreement can be a read that predates a fill;
-        a second one in a row means our view is wrong and the venue wins."""
-        if abs(self.positions.get(sym, 0.0) - units) > self.specs[sym].step * 0.5:
-            self._mismatch[sym] = self._mismatch.get(sym, 0) + 1
-            if not first:
-                log.warning("position mismatch %s: ours %.6f vs venue %.6f (%d)", sym,
-                            self.positions.get(sym, 0.0), units, self._mismatch[sym])
-            if self._mismatch[sym] >= 2 or first:
-                self.positions[sym] = units
-                self._mismatch[sym] = 0
-        else:
-            self._mismatch[sym] = 0
+        """Our fills are applied as they stream in, so a read can predate or postdate a fill we have. The
+        venue wins once a disagreement has lasted 3 s with no fill of that market in between."""
+        now = self.clock()
+        if abs(self.positions.get(sym, 0.0) - units) <= self.specs[sym].step * 0.5:
+            self._mismatch_since.pop(sym, None)
+            return
+        if first:
+            self.positions[sym] = units
+            self._mismatch_since.pop(sym, None)
+            return
+        since = self._mismatch_since.get(sym)
+        if since is None or self._last_fill_at.get(sym, -1.0) >= since:
+            self._mismatch_since[sym] = now
+            return
+        if now - since >= 3.0:
+            log.warning("position mismatch %s for %.1f s: ours %.6f, venue %.6f: adopting the venue's", sym,
+                        now - since, self.positions.get(sym, 0.0), units)
+            self.positions[sym] = units
+            self._mismatch_since.pop(sym, None)
 
     async def _open_orders(self) -> list[dict]:
-        d = await self._info({"type": "frontendOpenOrders", "user": self.creds.account, "limit": 200})
-        return [o for o in (d or []) if isinstance(o, dict)]
+        rows: list[dict] = []
+        for page in range(5):
+            d = await self._info({"type": "frontendOpenOrders", "user": self.creds.account, "limit": 200,
+                                  "offset": page * 200})
+            if not isinstance(d, list):
+                raise TxRest.Error(f"frontendOpenOrders answered {type(d).__name__}, not a list")
+            rows += [o for o in d if isinstance(o, dict)]
+            if len(d) < 200:
+                break
+        return rows
+
+    def _cid_for_row(self, row: dict) -> int | None:
+        try:
+            oid = int(row.get("oid", 0) or 0)
+        except (TypeError, ValueError):
+            return None
+        c = self.by_oid.get(oid)
+        if c is None:
+            c = cid_of(row.get("cloid"))
+        return c if c is not None and c in self.orders else None
 
     def _register_venue_order(self, row: dict) -> int | None:
         """Track an order we did not place in this run (a previous run's, or one placed by hand) so it can be
         cancelled through the gate: our own cloid keeps its cid, anything else gets cid = -oid."""
+        sym = self._sym_of(row.get("asset"), row.get("coin"))
         try:
-            sym = self.by_id.get(int(row.get("asset", -1)))
             oid = int(row.get("oid", 0) or 0)
         except (TypeError, ValueError):
             return None
         if sym is None or not oid:
             return None                      # other markets are not ours to touch
+        if row.get("isTrigger") or row.get("isPositionTpsl"):
+            self._warn_once(("trig", oid), "TxFlow trigger/TP-SL order %s on %s is not managed by the bot: "
+                            "cancel it in the TxFlow app", oid, sym)
+            return None
         cid = cid_of(row.get("cloid")) or -oid
         now = self.clock()
+        sz = _f(row.get("sz"))
+        filled = _f(row.get("filledAmount"), None)
         self.orders[cid] = LiveOrder(cid=cid, symbol=sym, is_ask=(row.get("side") == "A"),
-                                     price=_f(row.get("limitPx")), size=_f(row.get("sz")),
-                                     orig_size=_f(row.get("origSz")), created=now, modified=now, status="open",
-                                     exch_id=oid, reduce_only=bool(row.get("reduceOnly")))
+                                     price=_f(row.get("limitPx")), size=sz,
+                                     orig_size=(filled + sz) if filled is not None else _f(row.get("origSz"), sz),
+                                     created=now, modified=now, status="open", exch_id=oid,
+                                     reduce_only=bool(row.get("reduceOnly")))
         self.by_oid[oid] = cid
         return cid
 
@@ -612,13 +779,22 @@ class TxFlowExchange(Exchange):
                 log.warning("txflow leverage %s not set (%s: %s)", sym, res, detail)
 
     async def _poll_loop(self) -> None:
+        """Reconcile every reconcile_s; every 5 s while halted (TxFlow orders never expire, so a halt
+        re-reads the venue); within 10 s when an order stays unconfirmed; and after an account-stream gap."""
         every = float(self.cfg["limits"]["reconcile_s"])
         last = self.clock()
         while not self._stop:
             await asyncio.sleep(1.0)
-            if self.clock() - last < every and not (self._gap_since is not None and self._ws_connected):
+            now = self.clock()
+            gap = self._gap_since is not None and self._ws_connected
+            due = (now - last >= every
+                   or (self.halt_check is not None and bool(self.halt_check()) and now - last >= 5.0)
+                   or (gap and (self._gap_refills == 0 or now - last >= 15.0))
+                   or (now - last >= 10.0 and any(o.status == "pending" and now - o.created > 8.0
+                                                  for o in self.orders.values())))
+            if not due:
                 continue
-            last = self.clock()
+            last = now
             try:
                 await self.reconcile()
             except asyncio.CancelledError:
@@ -637,32 +813,35 @@ class TxFlowExchange(Exchange):
         seen: set[int] = set()
         orphans: list[int] = []
         for row in rows:
-            try:
-                oid = int(row.get("oid", 0) or 0)
-                sym = self.by_id.get(int(row.get("asset", -1)))
-            except (TypeError, ValueError):
+            if row.get("isTrigger") or row.get("isPositionTpsl"):
+                self._register_venue_order(row)               # warns once; never managed
                 continue
-            if sym is None or not oid:
-                continue
-            cid = cid_of(row.get("cloid")) or self.by_oid.get(oid)
-            lo = self.orders.get(cid) if cid is not None else None
-            if lo is None:
+            cid = self._cid_for_row(row)
+            if cid is None:
                 c = self._register_venue_order(row)
                 if c is not None:
                     orphans.append(c)
                 continue
+            lo = self.orders[cid]
             seen.add(cid)
+            oid = int(row.get("oid", 0) or 0)
             lo.exch_id = oid
             self.by_oid[oid] = cid
             if lo.status in ("open", "pending") and now - lo.modified > 5:
                 lo.price = _f(row.get("limitPx"), lo.price)
                 lo.size = _f(row.get("sz"), lo.size)
-                lo.orig_size = _f(row.get("origSz"), lo.orig_size)
+                filled = _f(row.get("filledAmount"), None)
+                if filled is not None:
+                    lo.orig_size = filled + lo.size
                 lo.alt = None
                 lo.status = "open"
         for cid, lo in list(self.orders.items()):
             if cid in seen or cid in orphans:
+                self._miss.pop(cid, None)
                 continue
+            self._miss[cid] = self._miss.get(cid, 0) + 1
+            if self._miss[cid] < 2:
+                continue                                      # one empty or short answer is not proof
             if lo.status != "pending" and now - lo.modified > 15:
                 log.warning("order %s (%s) not on TxFlow any more: dropping it locally", cid, lo.symbol)
                 self._drop(cid)
@@ -675,39 +854,50 @@ class TxFlowExchange(Exchange):
         if self._gap_since is not None and self._ws_connected:
             since = self._gap_since
             await self._refill_fills(since)
-            if self._gap_since == since:
+            if self.clock() - self._reconnected_at >= 15.0:
+                self._gap_refills += 1                        # userFills can lag: two late refills close it
+            if self._gap_refills >= 2 and self._gap_since == since:
                 self._gap_since = None
 
     async def _refill_fills(self, since: float) -> None:
         start = max(self._t0_ms, int((since - 10.0) * 1000))
-        d = await self._info({"type": "userFills", "user": self.creds.account, "accountType": ["perp"],
-                              "startTimeMs": start, "limit": 2000})
-        rows = (d or {}).get("data") if isinstance(d, dict) else d
+        rows: list[dict] = []
+        for page in range(10):
+            d = await self._info({"type": "userFills", "user": self.creds.account, "accountType": ["perp"],
+                                  "startTimeMs": start, "limit": 2000, "offset": page * 2000})
+            part = (d or {}).get("data") if isinstance(d, dict) else d
+            rows += [r for r in (part or []) if isinstance(r, dict)]
+            if not (isinstance(d, dict) and d.get("hasMore")):
+                break
         n = 0
-        for r in sorted(rows or [], key=lambda r: int(r.get("time", 0) or 0)):
+        for r in sorted(rows, key=lambda r: int(r.get("time", 0) or 0)):
             n += self._ingest_fill_row(r)
         if n:
             log.warning("recovered %d fill(s) missed while the account WebSocket was down", n)
 
     def _drop(self, cid: int) -> None:
         lo = self.orders.pop(cid, None)
+        self._miss.pop(cid, None)
         if lo is not None and lo.exch_id is not None:
             self.by_oid.pop(lo.exch_id, None)
 
     # ------------------------------------------------------------------ account websocket
     def handle_account_msg(self, msg: dict) -> None:
         ch, data = msg.get("channel"), msg.get("data")
-        if ch == "orderUpdates":
-            for u in data if isinstance(data, list) else [data]:
-                if isinstance(u, dict):
-                    self._ingest_order_update(u)
-        elif ch == "clearinghouseState" and isinstance(data, dict):
-            if str(data.get("user") or self.creds.account).lower() == self.creds.account:
-                self._ingest_state(data)
-        elif ch == "trades":
-            for t in data if isinstance(data, list) else [data]:
-                if isinstance(t, dict):
-                    self._ingest_ws_trade(t)
+        try:
+            if ch == "orderUpdates":
+                for u in data if isinstance(data, list) else [data]:
+                    if isinstance(u, dict):
+                        self._ingest_order_update(u)
+            elif ch == "clearinghouseState" and isinstance(data, dict):
+                if str(data.get("user") or self.creds.account).lower() == self.creds.account:
+                    self._ingest_state(data)
+            elif ch == "trades":
+                for t in data if isinstance(data, list) else [data]:
+                    if isinstance(t, dict):
+                        self._ingest_ws_trade(t)
+        except Exception:  # noqa: BLE001 - one malformed push must not kill the account stream
+            log.exception("txflow account message %s could not be applied", ch)
 
     def _ingest_order_update(self, u: dict) -> None:
         o = u.get("order") or {}
@@ -716,9 +906,9 @@ class TxFlowExchange(Exchange):
             oid = int(o.get("oid", 0) or 0)
         except (TypeError, ValueError):
             return
-        cid = cid_of(o.get("cloid"))
+        cid = self.by_oid.get(oid) if oid else None
         if cid is None:
-            cid = self.by_oid.get(oid)
+            cid = cid_of(o.get("cloid"))
         lo = self.orders.get(cid) if cid is not None else None
         if lo is None:
             return                              # not ours, or already gone: reconcile handles orphans
@@ -732,10 +922,13 @@ class TxFlowExchange(Exchange):
             self.by_oid[oid] = cid
         if lo.status != "cancelling":
             lo.status = "open" if st in OPEN else "pending"
-        lo.size = _f(o.get("sz"), lo.size)
-        lo.orig_size = _f(o.get("origSz"), lo.orig_size)
-        lo.price = _f(o.get("limitPx"), lo.price)
-        lo.alt = None                                  # the venue told us where the order is
+        px = _f(o.get("limitPx"), None)
+        if lo.alt is not None and px is not None and abs(px - lo.price) > self.specs[lo.symbol].tick / 2:
+            return                              # an update from before our modify ran: keep counting both
+        lo.size = _f(o.get("sz"), lo.size)      # remainder; origSz is not used (its meaning after modify2
+        if px is not None:                      # is undocumented), see _build
+            lo.price = px
+        lo.alt = None                           # the venue shows the price we asked for
 
     def _ingest_ws_trade(self, t: dict) -> None:
         users = [str(x).lower() for x in (t.get("users") or [])] + ["", ""]
@@ -749,26 +942,28 @@ class TxFlowExchange(Exchange):
         taker_buy = t.get("side") == "B"
         sold = taker_buy if is_maker else not taker_buy
         fee = t.get("makerFee" if is_maker else "takerFee")
-        self._fill(t.get("tid"), t.get("instrumentId", t.get("coin")), sold, t.get("px"), t.get("sz"),
-                   t.get("time"), fee, is_maker)
+        self._fill(t.get("tid"), self._sym_of(t.get("instrumentId"), t.get("coin")), sold, t.get("px"),
+                   t.get("sz"), t.get("time"), fee, is_maker)
 
     def _ingest_fill_row(self, r: dict) -> int:
         maker = r.get("tradeSide") == "Maker" if r.get("tradeSide") else None
-        return self._fill(r.get("tid"), r.get("instrumentId", r.get("coin")), r.get("side") == "A", r.get("px"),
-                          r.get("sz"), r.get("time"), r.get("fee"), maker)
+        return self._fill(r.get("tid"), self._sym_of(r.get("instrumentId"), r.get("coin")), r.get("side") == "A",
+                          r.get("px"), r.get("sz"), r.get("time"), r.get("fee"), maker)
 
-    def _fill(self, tid, asset, sold: bool, px, sz, ts_ms, fee, maker: bool | None) -> int:
+    def _fill(self, tid, sym: str | None, sold: bool, px, sz, ts_ms, fee, maker: bool | None) -> int:
         try:
             tid = int(tid)
-            sym = self.by_id.get(int(asset))
         except (TypeError, ValueError):
             return 0
-        if sym is None or tid in self._seen_tids:
+        if sym is None:
+            self._warn_once(("nosym", tid), "txflow fill %s for an unknown market ignored", tid)
+            return 0
+        if tid in self._seen_tids:
             return 0
         self._seen_tids.add(tid)
         if len(self._seen_tids) > 20000:
             self._seen_tids = set(sorted(self._seen_tids)[10000:])
-        if int(ts_ms or 0) < self._t0_ms:
+        if int(_f(ts_ms, 0)) < self._t0_ms:
             return 0                                      # history from before this run
         price, size = _f(px), _f(sz)
         if price <= 0 or size <= 0:
@@ -782,6 +977,7 @@ class TxFlowExchange(Exchange):
                  mid=self.feed.books[sym].mid)
         self.book.apply(f)
         self.positions[sym] = self.positions.get(sym, 0.0) + (-size if sold else size)
+        self._last_fill_at[sym] = self.clock()
         self._fills_since_poll.append((sym, -size if sold else size, price))
         if self.on_fill:
             self.on_fill(f)
@@ -802,8 +998,11 @@ class TxFlowExchange(Exchange):
                         await ws.send(json.dumps({"method": "subscribe", "type": sub["type"], "subscription": sub}))
                     self._ws_connected = True
                     self._ws_up.set()
+                    if self._gap_since is not None:
+                        self._reconnected_at, self._gap_refills = self.clock(), 0
                     backoff = 1.0
                     last_ping = last_rx = time.monotonic()
+                    self._last_rx_wall = self.clock()
                     while not self._stop:
                         try:
                             raw = await asyncio.wait_for(ws.recv(), timeout=5.0)
@@ -813,24 +1012,26 @@ class TxFlowExchange(Exchange):
                             await ws.send(json.dumps({"method": "ping"}))
                             last_ping = time.monotonic()
                         if raw is None:
-                            if time.monotonic() - last_rx > 30.0:        # not even a pong: the socket is dead
-                                raise ConnectionError("account ws silent for 30 s, pong included")
+                            if time.monotonic() - last_rx > 20.0:        # two pings unanswered: socket is dead
+                                raise ConnectionError("account ws silent for 20 s, pong included")
                             continue
                         last_rx = time.monotonic()
+                        self._last_rx_wall = self.clock()
                         msg = json.loads(raw)
                         if msg.get("method") == "PONG" or msg.get("channel") == "pong":
                             continue
                         if msg.get("type") == "error":
-                            log.warning("txflow account ws error frame: %s", str(msg)[:200])
-                            continue
+                            # a dropped frame may be one of our subscriptions: start over rather than run blind
+                            raise ConnectionError(f"txflow account ws error frame: {str(msg)[:160]}")
                         self.handle_account_msg(msg)
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001
                 log.warning("txflow account ws down (%r); reconnect in %.0fs", e, backoff)
             finally:
-                if self._ws_connected and self._gap_since is None:
-                    self._gap_since = self.clock()       # fills while down are refilled from userFills
+                if self._ws_connected:
+                    gap_from = min(self.clock(), self._last_rx_wall or self.clock())
+                    self._gap_since = gap_from if self._gap_since is None else min(self._gap_since, gap_from)
                 self._ws_connected = False
             if self._stop:
                 break

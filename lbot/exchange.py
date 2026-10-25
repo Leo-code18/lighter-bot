@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .orders import Approved, Fill, LiveOrder
+from .orders import _MINT, Approved, Fill, LiveOrder
 
 
 @dataclass
@@ -24,6 +24,7 @@ class SubmitReport:
     requests_used: int = 0
     rate_limited: bool = False
     error: str | None = None
+    retry_after: float | None = None     # venue's back-off in s (TxFlow Retry-After); None = Lighter's 60 s
 
 
 class Exchange:
@@ -37,7 +38,7 @@ class Exchange:
     @staticmethod
     def require_approved(ops: list) -> list[Approved]:
         for o in ops:
-            if not isinstance(o, Approved):
+            if not isinstance(o, Approved) or getattr(o, "_token", None) is not _MINT:
                 raise TypeError(f"exchange refuses unapproved op {type(o).__name__}: "
                                 "every order must pass RiskManager.approve()")
         return ops
