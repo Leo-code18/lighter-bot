@@ -391,6 +391,8 @@ class DnApp:
             try:
                 await self.ctl.cancel_all("shutdown")
                 await self.ctl.drain(5.0)                  # fills that land while the cancels travel get hedged
+                if any(o.status != "cancelling" for l in (self.ctl.tx, self.ctl.hl) for o in l.exchange.live_orders()):
+                    await self.ctl.cancel_all("shutdown, after the drain")    # nothing rests behind us (audit-4 M2)
                 for s in self.cfg["markets"]:
                     t, h = self.ctl.tx.exchange.pos_units(s), self.ctl.hl.exchange.pos_units(s)
                     if t or h:

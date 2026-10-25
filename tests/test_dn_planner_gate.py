@@ -62,7 +62,7 @@ def test_entry_waits_for_the_carry_sign_to_hold(tmp_path):
 
 def test_exit_only_when_holding_costs_more_than_leaving(tmp_path):
     clock = Clock()
-    cfg = make_cfg(tmp_path, profile="default")       # exit below -0.0505 % / 24 h = -0.0021 %/h
+    cfg = make_cfg(tmp_path, profile="default")       # exit below -0.0265 % / 24 h = -0.0011 %/h
     pl = Planner(cfg)
     held = MarketPlan(1, 500.0, 5.0, clock() - 10 * H)
     mild = fb_with(clock, {"SOL": -0.001})           # paying a little: cheaper to hold than to leave
@@ -71,7 +71,7 @@ def test_exit_only_when_holding_costs_more_than_leaving(tmp_path):
     assert pl.decide("SOL", held, mild, clock()) == (1, "hold")
     bad = fb_with(clock, {"SOL": -0.005})
     assert pl.decide("SOL", held, bad, clock())[1] == "exit-unconfirmed"
-    clock.advance(2.5 * H)
+    clock.advance(4.5 * H)                            # flip_confirm_h 4 (audit 4, M3)
     bad.update(TX, "SOL", bad.get(TX, "SOL"))
     assert pl.decide("SOL", held, bad, clock()) == (0, "exit")
     young = MarketPlan(1, 500.0, 5.0, clock() - 1 * H)
@@ -85,7 +85,7 @@ def test_hold_only_blocks_entries_and_increases_but_not_exits(tmp_path):
     fb = fb_with(clock, {"BTC": 0.003, "ETH": -0.006, "SOL": 0.004})
     plans = {s: MarketPlan() for s in cfg["markets"]}
     plans["ETH"] = MarketPlan(1, 400.0, 0.16, clock() - 10 * H)  # held long while the carry now pays shorts
-    clock.advance(3 * H)
+    clock.advance(5 * H)
     for s in cfg["markets"]:
         fb.update(TX, s, fb.get(TX, s))
     new, reasons, _ = pl.plan(plans, fb, 1300.0, clock(), None, MIDS, hold_only=True)

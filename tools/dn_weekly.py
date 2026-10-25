@@ -74,17 +74,20 @@ def main(argv=None) -> int:
         row = {"epoch": day, "channel": a.channel, "points": a.points, "pnl_usd": r.get("pnl_usd"),
                "funding": round(funding, 4), "maker_edge_usd": r.get("maker_edge_usd"), "tx_fees": r.get("tx_fees"),
                "hl_fees": r.get("hl_fees"), "legging_cost": r.get("legging_cost"), "cost_usd": r.get("cost_usd"),
-               "usd_per_point": round(max(-(r.get("pnl_usd") or 0.0), 0.0) / a.points, 4) if a.points else None,
+               "usd_per_point": (round(max(-r["pnl_usd"], 0.0) / a.points, 4)
+                                 if a.points and r.get("pnl_usd") is not None else None),   # no P&L: unknown
                "tx_volume": r.get("tx_volume"), "avg_oi_usd": r.get("avg_oi_usd"),
                "taker_hedge_usd": r.get("taker_hedge_usd"),
                "hours": r.get("hours"), "turnover": turnover_of(a.channel),
                "recorded_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")}
-        new = not HIST.exists()
+        old = list(csv.DictReader(open(HIST, encoding="utf-8"))) if HIST.exists() else []
+        keep = [x for x in old if (x.get("epoch"), x.get("channel")) != (day, a.channel)]   # re-runs replace
         HIST.parent.mkdir(parents=True, exist_ok=True)
-        with open(HIST, "a", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=FIELDS)
-            if new:
-                w.writeheader()
+        with open(HIST, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore")
+            w.writeheader()                                  # always the current header (old files migrate)
+            for x in keep:
+                w.writerow({k: x.get(k) for k in FIELDS})
             w.writerow(row)
     if not HIST.exists():
         print("no weekly rows yet: run with --points after a Tuesday credit")

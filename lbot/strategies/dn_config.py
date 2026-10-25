@@ -81,12 +81,14 @@ DN_DEFAULTS: dict = {
             "max_weight": 0.6,
             "rebalance_min_usd": 50.0,    # smaller target changes are not traded
         },
-        "carry": {
-            "tau_h": 2.0,          # EMA of the funding difference (both venues fund hourly)
+        "carry": {                 # slow on purpose (audit 4, M3): hourly funding is noisy, and every change
+                                   # of mind costs a round trip
+            "tau_h": 12.0,         # EMA of the funding difference (both venues fund hourly)
             "horizon_h": 72.0,     # enter only if the carry pays a full round trip within this holding time
             "exit_horizon_h": 24.0,   # leave when holding would cost more than one exit within this
-            "entry_confirm_h": 1.0,   # the carry's sign must have held this long before an entry ...
-            "flip_confirm_h": 2.0,    # ... and before an exit
+            "entry_confirm_h": 6.0,   # the carry's sign must have held this long before an entry ...
+            "flip_confirm_h": 4.0,    # ... and before an exit
+            "reentry_cooldown_h": 12.0,   # a market just left is not re-entered for this long
         },
         "costs_bps": {             # one-way cost per $ of TxFlow volume (both legs), used by the planner
             "tx_maker": 1.5,
@@ -119,6 +121,7 @@ DN_DEFAULTS: dict = {
                                    # stop at dn.leverage.hedge; a hedge only ever removes pair risk)
             "max_spread_bps": 6.0, # no TxFlow entries/exits while the hedge market is wider than this
             "stale_s": 15.0,       # a hedge in flight longer than this: ignored; the legging guard may act
+            "ghost_s": 3.0,        # a maker hedge still 'cancelling' after this: its answer was lost; ignored
         },
         "hedge_limits": {          # Lighter Standard: 60 requests a minute for EVERYTHING on the account
             "requests_per_min": 60,
@@ -347,6 +350,8 @@ def validate_dn(cfg: dict) -> None:
                                "relax_entry_pct_h >= 0")
     if act["weekly_usd"] > 0 and not d["hedge"]["min_usd"] <= act["slice_usd"] <= r["max_order_usd"]:
         raise core.ConfigError("dn.activity.slice_usd must be within [dn.hedge.min_usd, risk.max_order_usd]")
+    if d["carry"].get("reentry_cooldown_h", 0.0) < 0 or not d["hedge"]["ghost_s"] > 0:
+        raise core.ConfigError("dn.carry.reentry_cooldown_h must be >= 0 and dn.hedge.ghost_s > 0")
     hlim = d["hedge_limits"]
     if not (1 <= hlim["requests_per_min"] <= 60 and 0 <= hlim["reserve"] < hlim["requests_per_min"]
             and hlim["count"] in ("tx", "request")):
@@ -375,6 +380,9 @@ def check_pair_gate(cfg: dict, mode: str, live_flag: bool) -> None:
     if mode == "live":
         if not real:
             raise EnvError("live mode must hedge on a real-money exchange (rh | hl)")
+        if hedge_venue(cfg) != "lighter":
+            raise EnvError("the Hyperliquid hedge adapter is a paper/testnet fallback: it has open audit-4 findings "
+                           "(H1 ghost resting orders, M1b unknown resting orders); live hedges go to Lighter-RH")
         tx = cfg.get("txflow") or {}
         if tx.get("bot_permission_confirmed") is not True or not str(tx.get("permission_reference", "")).strip():
             # also enforced by the core gate (TxFlow venue); repeated so this module never depends on it

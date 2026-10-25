@@ -8,7 +8,7 @@ notional held per hour, per market.
 |---|---|---|
 | entry.offset_ticks  | damped hill-climb on cost per $ volume; >= min_samples hedged fills per step, x1.5 after each reversal; a step is kept only if cheaper by more than max(min_improve_bps, 2 x the standard error of the difference); an arm whose median fill wait exceeds max_fill_wait_s is rejected | -1 .. 3 ticks |
 | hedge.slip_bps      | calibrated: 2 x p95 adverse hedge slippage + 1, one step per evaluation, >= 20 hedges | 3 .. 15 bps |
-| legging.max_s       | calibrated: 4 x p95 time from TxFlow fill to hedged, one step per evaluation, >= 20 hedges; it can only TIGHTEN (never above the config value) | 5 .. config |
+| legging.max_s       | calibrated: 4 x p95 time from TxFlow fill to hedged, one step per evaluation, >= 20 hedges; it can only TIGHTEN (never above the config value) | 5 (maker-first: maker_wait_s + 5) .. config |
 | market cost rate    | measured (fees + legging) / ($ held x hours) per market over the window, in minute buckets; the planner subtracts each market's rate MINUS the average of the markets with data, so it only shifts weight between markets | 0 .. 0.01 %/h |
 
 It can NEVER touch anything else: risk limits, leverage, notional and size caps, allocation min/max weights,
@@ -43,7 +43,7 @@ class Knob:
 KNOBS: dict[str, Knob] = {
     "entry.offset_ticks": Knob(("entry", "offset_ticks"), -1, 3, 1, "hill-climb"),
     "hedge.slip_bps": Knob(("hedge", "slip_bps"), 3.0, 15.0, 1.0, "calibrate"),
-    "legging.max_s": Knob(("legging", "max_s"), 5.0, 15.0, 1.0, "calibrate"),
+    "legging.max_s": Knob(("legging", "max_s"), 5.0, 30.0, 1.0, "calibrate"),
 }
 MAX_COST_RATE_PCT_H = 0.01
 TIGHTEN_ONLY = {"legging.max_s"}           # a longer naked-leg allowance is more risk: never above the config value
@@ -105,8 +105,11 @@ class Tuner:
 
     def bounds(self, name: str) -> tuple[float, float]:
         k = KNOBS[name]
+        lo = k.lo
+        if name == "legging.max_s" and self.dn["hedge"].get("mode") == "maker_first":
+            lo = max(lo, float(self.dn["hedge"]["maker_wait_s"]) + 5.0)   # room for the IOC after the maker wait
         hi = min(k.hi, self.base[name]) if name in TIGHTEN_ONLY else k.hi
-        return k.lo, hi
+        return lo, max(lo, hi)
 
     def set(self, name: str, value: float, reason: str) -> bool:
         if name not in KNOBS:
