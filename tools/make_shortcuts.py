@@ -35,12 +35,17 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--paper-hours", type=float, default=None)
     ap.add_argument("--paper-config", default=None, help="extra paper shortcut lbot-paper-<stem>.lnk for this config")
+    ap.add_argument("--testnet-config", default=None,
+                    help="extra testnet shortcut lbot-testnet-<stem>.lnk for this config (e.g. TxFlow testnet)")
     a = ap.parse_args()
     run = str(ROOT / "run_bot.py")
     paper = f'"{run}" --mode paper' + (f" --hours {a.paper_hours}" if a.paper_hours else "")
     jobs = [("lbot-paper", paper), ("lbot-testnet", f'"{run}" --mode testnet'), ("lbot-live", f'"{run}" --mode live')]
     if a.paper_config:
         jobs = [(f"lbot-paper-{Path(a.paper_config).stem}", paper + f' --config "{a.paper_config}"')]
+    if a.testnet_config:
+        jobs = [(f"lbot-testnet-{Path(a.testnet_config).stem}",
+                 f'"{run}" --mode testnet --config "{a.testnet_config}"')]
     for name, args in jobs:
         print("created", make(name, args))
     return 0

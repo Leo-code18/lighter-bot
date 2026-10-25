@@ -5,7 +5,7 @@
 #   testnet  signs and sends real orders to a TEST exchange (fake money) with keys from .env
 #   live     real money. Needs BOTH `live: true` below AND the --live flag (the lbot-live.lnk shortcut passes it).
 mode: testnet
-env: testnet           # testnet | rh_testnet | rh (real, points program) | mainnet (real)
+env: testnet           # testnet | rh_testnet | rh (real, points program) | mainnet (real) | txflow_testnet | txflow (real)
 live: false            # key 1 of 2 for real money. Leave false until the go-live checklist is done.
 capital_usd: 500       # pilot cap; the risk limits below are sized against it
 markets: [BTC, ETH, SOL]
@@ -29,3 +29,9 @@ quote:
 #       quote: {half_spread_bps: 3.0}
 #     - name: w6
 #       quote: {half_spread_bps: 6.0}
+
+# TxFlow (env: txflow_testnet | txflow). Live on `txflow` ALSO needs TxFlow's WRITTEN bot permission (Terms 3.1(l)):
+# txflow:
+#   bot_permission_confirmed: false   # true only once the written permission exists
+#   permission_reference: ""          # who / date / subject of that email; required with the flag
+# limits: {requests_per_min: 300, reserve: 30}   # TxFlow allows 10 /exchange requests per second per IP
