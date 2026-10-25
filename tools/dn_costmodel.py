@@ -27,6 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 TX = "https://rpc.txflow.com/info"
 HL = "https://api.hyperliquid.xyz/info"
+RH = "https://api.rh.lighter.xyz"                              # Lighter on Robinhood Chain (the default hedge)
+RH_IDS = {"ETH": 0, "BTC": 1, "SOL": 3}
 TX_IDS = {"BTC": "1", "ETH": "2", "SOL": "13"}
 POOL = 1_250_000
 HEAD = {"Content-Type": "application/json", "User-Agent": "lbot-dn-costmodel/1"}
@@ -71,19 +73,41 @@ def snapshot() -> dict:
     for s in TX_IDS:
         rows = post(HL, {"type": "fundingHistory", "coin": s, "startTime": now - 14 * 86_400_000})
         hist[s] = [float(r["fundingRate"]) * 100 for r in rows]
-    return {"tx_vol_24h": vol, "tx_oi": oi, "tx": tx, "hl": hl, "hl_hist": hist, "t": time.time()}
+    return {"tx_vol_24h": vol, "tx_oi": oi, "tx": tx, "hl": hl, "hl_hist": hist, "rh": lighter_rh(), "t": time.time()}
 
 
-def market_rows(snap: dict) -> list[dict]:
+def get(url: str):
+    req = urllib.request.Request(url, headers={"User-Agent": HEAD["User-Agent"]})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+
+def lighter_rh() -> dict:
+    """Lighter-RH per market: funding in %/h (the funding-rates endpoint reports an 8 h fraction) and the mid."""
+    out = {}
+    rates = {r["symbol"]: float(r["rate"]) for r in get(RH + "/api/v1/funding-rates").get("funding_rates", [])
+             if r.get("exchange") == "lighter" and r.get("symbol") in RH_IDS}
+    for s, mid_id in RH_IDS.items():
+        ob = get(f"{RH}/api/v1/orderBookOrders?market_id={mid_id}&limit=1")
+        bid, ask = float(ob["bids"][0]["price"]), float(ob["asks"][0]["price"])
+        out[s] = {"funding_pct_h": rates.get(s, 0.0) * 100 / 8, "mid": (bid + ask) / 2}
+    return out
+
+
+def market_rows(snap: dict, hedge: str = "hl") -> list[dict]:
+    """hedge "hl": Hyperliquid (the original table); "rh": Lighter-RH (the shipped hedge venue)."""
     out = []
     for s in TX_IDS:
         t, h = snap["tx"][s], snap["hl"][s]
         txf = float(t["nodeCtx"]["funding"])                  # percent per hour
-        hlf = float(h["funding"]) * 100                       # HL publishes a fraction per hour
-        carry = hlf - txf                                     # long TxFlow / short HL earns this (%/h)
-        basis = (float(t["nodeCtx"]["midPx"]) / float(h["midPx"]) - 1) * 1e4
-        out.append({"sym": s, "tx_f": txf, "hl_f": hlf, "carry": abs(carry),
-                    "dir": "long TxFlow / short HL" if carry >= 0 else "short TxFlow / long HL",
+        if hedge == "rh":
+            hf, hmid, name = snap["rh"][s]["funding_pct_h"], snap["rh"][s]["mid"], "Lighter-RH"
+        else:
+            hf, hmid, name = float(h["funding"]) * 100, float(h["midPx"]), "HL"   # HL: a fraction per hour
+        carry = hf - txf                                      # long TxFlow / short hedge earns this (%/h)
+        basis = (float(t["nodeCtx"]["midPx"]) / hmid - 1) * 1e4
+        out.append({"sym": s, "tx_f": txf, "hl_f": hf, "carry": abs(carry),
+                    "dir": f"long TxFlow / short {name}" if carry >= 0 else f"short TxFlow / long {name}",
                     "basis": basis, "tx_vol": float(t["dayNtlVlm"]),
                     "hl_mean": statistics.mean(snap["hl_hist"][s])})
     return out
@@ -155,16 +179,18 @@ def carry_first(snap: dict) -> int:
     planner's horizon, at the notional the planner would give one market. Uses the shipped config (dn_config)."""
     from lbot.strategies.dn_config import default_config
     from lbot.strategies.delta_neutral import one_way_cost_bps
+    from lbot.strategies.dn_config import hedge_venue, pair_notional
     cfg = default_config()
     d = cfg["dn"]
-    one_way = one_way_cost_bps(d)
+    one_way = one_way_cost_bps(cfg)
     horizon = float(d["carry"]["horizon_h"])
-    total = min(d["notional_usd"], cfg["capital_usd"] * cfg["risk"]["leverage_cap"] * 0.95)
+    total = pair_notional(cfg)
     per_mkt = total * d["alloc"]["max_weight"]
     need = 2 * one_way / 100 / horizon                     # %/h a market must carry to pay its round trip
-    rows = market_rows(snap)
+    rows = market_rows(snap, "rh" if hedge_venue(cfg) == "lighter" else "hl")
     when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(snap["t"]))
-    print(f"### Carry first ({when}): ${per_mkt:,.0f} per market (max weight), one way {one_way:.2f} bps "
+    print(f"### Carry first ({when}), TxFlow vs {d['hedge_env']}: ${per_mkt:,.0f} per market (max weight of "
+          f"${total:,.0f} = {d['leverage']} x ${cfg['capital_usd']:.0f}), one way {one_way:.2f} bps "
           f"(maker-first hedge, {d['costs_bps']['hedge_taker_share']:.0%} escalated), horizon {horizon:.0f} h\n")
     print(f"A market qualifies when its carry is >= {need:.5f} %/h.\n")
     print("| Market | Carry %/h (live) | Carry $/day | Round trip $ | Cost $/day over the horizon | Net $/day "

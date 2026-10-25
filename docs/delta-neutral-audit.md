@@ -89,3 +89,33 @@ VERIFIED; 3 (legging cap) VIOLATED by the findings below. Regression tests: `tes
 
 The same commit redesigns the strategy for "profitable or least downside" (design note section 0): carry first,
 maker-first hedges with a capped IOC fallback, weekly budget, 2x, collateral split. Audit 4 covers it.
+
+---
+
+# Audit 4 (fresh-context Sonnet, read-only, commit 548a50b, 25 Oct 2026): FAIL, fixed
+
+Scope: the "profitable or least downside" redesign on the Hyperliquid hedge (carry-first planner, maker-first
+hedges, weekly budget, collateral split). Funding units and the Hyperliquid trade side were checked against live
+public reads. Invariants 1, 4, 6 VERIFIED; 2 and 5 PLAUSIBLE-RISK; 3 (legging cap) VIOLATED by H1. Fixes in
+3a30330; regression tests `tests/test_dn_lighter.py` (`test_a4_*`). The hedge moved to Lighter-RH in d31a3bd, so
+the adapter-side parts of H1 and M1b no longer sit on the live path.
+
+| # | Sev | Finding | Fix |
+|---|---|---|---|
+| H1 | HIGH | A resting maker hedge stuck "cancelling" (answer lost) blocked both the hedge and the legging guard: naked indefinitely | Controller: a maker hedge still cancelling after `hedge.ghost_s` (3 s) is reported once and treated as gone, so hedging and the guard go on. Stuck cancels are re-sent on both venues. Lighter's adapter drops orders the venue no longer lists. The Hyperliquid adapter's own part (no open-orders reconcile) stays open: Hyperliquid is refused for live |
+| M1a | MED | A maker hedge whose send outcome was unknown went untracked; a second hedge could double the hedge | A maker hedge the adapter still tracks is ours (`mhedge`), whatever the send answered |
+| M1b | MED | Hyperliquid adapter popped an unknown RESTING order after expiry (only right for IOCs) | Open for that adapter; `check_pair_gate` refuses `hl` for live |
+| M2 | MED | Shutdown drain (5 s) shorter than the maker wait (15 s): a resting maker hedge could be left behind | `_should_take` returns "closing" while shutting down (IOC hedges only); a final cancel-all after the drain |
+| M3 | MED | The planner churned under noisy carry (sim: up to -$9.5/week at zero mean carry) | `carry.tau_h` 2 -> 12 h, `entry_confirm_h` 1 -> 6 h, `flip_confirm_h` 2 -> 4 h, new `reentry_cooldown_h` 12 h. The paper matrix's carry record (`tools/dn_carry.py`) is the check |
+| L1 | LOW | No plan ran while any market lacked funding | Removed; `decide()` already returns no-carry per market |
+| L2 | LOW | Pilot entries deadlocked under `rebalance_min_usd` 150 | Default 50 |
+| L3 | LOW | Taker cap counted vetoed IOCs | Counted only on an accepted IOC |
+| L4 | LOW | STOP pause not persisted until the file disappeared | Persisted on the first STOP tick |
+| L5 | LOW | A tiny equity dip scaled every plan down and reset min holds | 5% band; the min-hold clock keeps running |
+| L6 | LOW | Legging unwind ignored a younger hedge IOC in flight | Sized net of it |
+| L7 | LOW | Maker fills fed the slippage calibration; tuner could set `legging.max_s` under the maker wait | IOC fills only; floor `maker_wait_s` + 5 under maker-first |
+| L8 | LOW | `dn_weekly.py` duplicated rows; missing P&L read as free points | Re-runs replace the epoch's row; missing P&L gives no $/point |
+| L9 | LOW | Restarts reset the carry EMA and sign clocks | Persisted in the state file; restored if under 2 h old |
+
+The Lighter-RH redesign (hedge venue, per-leg leverage, auto-deleverage, collateral alert, activity floor, request
+budget, key checks, pre-event advice) is audit 5's scope.

@@ -41,8 +41,9 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     cfg = load_dn_config(a.config)
     d = cfg["dn"]
-    one_way = one_way_cost_bps(d) / 100                         # percent
-    total = min(d["notional_usd"], cfg["capital_usd"] * cfg["risk"]["leverage_cap"] * 0.95)
+    from lbot.strategies.dn_config import pair_notional
+    one_way = one_way_cost_bps(cfg) / 100                       # percent
+    total = pair_notional(cfg)
     per_mkt = total * d["alloc"]["max_weight"]
     rows = samples(Path(a.log))
     if len(rows) < 2:

@@ -60,11 +60,12 @@ def main(argv=None) -> int:
             except EnvError as e:
                 print(f"mode {m}: gate says: {e}")
         d = cfg["dn"]
-        print(f"mode={mode} env={cfg['env']} hedge_env={d['hedge_env']} live_key1={cfg['live']} "
-              f"permission={cfg['txflow']['bot_permission_confirmed']} markets={cfg['markets']} "
-              f"collateral/leg={cfg['capital_usd']} notional/leg={d['notional_usd']} "
-              f"leverage_cap={cfg['risk']['leverage_cap']} turnover={d['turnover']} {dncfg.turnover(cfg)} "
-              f"tuning={'on' if d['tuning']['enabled'] else 'off'}")
+        print(f"mode={mode} env={cfg['env']} hedge_env={d['hedge_env']} ({dncfg.hedge_venue(cfg)}) "
+              f"live_key1={cfg['live']} permission={cfg['txflow']['bot_permission_confirmed']} "
+              f"markets={cfg['markets']} collateral txflow={cfg['capital_usd']} hedge={d['hedge_capital_usd']} "
+              f"leverage={d['leverage']} notional/leg={dncfg.pair_notional(cfg):.0f} turnover={d['turnover']} "
+              f"{dncfg.turnover(cfg)} budget=${d['budget']['weekly_cost_usd']}/week "
+              f"activity_floor=${d['activity']['weekly_usd']}/week tuning={'on' if d['tuning']['enabled'] else 'off'}")
         return 0
 
     mode = a.mode or cfg["mode"]

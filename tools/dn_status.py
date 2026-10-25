@@ -45,22 +45,22 @@ def journal(channel: str, hours: float = 26.0) -> list[dict]:
 
 
 def market_sanity() -> dict:
-    """TxFlow and Hyperliquid mids against Binance (USDT): both should sit a steady few bps apart."""
+    """TxFlow and hedge-venue (Lighter-RH) mids against Binance (USDT): both should sit a steady few bps apart."""
     out = {}
     try:
-        meta, ctx = _get("https://api.hyperliquid.xyz/info", {"type": "metaAndAssetCtxs"})
-        hl = {a["name"]: ctx[i] for i, a in enumerate(meta["universe"]) if a["name"] in TX_IDS}
+        from dn_costmodel import lighter_rh
+        rh = lighter_rh()
         for s, i in TX_IDS.items():
             t = _get("https://rpc.txflow.com/info", {"type": "activeAssetCtx", "coin": i},
                      {"x-api-version": "2026-08-16"})["data"]
             b = _get(f"https://api.binance.com/api/v3/ticker/bookTicker?symbol={BN[s]}")
             bmid = (float(b["bidPrice"]) + float(b["askPrice"])) / 2
             tmid = float(t["nodeCtx"]["midPx"])
-            hmid = float(hl[s]["midPx"])
+            hmid = rh[s]["mid"]
             out[s] = {"tx_vs_binance_bps": round((tmid / bmid - 1) * 1e4, 1),
                       "hl_vs_binance_bps": round((hmid / bmid - 1) * 1e4, 1),
                       "tx_funding_pct_h": float(t["nodeCtx"]["funding"]),
-                      "hl_funding_pct_h": float(hl[s]["funding"]) * 100}
+                      "hl_funding_pct_h": round(rh[s]["funding_pct_h"], 6)}
     except Exception as e:  # noqa: BLE001 - report, do not crash the monitor
         out["error"] = repr(e)[:200]
     return out
@@ -129,9 +129,25 @@ def main(argv=None) -> int:
         if n > a.max_round_trips:
             alerts.append(f"{sym}: {n} open-to-flat round trips in 26 h (> {a.max_round_trips}): possible cycling")
     tunes = [r for r in recs if r.get("kind") in ("tune", "tune_revert")]
-    flattens = [r for r in recs if r.get("kind") in ("leg_flatten", "outage_flatten", "liq_reduce")]
+    flattens = [r for r in recs if r.get("kind") in ("leg_flatten", "outage_flatten", "delever_urgent")]
     if flattens:
-        alerts.append(f"{len(flattens)} forced reductions in the last 26 h: {[r['kind'] for r in flattens][-5:]}")
+        alerts.append(f"{len(flattens)} forced (taker) reductions in the last 26 h: {[r['kind'] for r in flattens][-5:]}")
+    delevers = [r for r in recs if r.get("kind") == "delever"]
+    if delevers:
+        x = delevers[-1]
+        alerts.append(f"{len(delevers)} auto-deleverage trim(s) in 26 h; last: {x.get('leg')} {x.get('sym')} "
+                      f"{x.get('distance_pct')}% to liquidation < T {x.get('threshold_pct')}%, x{x.get('factor')}")
+    col = [r for r in recs if r.get("kind") in ("collateral_alert", "collateral_ok")]
+    if col and col[-1]["kind"] == "collateral_alert":
+        c = col[-1]
+        alerts.append(f"COLLATERAL: move about ${c.get('usd')} from {c.get('from')} to {c.get('to')} "
+                      f"(free margin %: {c.get('free_pct')}); transfers are manual")
+    for kind, what in (("ghost_hedge", "maker hedge(s) stuck 'cancelling' (treated as gone)"),
+                       ("budget_wait", "send(s) deferred by Lighter's 60/min request budget"),
+                       ("activity_short", "activity-floor shortfall(s): no carry-backed trade available")):
+        n = sum(1 for r in recs if r.get("kind") == kind)
+        if n:
+            alerts.append(f"{n} {what} in 26 h")
     sanity = market_sanity()
     for s, v in sanity.items():
         if s != "error" and (abs(v["tx_vs_binance_bps"]) > 40 or abs(v["hl_vs_binance_bps"]) > 40):
