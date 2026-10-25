@@ -196,7 +196,11 @@ class DnApp:
         is used here. Optional: if it cannot be built, the pair runs on its own deleverage rule and says so."""
         try:
             from .volguard import VolGuard
-            return VolGuard.from_cfg(self.cfg, self.root)
+            vg = VolGuard.from_cfg(self.cfg, self.root)
+            if hasattr(vg, "on_trip"):                   # shadow trips (live filter off) go to the journal
+                vg.on_trip = lambda sym, kind, range_bps, move_bps: self.journal.write(
+                    "volguard_trip", sym=sym, why=kind, range_bps=range_bps, move_bps=move_bps)
+            return vg
         except Exception as e:  # noqa: BLE001
             log.warning("volatility guard unavailable (%r): no pre-event pair advice", e)
             return None

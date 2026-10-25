@@ -66,7 +66,8 @@ TX, HEDGE = "txflow", "hedge"
 # out of its band) only stop NEW orders and modifies: cancelling on every partial fill would churn.
 HARD_BLOCKERS = {"txflow-down", "hedge-down", "legging-cooldown", "exiting", "hold-only", "funding-stale",
                  "hedge-no-book",
-                 "hedge-book", "hedge-spread", "hedge-leverage", "liq-headroom", "delever", "event-leverage"}
+                 "hedge-book", "hedge-spread", "hedge-leverage", "liq-headroom", "delever", "event-leverage",
+                 "volguard"}
 
 
 def sgn(x: float) -> int:
@@ -832,6 +833,17 @@ class PairController:
             log.exception("volguard pair_advice failed: ignoring it")
             return None
 
+    def vg_reasons(self, sym: str) -> list[str]:
+        """The volatility guard's blocks for `sym` ("event:CPI", "window:us-open", "vol:range", ...): no new
+        entries, flips or rebalances while any holds. Off by default (docs/volatility.md); never closes anything."""
+        if self.vg is None:
+            return []
+        try:
+            return list(self.vg.reasons(sym, self.clock()))
+        except Exception:  # noqa: BLE001
+            log.exception("volguard reasons failed: ignoring it")
+            return []
+
     def threshold_pct(self, sym: str) -> float:
         """T: the liquidation distance below which both legs get trimmed. move_k x the market's realised 1 h move
         (until warm_min of prices are in: default_move_pct), within [min_pct, max_pct]. Ahead of a scheduled event
@@ -931,6 +943,8 @@ class PairController:
                     break
         if self.delever:
             out.append("delever")
+        if self.vg_reasons(sym):                         # the shared guard blocks new risk (exits are untouched)
+            out.append("volguard")
         adv = self.advice()
         if adv is not None:                              # ahead of an event: no new risk above lev x leverage_scale
             for leg in (self.tx, self.hl):
@@ -1537,6 +1551,11 @@ class PairController:
                 self.basis.observe(s, a, b)
             if a and self.venue_up(self.tx):
                 self.moves.observe(s, a)
+                if self.vg is not None:
+                    try:
+                        self.vg.observe(s, a, now)       # the guard's live filter (off by default) needs prices
+                    except Exception:  # noqa: BLE001 - optional module
+                        log.exception("volguard observe failed")
             if depth and b and self.venue_up(self.hl):
                 self.depth.observe(s, self.hl.book(s))
 

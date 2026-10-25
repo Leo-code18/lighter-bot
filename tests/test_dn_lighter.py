@@ -404,3 +404,15 @@ def test_pre_event_advice_trims_earlier_and_caps_new_risk(tmp_path, clock):
     assert "EVENT CPI in 30 min" in ctl.status_line()
     ctl.vg = SimpleNamespace(pair_advice=lambda now: (_ for _ in ()).throw(RuntimeError("calendar")))
     assert ctl.advice() is None and ctl.threshold_pct("BTC") == pytest.approx(t0)
+
+
+def test_a_volguard_block_stops_new_risk_only(tmp_path, clock):
+    from types import SimpleNamespace
+    ctl, *_ = build_pair(tmp_path, clock)
+    seen = []
+    ctl.vg = SimpleNamespace(reasons=lambda s, now: ["event:CPI"] if s == "BTC" else [], pair_advice=lambda now: None,
+                             observe=lambda s, p, t: seen.append(s))
+    assert "volguard" in ctl.entry_blockers("BTC", 0.001) and "volguard" not in ctl.entry_blockers("ETH", 0.01)
+    assert "volguard" not in ctl.exit_blockers("BTC")
+    ctl._observe(clock())
+    assert set(seen) == {"BTC", "ETH", "SOL"}
