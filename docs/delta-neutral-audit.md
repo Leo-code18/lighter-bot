@@ -39,3 +39,34 @@ cases, 0 violations). Findings condensed; the "Fix" column is the build session'
 | 6 | Secrets | VERIFIED | unchanged |
 
 Tests after the fixes: 68 pair tests (`tests/test_dn_*.py`), 316 in the whole suite, all passing.
+
+---
+
+# Audit 2 (fresh-context Sonnet, read-only, commit 21c15e1, 25 Oct 2026)
+
+Re-verification of audit 1: H1, M1, M2, M4, L1-L11 FIXED; H2, M3, M5 PARTLY (finished below as N1, N4, N6, N10,
+N11); M6 fixed by the market-maker session in 1f7abd6 (start-time check). Regression tests: `tests/test_dn_audit2.py`
+(the N1 tests were mutation-checked: with the old rule both fail).
+
+| # | Sev | Finding (condensed) | Fix |
+|---|---|---|---|
+| N1 | HIGH | While a hedge's outcome was unknown, `hedge_busy` stayed true and the legging guard did nothing: a naked TxFlow leg could run 125 bps for 60 s with no flatten | The guard waits for an in-flight hedge only while it is younger than `hedge.stale_s` (15 s) AND the price has not run `legging.max_gap_bps`; the adapter settles unknown outcomes every 1 s and, if `orderStatus` keeps failing past expiry + 10 s, drops the order and adopts the venue's position |
+| N2 | MED | A hedge could fire while a TxFlow unwind was in flight (over-hedge, two extra taker legs) | No hedge while an unwind on either leg is in flight |
+| N3 | MED | Two unwinds of one leg+market could go out (both loops), and a CancelAll cleared `work` under a newer order | The unwind is reserved before the await; `work` is left for `_execute` to clear |
+| N4 | MED | A Hyperliquid read could overwrite a fill that arrived while the read was in flight | A read is adopted only if no fill and no new order arrived after it was requested |
+| N5 | MED | Persisted tuning overrides applied even with tuning off or after a config change, and could loosen `legging.max_s` to 15 s; a bad value crashed the start | Overrides load only when tuning is on and the config value is unchanged; bad values are ignored; `legging.max_s` can only tighten |
+| N6 | MED | Nothing noticed a stuck safety loop while the main loop kept logging | Heartbeats: the main loop places nothing while the safety loop is > 3 s silent and stops the bot (for a restart) after 60 s |
+| N7 | MED | The cost-rate window covered ~2.8 h of holding against 72 h of costs (17x too high, capped), which made the tuned A/B arm equal-weight | Minute buckets; the planner subtracts each market's rate minus the average, so it only shifts weight between markets; tested at the real tick rate |
+| N8 | MED | Tuner samples: TxFlow fills carry `cid=0` (no fill-wait measure live); arm taken at fill time; slip sampled from one fill per IOC; one-tick effects are below the noise | Arm and placement time recorded per order; every fill of an IOC sampled; stricter acceptance (2 x SE of the difference), 30-120 samples per step. `cid` on TxFlow fills is the market-maker adapter's (asked) |
+| N9 | MED | The epoch ledger reset on every restart | Persisted in the state file with the epoch; restored when the epoch matches |
+| N10 | LOW | Shutdown stopped hedging before the cancels landed | `drain()`: after the cancels, keep hedging (only) up to 5 s until no order rests and nothing is naked; hedges and unwinds may go out while closing |
+| N11 | LOW | A late stream fill after a response-only adoption was booked twice | Units booked at adoption are netted off later stream fills |
+| N12 | LOW | `python -m lbot.dn selftest` did not exist | Added |
+| N13 | LOW | websockets 17 uses a system proxy by default (terms forbid proxies) | `proxy=None` on both Hyperliquid sockets; the TxFlow sockets are the market maker's (asked) |
+| N14 | LOW | Cooldown and the outage start were lost on restart | Both persisted; the outage clock keeps its start |
+| N15 | LOW | dn_status "one account" listed envs only; cycling clock ran from the first open; Hyperliquid precheck ran before the adapter lock; unbounded oid maps | Accounts in the start record and checked; clock from the latest increase; precheck again under the lock; maps pruned. Accepted: reduce-only orders still pass a leg's rate halt (risk-reducing, the adapters back off on 429) |
+
+Also from audit 2: places/modifies of one market on one leg are now sent one batch at a time (per-market lock), so
+a forced IOC is approved only after an earlier order of ours is on the adapter's books (self-cross visibility); the
+pair takes its own mutex before checking the market maker's (with the market maker checking first, at least one of
+two bots starting together sees the other).

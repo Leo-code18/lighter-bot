@@ -68,11 +68,13 @@ class DnApp:
                 raise EnvError(f".env HL_ENV={hl_creds.env!r} but config dn.hedge_env is {hl_env.name!r}")
             hl_creds.register_secret()
         core.install_secret_filter(tx_creds)            # registers the TxFlow agent key too (paper: none)
-        if mode != "paper" and singleton.held_elsewhere(singleton.BOT[mode]):
-            raise EnvError(f"the market maker's {mode} bot is running: one bot per TxFlow account (self-matching risk)")
         mutex = DN_BOT[mode] + (self.channel[len("dn-paper"):] if mode == "paper" else "")
         if not singleton.acquire(mutex, fail_closed=(mode != "paper")):
             raise EnvError(f"another {self.channel} pair bot is already running on this machine (named mutex held)")
+        # take our own mutex FIRST, then look for the market maker's: whatever order the two bots start in, at
+        # least one of them sees the other (the market maker checks ours before it takes its own; audit 2)
+        if mode != "paper" and singleton.held_elsewhere(singleton.BOT[mode]):
+            raise EnvError(f"the market maker's {mode} bot is running: one bot per TxFlow account (self-matching risk)")
 
         from .txflow_marketdata import TxFlowFeed, TxRest, load_specs_txflow
         async with TxRest(tx_env.rest) as rest:
@@ -129,7 +131,9 @@ class DnApp:
         self.journal.write("start", mode=mode, env=cfg["env"], hedge_env=hl_env.name, markets=cfg["markets"],
                            capital_per_leg=cap, notional=cfg["dn"]["notional_usd"], turnover=cfg["dn"]["turnover"],
                            alloc=cfg["dn"]["alloc"]["mode"], tuning=cfg["dn"]["tuning"]["enabled"],
-                           config=cfg.get("_path"))
+                           config=cfg.get("_path"),
+                           tx_account=None if mode == "paper" else tx_creds.account,      # one-account check
+                           hl_account=None if mode == "paper" else hl_creds.account)
 
     async def _txflow_exchange(self, env, creds, specs):
         """The TxFlow order adapter belongs to the market-maker build (lbot/txflow_exchange.py)."""
@@ -223,6 +227,7 @@ class DnApp:
             self.ctl.request_stop()
             try:
                 await self.ctl.cancel_all("shutdown")
+                await self.ctl.drain(5.0)                  # fills that land while the cancels travel get hedged
                 for s in self.cfg["markets"]:
                     t, h = self.ctl.tx.exchange.pos_units(s), self.ctl.hl.exchange.pos_units(s)
                     if t or h:

@@ -6,10 +6,10 @@ notional held per hour, per market.
 
 | Knob | Rule | Bounds |
 |---|---|---|
-| entry.offset_ticks  | damped hill-climb on cost per $ volume; >= min_samples hedged fills per step, x1.5 after each reversal; an arm whose median fill wait exceeds max_fill_wait_s is rejected | -1 .. 3 ticks |
+| entry.offset_ticks  | damped hill-climb on cost per $ volume; >= min_samples hedged fills per step, x1.5 after each reversal; a step is kept only if cheaper by more than max(min_improve_bps, 2 x the standard error of the difference); an arm whose median fill wait exceeds max_fill_wait_s is rejected | -1 .. 3 ticks |
 | hedge.slip_bps      | calibrated: 2 x p95 adverse hedge slippage + 1, one step per evaluation, >= 20 hedges | 3 .. 15 bps |
-| legging.max_s       | calibrated: 4 x p95 time from TxFlow fill to hedged, one step per evaluation, >= 20 hedges | 5 .. 15 s |
-| market cost rate    | measured (fees + legging) / ($ held x hours) per market over the window; the planner subtracts it from the carry when weighting markets | 0 .. 0.01 %/h |
+| legging.max_s       | calibrated: 4 x p95 time from TxFlow fill to hedged, one step per evaluation, >= 20 hedges; it can only TIGHTEN (never above the config value) | 5 .. config |
+| market cost rate    | measured (fees + legging) / ($ held x hours) per market over the window, in minute buckets; the planner subtracts each market's rate MINUS the average of the markets with data, so it only shifts weight between markets | 0 .. 0.01 %/h |
 
 It can NEVER touch anything else: risk limits, leverage, notional and size caps, allocation min/max weights,
 holding-time floors and rebalance cadence, carry/flip rules, the market list, legging tolerance, live flags,
@@ -46,6 +46,7 @@ KNOBS: dict[str, Knob] = {
     "legging.max_s": Knob(("legging", "max_s"), 5.0, 15.0, 1.0, "calibrate"),
 }
 MAX_COST_RATE_PCT_H = 0.01
+TIGHTEN_ONLY = {"legging.max_s"}           # a longer naked-leg allowance is more risk: never above the config value
 
 
 def clamp(v: float, k: Knob) -> float:
@@ -82,8 +83,8 @@ class Tuner:
         self.clock = clock
         self.journal = journal
         self.state_path = state_path
-        self.min_samples = int(t.get("min_samples", 15))
-        self.max_samples = int(t.get("max_samples", 60))
+        self.min_samples = int(t.get("min_samples", 30))
+        self.max_samples = int(t.get("max_samples", 120))
         self.min_improve_bps = float(t.get("min_improve_bps", 0.3))
         self.max_fill_wait_s = float(t.get("max_fill_wait_s", 900.0))
         self.window_h = float(t.get("window_h", 72.0))
@@ -102,17 +103,22 @@ class Tuner:
         a, b = KNOBS[name].path
         return self.dn[a][b]
 
+    def bounds(self, name: str) -> tuple[float, float]:
+        k = KNOBS[name]
+        hi = min(k.hi, self.base[name]) if name in TIGHTEN_ONLY else k.hi
+        return k.lo, hi
+
     def set(self, name: str, value: float, reason: str) -> bool:
         if name not in KNOBS:
             raise KeyError(f"{name} is not tunable (allowlist: {sorted(KNOBS)})")
-        k = KNOBS[name]
-        v = clamp(value, k)
+        lo, hi = self.bounds(name)
+        v = min(hi, max(lo, value))
         if isinstance(self.base[name], int) and not isinstance(self.base[name], bool):
             v = int(round(v))
         old = self._get(name)
         if v == old:
             return False
-        a, b = k.path
+        a, b = KNOBS[name].path
         self.dn[a][b] = v
         if v == self.base[name]:
             self.overrides.pop(name, None)
@@ -150,7 +156,13 @@ class Tuner:
 
     def observe_held(self, sym: str, usd: float, dt_h: float) -> None:
         if usd > 0 and dt_h > 0:
-            self.held.setdefault(sym, deque(maxlen=20000)).append((self.clock(), usd * dt_h))
+            # one bucket per minute, so the window really covers window_h whatever the tick rate (audit-2 N7)
+            q = self.held.setdefault(sym, deque(maxlen=int(self.window_h * 60) + 10))
+            minute = int(self.clock() // 60) * 60.0
+            if q and q[-1][0] == minute:
+                q[-1] = (minute, q[-1][1] + usd * dt_h)
+            else:
+                q.append((minute, usd * dt_h))
 
     def _window(self, xs, t_of):
         cut = self.clock() - self.window_h * 3600
@@ -164,6 +176,16 @@ class Tuner:
         if len(ss) < 10 or usd_h < 24 * 100:            # at least 10 hedged fills and 2,400 $-hours
             return 0.0
         return min(MAX_COST_RATE_PCT_H, max(0.0, sum(s.cost_usd for s in ss) / usd_h * 100.0))
+
+    def cost_adjustments(self, markets: list[str]) -> dict[str, float]:
+        """Planner input: each market's cost rate minus the average over the markets that have enough data, so
+        the adjustment moves weight from expensive to cheap markets without pushing every score below zero."""
+        rates = {s: self.cost_rate(s) for s in markets}
+        have = [r for r in rates.values() if r > 0]
+        if len(have) < 2:
+            return {s: 0.0 for s in markets}
+        mean = sum(have) / len(have)
+        return {s: (r - mean if r > 0 else 0.0) for s, r in rates.items()}
 
     # ------------------------------------------------------------------ the loop
     def step(self) -> list[str]:
@@ -185,7 +207,8 @@ class Tuner:
         if len(xs) < 20:
             return []
         k = KNOBS[name]
-        target = clamp(target_fn(xs), k)
+        lo, hi = self.bounds(name)
+        target = min(hi, max(lo, target_fn(xs)))
         cur = self._get(name)
         if abs(target - cur) < k.step:
             return []
@@ -198,8 +221,8 @@ class Tuner:
     # by more than max(min_improve_bps, its standard error) becomes the best and the climb continues that way;
     # otherwise the climb goes back, turns around, and needs 1.5x more fills next time (damping, capped).
     def _reset_climb(self) -> None:
-        self.climb = {"phase": "best", "best": None, "best_cost": None, "dir": 1, "need": self.min_samples,
-                      "since": self.clock(), "reversals": 0}
+        self.climb = {"phase": "best", "best": None, "best_cost": None, "best_se": 0.0, "dir": 1,
+                      "need": self.min_samples, "since": self.clock(), "reversals": 0}
 
     def _climb_offset(self) -> list[str]:
         name = "entry.offset_ticks"
@@ -220,14 +243,15 @@ class Tuner:
         m = statistics.mean(costs)
         se = statistics.stdev(costs) / math.sqrt(len(costs)) if len(costs) > 1 else 0.0
         if c["phase"] == "best":
-            c["best_cost"] = m
+            c["best_cost"], c["best_se"] = m, se
             nxt = arm + c["dir"] * k.step
             if not k.lo <= nxt <= k.hi:
                 c["dir"] = -c["dir"]
                 nxt = arm + c["dir"] * k.step
             c["phase"] = "trial"
             return self._go(name, nxt, f"try offset {nxt}: offset {arm} costs {m:.2f} bps ({len(costs)} fills)")
-        if m < c["best_cost"] - max(self.min_improve_bps, se):
+        # keep a step only if it is cheaper beyond noise: 2 x the standard error of the DIFFERENCE (audit-2 N8)
+        if m < c["best_cost"] - max(self.min_improve_bps, 2.0 * math.sqrt(se ** 2 + c.get("best_se", 0.0) ** 2)):
             c["best"], c["best_cost"] = arm, m
             nxt = arm + c["dir"] * k.step
             if k.lo <= nxt <= k.hi:
@@ -257,7 +281,7 @@ class Tuner:
         try:
             self.state_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.state_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"overrides": self.overrides, "history": self.history,
+            tmp.write_text(json.dumps({"overrides": self.overrides, "base": self.base, "history": self.history,
                                        "climb": self.climb}), encoding="utf-8")
             tmp.replace(self.state_path)
         except OSError:
@@ -272,20 +296,39 @@ class Tuner:
             log.error("tuning state %s unreadable: starting from the config's values", self.state_path)
             return
         self.history = list(d.get("history") or [])[-200:]
+        if not self.enabled:
+            return                                          # tuning off: the config's values rule (audit-2 N5)
+        saved_base = d.get("base") or {}
         for name, v in (d.get("overrides") or {}).items():
-            if name in KNOBS:                               # anything else in the file is ignored, never applied
-                a, b = KNOBS[name].path
-                self.dn[a][b] = clamp(v, KNOBS[name])
-                self.overrides[name] = self.dn[a][b]
+            if name not in KNOBS:                           # anything else in the file is ignored, never applied
+                continue
+            if saved_base.get(name) != self.base[name]:
+                log.warning("tuning override for %s dropped: the config value changed (%s -> %s)", name,
+                            saved_base.get(name), self.base[name])
+                continue
+            try:
+                lo, hi = self.bounds(name)
+                val = min(hi, max(lo, float(v)))
+                if isinstance(self.base[name], int) and not isinstance(self.base[name], bool):
+                    val = int(round(val))
+            except (TypeError, ValueError):
+                log.error("tuning override for %s unreadable (%r): ignored", name, v)
+                continue
+            a, b = KNOBS[name].path
+            self.dn[a][b] = val
+            if val != self.base[name]:
+                self.overrides[name] = val
         cl = d.get("climb") or {}
-        if cl.get("best") is not None:
-            self.climb.update({k: cl[k] for k in ("phase", "best", "best_cost", "dir", "need", "reversals") if k in cl})
+        if cl.get("best") is not None and saved_base.get("entry.offset_ticks") == self.base["entry.offset_ticks"]:
+            self.climb.update({k: cl[k] for k in ("phase", "best", "best_cost", "best_se", "dir", "need", "reversals")
+                               if k in cl})
             self.climb["since"] = self.clock()
 
     def text(self) -> str:
         rows = [f"tuning {'ON' if self.enabled else 'OFF'}; samples {len(self.samples)}; climb {self.climb}"]
         for name, k in KNOBS.items():
-            rows.append(f"  {name:<20} now {self._get(name)}  config {self.base[name]}  bounds [{k.lo}, {k.hi}]  ({k.rule})")
+            lo, hi = self.bounds(name)
+            rows.append(f"  {name:<20} now {self._get(name)}  config {self.base[name]}  bounds [{lo}, {hi}]  ({k.rule})")
         for h in self.history[-8:]:
             rows.append(f"  {h}")
         return "\n".join(rows)

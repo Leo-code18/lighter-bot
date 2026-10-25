@@ -6,6 +6,7 @@
     python -m lbot.dn run --mode live --live       real money: refused unless config `live: true` AND
                                                    txflow.bot_permission_confirmed + permission_reference
     python -m lbot.dn report logs/dn-paper         tables from the journals
+    python -m lbot.dn selftest                     testnet only: Hyperliquid hedge open/close through the gate
 
 Long runs: start them through Explorer (dn-paper.lnk etc. from tools/make_dn_shortcuts.py), never from a
 Claude session: the Claude app kills the processes its sessions started when it restarts.
@@ -34,6 +35,7 @@ def main(argv=None) -> int:
     rep = sub.add_parser("report")
     rep.add_argument("folder", nargs="?", default="logs/dn-paper")
     sub.add_parser("check")
+    sub.add_parser("selftest")
     a = ap.parse_args(argv)
 
     if a.cmd == "report":
@@ -44,6 +46,11 @@ def main(argv=None) -> int:
     except (core.ConfigError, EnvError) as e:
         print(f"config problem: {e}", file=sys.stderr)
         return 2
+    if a.cmd == "selftest":
+        from .app import setup_logging
+        from .strategies.dn_selftest import run_selftest
+        setup_logging(Path(cfg["_root"]), "dn-testnet-selftest")
+        return asyncio.run(run_selftest(cfg))
     if a.cmd == "check":
         mode = cfg["mode"]
         for m in dict.fromkeys((mode, "live")):          # the configured mode, and what live would say

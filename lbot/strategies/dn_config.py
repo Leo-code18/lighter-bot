@@ -88,7 +88,7 @@ DN_DEFAULTS: dict = {
             "retry_s": 1.0,
             "leverage_cap": 3.75,  # a hedge may take the hedge leg to this (entries stop at risk.leverage_cap)
             "max_spread_bps": 6.0, # no TxFlow entries/exits while the hedge market is wider than this
-            "stale_s": 20.0,       # an IOC 'in flight' longer than this is a ghost: reported and ignored
+            "stale_s": 15.0,       # a hedge in flight longer than this: ignored; the legging guard may act
         },
         "legging": {
             "tolerance_usd": 15.0,     # |net delta| below this is not a naked leg
@@ -110,7 +110,7 @@ DN_DEFAULTS: dict = {
         "exchange_leverage": 5,    # set on both venues at start: room for hedges; the bot's own cap binds
         "points": {"pool": 1_250_000, "platform_fee_bps": 3.0},
         # Loop 1 (dn_tuning.py): cost self-tuning inside hard bounds. OFF until a paper A/B says it helps.
-        "tuning": {"enabled": False, "min_samples": 15, "max_samples": 60, "min_improve_bps": 0.3,
+        "tuning": {"enabled": False, "min_samples": 30, "max_samples": 120, "min_improve_bps": 0.3,
                    "max_fill_wait_s": 900.0, "window_h": 72.0, "eval_s": 60.0},
     },
     "paper": {"latency_hedge_ms": 300},   # Hyperliquid IOC round trip in paper

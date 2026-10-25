@@ -102,7 +102,7 @@ def main(argv=None) -> int:
         side_sign = 1 if f.get("side") == "buy" else -1
         before = pos - side_sign * f.get("sz", 0.0)
         if before == 0 or (before > 0) == (side_sign > 0):
-            last_open.setdefault(f["sym"], f["t"])
+            last_open[f["sym"]] = f["t"]                 # the latest increase starts the clock
         else:
             t0 = last_open.get(f["sym"])
             if t0 is not None and f["t"] - t0 < a.min_hold_h * 3600:
@@ -140,7 +140,10 @@ def main(argv=None) -> int:
         alerts.append(f"public data read failed: {sanity['error']}")
     vol = sum(f["px"] * f["sz"] for f in fills if f.get("leg") == "txflow")
     fees = sum(f.get("fee", 0.0) for f in fills)
-    accounts = sorted({str(r.get("env")) for r in starts})
+    accounts = sorted({f"{r.get('env')}:{r.get('tx_account')}/{r.get('hedge_env')}:{r.get('hl_account')}"
+                       for r in starts})
+    if len({(r.get("tx_account"), r.get("hl_account")) for r in starts if r.get("tx_account")}) > 1:
+        alerts.append(f"more than one account pair in 26 h: {accounts}")
     out = {"channel": ch, "log_age_s": None if age is None else round(age), "status": last,
            "fills_26h": len(fills), "txflow_volume_26h": round(vol, 2), "fees_26h": round(fees, 4),
            "envs_seen": accounts, "round_trips_26h": trips,

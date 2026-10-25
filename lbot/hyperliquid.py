@@ -215,7 +215,7 @@ class HlFeed:
         backoff = 1.0
         while not self._stop:
             try:
-                async with websockets.connect(self.env.ws, max_size=None, ping_interval=None,
+                async with websockets.connect(self.env.ws, max_size=None, ping_interval=None, proxy=None,
                                               user_agent_header=HEADERS["User-Agent"]) as ws:
                     self.connected = True
                     backoff = 1.0

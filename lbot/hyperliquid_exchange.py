@@ -186,6 +186,7 @@ class HlExchange(Exchange):
         # usually confirms them within a second (then they leave), a REST adoption absorbs the rest
         self._resp_filled: dict[int, tuple[str, float, float, float]] = {}
         self._ws_by_oid: dict[int, float] = {}                        # oid -> |units| seen on the WebSocket
+        self._booked_resp: dict[int, float] = {}       # oid -> units booked to the ledger at adoption (audit-2 N11)
         self._oid_cid: dict[int, int] = {}
         self._tids: set[int] = set()
         self._unknown: dict[int, float] = {}               # cid -> expiresAfter (s) of an unknown-outcome send
@@ -312,7 +313,8 @@ class HlExchange(Exchange):
                 lp = p.get("liquidationPx")
                 liq[s] = float(lp) if lp not in (None, "") else None
         late = any(at > t_req for (_, _, at, _) in self._resp_filled.values())
-        safe = not sending and not late and not self._unknown
+        moved = self._last_fill_at > t_req or any(o.created > t_req for o in self.orders.values())
+        safe = not sending and not late and not moved and not self._unknown
         has_time = st.get("time") is not None
         adopt = force or (safe and (self._force_adopt or self._need_adopt or has_time
                                     or self.clock() - self._last_fill_at > 3.0))
@@ -324,6 +326,7 @@ class HlExchange(Exchange):
             for oid, (s, signed, at, px) in list(self._resp_filled.items()):
                 rest = abs(signed) - self._ws_by_oid.get(oid, 0.0)
                 if rest > 1e-12 and self.on_fill:            # never confirmed on the stream: book it for the ledger
+                    self._booked_resp[oid] = self._booked_resp.get(oid, 0.0) + rest
                     self.on_fill(Fill(s, signed < 0, px, rest, self.clock(), self._oid_cid.get(oid, 0),
                                       fee_usd=rest * px * self.taker_fee_bps / 1e4, maker=False,
                                       mid=self.feed.books[s].mid))
@@ -360,6 +363,12 @@ class HlExchange(Exchange):
                 d = await self._info({"type": "orderStatus", "user": self.account, "oid": cloid_hex(cid)}, 2)
             except Exception as e:  # noqa: BLE001
                 log.warning("orderStatus %s: %s", cid, e)
+                if now > exp_s + 10.0:                       # past its expiry it can no longer execute: let the
+                    self.orders.pop(cid, None)               # venue's position say what happened (audit-2 N1)
+                    self._unknown.pop(cid, None)
+                    self._force_adopt = True
+                    log.warning("unknown-outcome order %s: orderStatus unavailable; adopting the venue's position",
+                                cid)
                 continue
             st = (d.get("order") or {}).get("status") if d.get("status") == "order" else d.get("status")
             o = self.orders.get(cid)
@@ -374,7 +383,8 @@ class HlExchange(Exchange):
 
     async def _reconcile_loop(self) -> None:
         while True:
-            await asyncio.sleep(2.0 if (self._need_adopt or self._force_adopt) else 15.0)
+            busy = self._need_adopt or self._force_adopt or bool(self._unknown)
+            await asyncio.sleep(1.0 if busy else 15.0)       # an unknown outcome is settled within seconds (N1)
             try:
                 await self._reconcile()
             except asyncio.CancelledError:
@@ -386,7 +396,7 @@ class HlExchange(Exchange):
         backoff = 1.0
         while True:
             try:
-                async with websockets.connect(self.env.ws, max_size=None, ping_interval=None,
+                async with websockets.connect(self.env.ws, max_size=None, ping_interval=None, proxy=None,
                                               user_agent_header=HEADERS["User-Agent"]) as ws:
                     for t in ("userFills", "orderUpdates"):
                         await ws.send(json.dumps({"method": "subscribe",
@@ -452,6 +462,18 @@ class HlExchange(Exchange):
             self.pos[s] += -sz if is_ask else sz
         self._ws_by_oid[oid] = self._ws_by_oid.get(oid, 0.0) + sz
         self._last_fill_at = self.clock()
+        booked = self._booked_resp.get(oid, 0.0)
+        if not position and booked > 1e-12:              # booked to the ledger at adoption already (N11)
+            take = min(booked, sz)
+            self._booked_resp[oid] = booked - take
+            sz -= take
+            if sz <= 1e-12:
+                return
+        if len(self._ws_by_oid) > 20000:
+            for old in sorted(self._ws_by_oid)[:10000]:
+                self._ws_by_oid.pop(old, None)
+                self._oid_cid.pop(old, None)
+                self._booked_resp.pop(old, None)
         cid = self._oid_cid.get(oid) or (int(f["cloid"], 16) if f.get("cloid") else 0)
         fill = Fill(s, is_ask, px, sz, self.clock(), cid, fee_usd=float(f.get("fee") or 0.0),
                     maker=not bool(f.get("crossed", True)), mid=self.feed.books[s].mid)
@@ -553,7 +575,15 @@ class HlExchange(Exchange):
             if cancels:
                 await self._send_cancels(cancels, results, rep)
             if places:
-                await self._send_places(places, results, rep)
+                fresh = []
+                for (i, op), a in zip(places, [ops[i] for i, _ in places]):
+                    why = self._precheck(a)                  # again, after waiting for the lock
+                    if why:
+                        results[i] = OpResult(False, why)
+                    else:
+                        fresh.append((i, op))
+                if fresh:
+                    await self._send_places(fresh, results, rep)
         rep.results = [r if r is not None else OpResult(False, "not-sent") for r in results]
         return rep
 

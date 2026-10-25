@@ -88,7 +88,7 @@ trades only. Testnet faucet needs a mainnet deposit from the same address.
 | Risk | Handling (config key) |
 |---|---|
 | Legging: TxFlow fills, the hedge fails or slips | Hedge IOC within 8 bps of the HL touch, sliced to $750. Naked above $15 for 10 s, or a 25 bps adverse move: reduce-only IOC on the naked leg (priced from the mid; our own blocking order is cancelled first), then no entries for 5 min (`dn.legging`). No entries while the HL spread is above 6 bps |
-| A hedge send times out | Every Hyperliquid order carries `expiresAfter` = send + 5 s; the outcome is settled by `orderStatus` after that and the venue's position adopted; no new hedge in that market until then; a hedge "in flight" over 20 s is reported and ignored |
+| A hedge send times out | Every Hyperliquid order carries `expiresAfter` = send + 5 s; the outcome is settled by `orderStatus` within seconds after that (or, if that call keeps failing, from the venue's position) and the venue's position adopted. The legging guard does not wait for it beyond 15 s, or at all once the price has run 25 bps |
 | The bot hangs or crashes with TxFlow orders resting | TxFlow orders have no expiry. A loop that fails 5 ticks in a row cancels everything and exits; the supervisor kills a bot silent for 2 min and restarts it in 5 s; every start cancels orphans on both venues. Residual: up to about 2 min of unwatched resting orders (at most $500 per market) after a hard hang; their fills are hedged after the restart |
 | Either leg liquidated on its own (separate margin) | Alert below 18% to liquidation; no entries below 12%; below 8% the market is halved on both legs (`dn.liq`). Moving collateral is Jenson's job |
 | Venue outage or stale data | Feed silent 5 s or account data 90 s old: that venue is down. No TxFlow orders at all while the hedge venue is down (a fill could not be hedged). One venue down 60 min: flatten the reachable leg and pause (`dn.outage.flatten_after_min`; 0 = never; see section 8) |
@@ -147,14 +147,15 @@ The bot also guards loop 3's rules in code: one resting order per market, the se
 
 | Knob | Default | Min | Max | Step | Rule |
 |---|---|---|---|---|---|
-| `entry.offset_ticks` (resting distance from the touch) | -1 | -1 | 3 | 1 tick | Damped hill-climb: measure the best arm on >= 15 fresh hedged fills, try one step, keep it only if cheaper by more than max(0.3 bps, its standard error); after every failed try, 1.5x more fills next time (cap 60). A try whose median fill wait exceeds 15 min is rejected at once |
+| `entry.offset_ticks` (resting distance from the touch) | -1 | -1 | 3 | 1 tick | Damped hill-climb: measure the best arm on >= 30 fresh hedged fills, try one step, keep it only if cheaper by more than max(0.3 bps, 2 x the standard error of the difference); after every failed try, 1.5x more fills next time (cap 120). A try whose median fill wait exceeds 15 min is rejected at once. One tick is only 0.01-0.1 bps on these books, so expect few moves |
 | `hedge.slip_bps` (IOC limit past the touch) | 8 | 3 | 15 | 1 bps per evaluation | Calibrated: 2 x p95 adverse hedge slippage + 1 bps, from >= 20 hedges |
-| `legging.max_s` (naked time before a forced flatten) | 10 | 5 | 15 | 1 s per evaluation | Calibrated: 4 x p95 time from TxFlow fill to hedged, from >= 20 hedges |
-| Market cost rate (planner input, per market) | 0 | 0 | 0.01 %/h | measured | (fees + legging) / ($ held x hours) over 72 h, after >= 10 fills and 2,400 $-hours; subtracted from the carry when weighting BTC/ETH/SOL, so expensive markets get less (still >= 15% each) |
+| `legging.max_s` (naked time before a forced flatten) | 10 | 5 | config value (tighten only) | 1 s per evaluation | Calibrated: 4 x p95 time from TxFlow fill to hedged, from >= 20 hedges; never above the config value |
+| Market cost rate (planner input, per market) | 0 | 0 | 0.01 %/h | measured | (fees + legging) / ($ held x hours) over 72 h in minute buckets, after >= 10 fills and 2,400 $-hours; the planner subtracts each market's rate minus the average of the markets with data, so weight only moves from expensive to cheap markets (still >= 15% each) |
 
 Every change is journaled (`tune`) with its reason, shown by `tuning`, persisted per account, and undone in one
 command (`revert-tuning`). The allowlist is enforced in code: `Tuner.set` refuses any other key, and a state file
-naming another key is ignored (tests/test_dn_tuning.py).
+naming another key is ignored. Saved overrides apply only while tuning is on and only over an unchanged config
+value (tests/test_dn_tuning.py).
 
 ### A/B before trusting it
 
