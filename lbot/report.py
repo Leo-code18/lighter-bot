@@ -35,7 +35,16 @@ def summarize(events: list[dict], since: float | None = None) -> dict:
     t0 = starts[-1]["t"] if starts else ev[0]["t"]
     ev = [e for e in ev if e["t"] >= t0]
     t1 = ev[-1]["t"]
-    hours = max(1e-9, (t1 - t0) / 3600)
+    # active time: status lines land every 30 s, so a longer silence is the machine asleep or the bot
+    # down; those stretches are not counted (and are reported)
+    stamps = sorted(e["t"] for e in ev if e["kind"] in ("start", "status", "stop"))
+    active, gaps = 0.0, []
+    for a, b in zip(stamps, stamps[1:]):
+        if b - a <= 120:
+            active += b - a
+        else:
+            gaps.append(round((b - a) / 60, 1))
+    hours = max(1e-9, (active if stamps else t1 - t0) / 3600)
     fills = [e for e in ev if e["kind"] == "fill"]
     maker = [f for f in fills if f.get("maker", True)]
     status = [e for e in ev if e["kind"] in ("status", "stop") and "pnl_net" in e]
@@ -64,6 +73,7 @@ def summarize(events: list[dict], since: float | None = None) -> dict:
     last = status[-1] if status else {}
     return {
         "hours": hours,
+        "gaps_min": gaps,
         "fills": len(fills),
         "fills_per_hour": len(fills) / hours,
         "buys": sum(1 for f in fills if f["side"] == "buy"),
@@ -97,7 +107,8 @@ def render_md(name: str, s: dict) -> str:
         return f"### {name}\n(no events)\n"
     lines = [f"### {name}", "",
              "| metric | value |", "|---|---|",
-             f"| run length (h) | {_fmt(s['hours'])} |",
+             f"| active run length (h) | {_fmt(s['hours'])}"
+             + (f" (excluded gaps, min: {s['gaps_min']})" if s.get('gaps_min') else "") + " |",
              f"| fills (buys / sells) | {s['fills']} ({s['buys']} / {s['sells']}) |",
              f"| fills per hour | {_fmt(s['fills_per_hour'])} |",
              f"| filled volume (USD) | {_fmt(s['volume_usd'])} |",

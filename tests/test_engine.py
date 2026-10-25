@@ -270,3 +270,15 @@ async def test_over_budget_account_keeps_quoting_its_way_down(feed, cfg, clock):
         bid, ask = quotes(eng, sym)
         assert ask and ask[0].status == "open", sym                    # the selling side is live
         assert not bid, sym                                             # nothing adds
+
+
+
+@pytest.mark.asyncio
+async def test_markouts_missed_by_a_stall_are_skipped_not_misreported(feed, cfg, clock):
+    eng = build_engine(cfg, feed, clock)
+    await settle(eng, clock, feed, 25)
+    eng.ex.on_fill(Fill("BTC", False, 79990.0, 0.0005, clock.t, 0))
+    clock.advance(3600)                                 # the laptop slept
+    refresh(clock, feed, eng.ref)
+    await eng.tick()
+    assert eng.mo_n == {} and eng.markouts_skipped == 3

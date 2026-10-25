@@ -92,6 +92,7 @@ class Engine:
         self._stop = False
         self._errors = 0
         self._markouts: deque = deque()
+        self.markouts_skipped = 0
         self.mo_sum: dict[int, float] = {}
         self.mo_n: dict[int, int] = {}
         self.edge_sum = 0.0
@@ -186,9 +187,10 @@ class Engine:
 
     def _process_markouts(self, now: float) -> None:
         while self._markouts and self._markouts[0][0] <= now:
-            _, h, f = self._markouts.popleft()
+            due, h, f = self._markouts.popleft()
             mid = self.mark(f.symbol)
-            if not mid:
+            if not mid or now - due > 5.0:          # missed (sleep, stall): the price then is unknown, skip
+                self.markouts_skipped += 1
                 continue
             side = -1 if f.is_ask else 1
             mo = side * (mid - f.price) / f.price * 1e4

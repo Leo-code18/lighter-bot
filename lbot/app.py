@@ -16,6 +16,7 @@ from pathlib import Path
 
 import aiohttp
 
+from . import awake
 from . import config as cfgmod
 from . import singleton
 from .config import Creds, check_creds_match, check_live_gate, install_secret_filter
@@ -154,6 +155,7 @@ class App:
     # ------------------------------------------------------------------ run
     async def run(self, hours: float | None = None) -> None:
         await self.build()
+        awake.hold()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
             try:
@@ -171,11 +173,11 @@ class App:
         self.tasks.append(asyncio.create_task(self._heartbeat(), name="heartbeat"))
         if self.mode == "paper":
             self.tasks.append(asyncio.create_task(self._paper_report_loop(), name="report"))
-        deadline = time.monotonic() + hours * 3600 if hours else None
+        deadline = time.time() + hours * 3600 if hours else None
         try:
             while not self.stop_event.is_set():
                 await asyncio.sleep(0.5)
-                if deadline and time.monotonic() >= deadline:
+                if deadline and time.time() >= deadline:
                     log.info("requested run length reached; stopping")
                     break
                 if any(t.done() and t.get_name().startswith(("feed", "engine")) for t in self.tasks):
@@ -205,6 +207,7 @@ class App:
 
     async def shutdown(self) -> None:
         log.info("shutting down")
+        awake.release()
         for e in self.engines.values():
             e.request_stop()
         for e in self.engines.values():
