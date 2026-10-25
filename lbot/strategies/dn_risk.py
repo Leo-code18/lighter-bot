@@ -1,0 +1,110 @@
+"""The order gate for one leg of the delta-neutral pair: the core RiskManager plus the pair rules.
+
+Every order either venue will ever see still goes through approve() and comes out as an Approved (the
+adapters accept nothing else). What this subclass adds:
+
+  hedge   (Hyperliquid IOC that may OPEN a position) is the one non-reduce IOC the bot sends. It is approved
+          only when it shrinks the pair's net delta and does not overshoot it, stays within dn.hedge.slip_bps
+          of the venue mid and the hedge leverage cap, and the hedge leg is not near liquidation. A STOP file
+          vetoes it like everything else; other halts (kill, loss halt) do not, because a hedge only removes risk.
+  entry   (TxFlow post-only that opens risk) additionally needs the pair to be fit for it: both venues up, no
+          naked leg, no hedge in flight, and room on the hedge leg to hedge the WHOLE order.
+  exit    (TxFlow post-only reduce-only) needs the hedge venue up, so its hedge can follow.
+
+Halts: the STOP file stops everything. Every other halt still allows reduce-only orders and hedges, because
+in a pair a one-legged position is the risk: completing or flattening it must stay possible.
+"""
+from __future__ import annotations
+
+from typing import Protocol
+
+from ..orders import Approved, Modify, Op, Place, _mint
+from ..risk import RiskManager
+
+
+class PairView(Protocol):
+    def net_units(self, sym: str) -> float: ...                 # TxFlow units + hedge units (+ in flight)
+    def entry_blockers(self, sym: str, units: float) -> list[str]: ...
+    def exit_blockers(self, sym: str) -> list[str]: ...
+    def hedge_room_ok(self, sym: str, add_usd: float) -> str | None: ...
+
+
+class LegRisk(RiskManager):
+    def __init__(self, *a, leg: str, dn: dict, pair: PairView | None = None, **kw):
+        super().__init__(*a, **kw)
+        self.leg = leg                    # "txflow" | "hedge"
+        self.dn = dn
+        self.pair = pair
+
+    def halted(self) -> tuple[str, bool] | None:
+        h = super().halted()
+        if h is None:
+            return None
+        reason, _ = h
+        if self.stop_file():
+            return reason, False
+        return reason, True               # reduce-only exits and hedges stay possible
+
+    def approve(self, op: Op, batch: list[Approved] | None = None) -> Approved:
+        if isinstance(op, Place) and op.tag == "hedge":
+            return self._approve_hedge(op, batch)
+        if isinstance(op, (Place, Modify)) and self.pair is not None:
+            if isinstance(op, Modify):                    # a modify keeps the resting order's tag and side
+                cur = self.view.order(op.cid) if self.view is not None else None
+                tag, reduce, is_ask = (cur.tag, cur.reduce_only, cur.is_ask) if cur else (None, False, op.is_ask)
+            else:
+                tag, reduce, is_ask = op.tag, op.reduce_only, op.is_ask
+            if tag == "entry" and not reduce:
+                b = self.pair.entry_blockers(op.symbol, -op.size if is_ask else op.size)
+                if b:
+                    raise self._veto(f"pair:{b[0]}")
+            elif tag == "exit":
+                b = self.pair.exit_blockers(op.symbol)
+                if b:
+                    raise self._veto(f"pair:{b[0]}")
+        return super().approve(op, batch)
+
+    def _approve_hedge(self, op: Place, batch: list[Approved] | None) -> Approved:
+        v = self.view
+        if self.leg != "hedge":
+            raise self._veto("hedge-wrong-leg")
+        if self.pair is None or v is None:
+            raise self._veto("no-pair")
+        if self.stop_file():
+            raise self._veto("halted:stop")
+        if op.tif != "ioc":
+            raise self._veto("hedge-must-be-ioc")
+        spec = self.specs.get(op.symbol)
+        if spec is None:
+            raise self._veto("unknown-market")
+        if not (op.price > 0 and op.size > 0):
+            raise self._veto("bad-price-or-size")
+        net = self.pair.net_units(op.symbol)
+        signed = -op.size if op.is_ask else op.size
+        # the hedge must shrink the pair's net delta and never push it through zero by more than one step
+        if net == 0 or (signed > 0) == (net > 0):
+            raise self._veto("hedge-wrong-way")
+        if abs(signed) > abs(net) + spec.step * 1.01:
+            raise self._veto("hedge-overshoot")
+        mid = v.fair(op.symbol)
+        if mid is None:
+            raise self._veto("no-fair")
+        slip = (op.price / mid - 1.0) * 1e4 * (1 if not op.is_ask else -1)
+        if slip > self.dn["hedge"]["slip_bps"] + 2.0:          # + rounding to Hyperliquid's 5 significant figures
+            raise self._veto("hedge-slippage")
+        notional = op.price * op.size
+        if notional > self.p["max_order_usd"] + 1e-9:
+            raise self._veto("max-order-usd")
+        pos = v.pos_units(op.symbol)
+        reduces = pos != 0 and (signed > 0) != (pos > 0) and abs(signed) <= abs(pos) + 1e-12
+        if op.reduce_only and not reduces:
+            raise self._veto("reduce-only-wrong-way")
+        for o_cid, o_ask, o_px, _ in self._orders(op.symbol, batch):   # never trade with our own order
+            if o_cid != op.cid and o_ask != op.is_ask:
+                if (not op.is_ask and op.price >= o_px) or (op.is_ask and op.price <= o_px):
+                    raise self._veto("self-cross")
+        if not reduces:
+            why = self.pair.hedge_room_ok(op.symbol, notional)
+            if why:
+                raise self._veto(f"hedge:{why}")
+        return _mint(op, "hedge", self.clock())

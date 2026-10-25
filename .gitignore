@@ -10,3 +10,4 @@ STOP
 config.yaml
 config.*-paper.yaml
 tmp/
+config.dn.yaml

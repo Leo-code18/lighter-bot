@@ -1,0 +1,346 @@
+"""Wiring for the delta-neutral pair: feeds, specs, order venues and gates for both legs, the funding poller,
+the controller, the console channel, and a clean shutdown.
+
+paper    public data from BOTH venues, simulated fills (TxFlow: maker orders filled only by real TxFlow
+         trades; Hyperliquid: IOCs walk the real book). Nothing is sent anywhere.
+testnet  TxFlow testnet + Hyperliquid testnet with test keys from .env
+live     real money on both venues; refused unless every key of check_pair_gate is present
+
+One pair bot per mode per machine. A testnet/live pair bot also refuses to start while the market maker
+(lbot run) holds its own testnet/live mutex: two bots on one TxFlow account could trade with each other.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import signal
+import time
+from pathlib import Path
+
+from . import awake, singleton
+from . import config as core
+from .console import Console
+from .envs import EnvError, get_env
+from .hyperliquid import HlFeed, HlRest, get_hl_env, load_specs_hl
+from .journal import Journal
+from .paper import PaperExchange
+from .risk import DayStore, RiskManager
+from .strategies import dn_config as dncfg
+from .strategies.delta_neutral import HEDGE, TX, FundingBook, Leg, PairController
+from .strategies.dn_risk import LegRisk
+
+log = logging.getLogger("lbot.dn.app")
+
+DN_BOT = {m: f"Global\\lbot-dn-{m}-bot" for m in core.MODES}
+DN_SUPERVISOR = {m: f"Global\\lbot-dn-{m}-supervisor" for m in core.MODES}
+
+
+class DnApp:
+    def __init__(self, cfg: dict, mode: str, live_flag: bool):
+        self.cfg = cfg
+        self.mode = mode
+        self.live_flag = live_flag
+        self.root = Path(cfg["_root"])
+        self.channel = dncfg.channel(mode)
+        self.journal = Journal(self.root / "logs" / self.channel, prefix="dn")
+        self.tasks: list[asyncio.Task] = []
+        self.stop_event = asyncio.Event()
+        self.extra_stoppers: list = []
+        self.ctl: PairController | None = None
+        self.fb: FundingBook | None = None
+        self.exit_code = 0
+        self.engines: dict = {}                 # core Console compatibility (unused)
+
+    # ------------------------------------------------------------------ build
+    async def build(self) -> None:
+        cfg, mode = self.cfg, self.mode
+        dncfg.check_pair_gate(cfg, mode, self.live_flag)
+        tx_env = get_env(cfg["env"])
+        hl_env = get_hl_env(cfg["dn"]["hedge_env"])
+        tx_creds = hl_creds = None
+        if mode != "paper":
+            tx_creds = core.load_txflow_creds(self.root)
+            if tx_creds.env != cfg["env"]:
+                raise EnvError(f".env TXFLOW_ENV={tx_creds.env!r} but config env is {cfg['env']!r}")
+            from .hyperliquid_exchange import load_hl_creds
+            hl_creds = load_hl_creds(self.root)
+            if hl_creds.env != hl_env.name:
+                raise EnvError(f".env HL_ENV={hl_creds.env!r} but config dn.hedge_env is {hl_env.name!r}")
+            hl_creds.register_secret()
+        core.install_secret_filter(tx_creds)            # registers the TxFlow agent key too (paper: none)
+        if mode != "paper" and singleton.held_elsewhere(singleton.BOT[mode]):
+            raise EnvError(f"the market maker's {mode} bot is running: one bot per TxFlow account (self-matching risk)")
+        if not singleton.acquire(DN_BOT[mode], fail_closed=(mode != "paper")):
+            raise EnvError(f"another {mode} pair bot is already running on this machine (named mutex held)")
+
+        from .txflow_marketdata import TxFlowFeed, TxRest, load_specs_txflow
+        async with TxRest(tx_env.rest) as rest:
+            tx_specs = await load_specs_txflow(rest, tx_env, cfg["markets"])
+        async with HlRest(hl_env.rest) as rest:
+            hl_specs = await load_specs_hl(rest, cfg["markets"])
+        self.tx_feed = TxFlowFeed(tx_env, tx_specs)
+        self.hl_feed = HlFeed(hl_env, hl_specs)
+        rp = dncfg.leg_risk_params(cfg)
+        cap = cfg["capital_usd"]
+        if mode == "paper":
+            pc = cfg["paper"]
+            tx_ex = PaperExchange(self.tx_feed, tx_specs, cap, (tx_env.maker_delay_ms + 100) / 1000,
+                                  (tx_env.cancel_delay_ms + 100) / 1000, tx_env.maker_fee_bps,
+                                  latency_taker_s=(tx_env.taker_delay_ms + 100) / 1000,
+                                  taker_fee_bps=tx_env.taker_fee_bps, modify_keeps_queue=True, mmr=0.012)
+            lat_h = pc.get("latency_hedge_ms", 300) / 1000
+            hl_ex = PaperExchange(self.hl_feed, hl_specs, cap, lat_h, lat_h, hl_env.maker_fee_bps,
+                                  latency_taker_s=lat_h, taker_fee_bps=hl_env.taker_fee_bps, mmr=0.0125)
+            self.tx_feed.on_trades.append(tx_ex.on_trades)
+            self.tx_feed.on_book.append(tx_ex.on_book)
+            self.hl_feed.on_book.append(hl_ex.on_book)
+        else:
+            tx_ex = await self._txflow_exchange(tx_env, tx_creds, tx_specs)
+            from .hyperliquid_exchange import HlExchange
+            hl_ex = HlExchange(env=hl_env, creds=hl_creds, specs=hl_specs, feed=self.hl_feed, cfg=cfg,
+                               mode=mode, live_ok=(mode == "live"))
+        acct = "paper" if mode == "paper" else tx_creds.account[-8:]
+        tx_risk = LegRisk(rp, cap, tx_specs, self.root, leg=TX, dn=cfg["dn"])
+        hl_risk = LegRisk(rp, cap, hl_specs, self.root, leg=HEDGE, dn=cfg["dn"])
+        pair = RiskManager(rp, 2 * cap, tx_specs, self.root,
+                           day_store=DayStore(self.root / "state" / f"dn-day-{mode}-{cfg['env']}-{acct}.json"))
+        for ex, r in ((tx_ex, tx_risk), (hl_ex, hl_risk)):
+            if hasattr(ex, "approver"):
+                ex.approver = r.approve            # wired BEFORE start(): startup orphan cancels pass the gate too
+                ex.halt_check = r.halted
+        if mode != "paper":
+            for ex in (tx_ex, hl_ex):
+                self.extra_stoppers.append(ex.stop)
+                await ex.start()
+        self.fb = FundingBook(cfg["dn"]["carry"]["tau_h"], time.time)
+        tx_leg = Leg(TX, tx_ex, self.tx_feed, tx_specs, tx_risk, paper=(mode == "paper"))
+        hl_leg = Leg(HEDGE, hl_ex, self.hl_feed, hl_specs, hl_risk, paper=(mode == "paper"))
+        self.ctl = PairController(cfg, mode, tx_leg, hl_leg, self.journal, pair, self.fb,
+                                  state_path=self.root / "state" / f"dn-{mode}-{cfg['env']}-{acct}.json")
+        self.journal.write("start", mode=mode, env=cfg["env"], hedge_env=hl_env.name, markets=cfg["markets"],
+                           capital_per_leg=cap, notional=cfg["dn"]["notional_usd"], turnover=cfg["dn"]["turnover"],
+                           alloc=cfg["dn"]["alloc"]["mode"], config=cfg.get("_path"))
+
+    async def _txflow_exchange(self, env, creds, specs):
+        """The TxFlow order adapter belongs to the market-maker build (lbot/txflow_exchange.py)."""
+        try:
+            from .txflow_exchange import TxFlowExchange  # type: ignore[import-not-found]
+        except ImportError:
+            raise EnvError("the TxFlow order adapter (lbot/txflow_exchange.py) is not in this checkout yet: "
+                           "testnet/live pair runs need it") from None
+        return TxFlowExchange(env=env, creds=creds, specs=specs, feed=self.tx_feed, cfg=self.cfg, mode=self.mode,
+                              live_ok=(self.mode == "live"))
+
+    # ------------------------------------------------------------------ funding
+    async def _poll_funding(self) -> None:
+        from .txflow_marketdata import TxRest
+        tx_env, hl_env = get_env(self.cfg["env"]), get_hl_env(self.cfg["dn"]["hedge_env"])
+        ids = {s: str(sp.market_id) for s, sp in self.ctl.tx.specs.items()}
+        poll = float(self.cfg["dn"]["funding"]["poll_s"])
+        async with TxRest(tx_env.rest) as txr, HlRest(hl_env.rest) as hlr:
+            while True:
+                try:
+                    for s, i in ids.items():
+                        d = await txr.info({"type": "activeAssetCtx", "coin": i})
+                        f = (d.get("nodeCtx") or {}).get("funding")
+                        if f not in (None, ""):
+                            self.fb.update(TX, s, float(f))                  # TxFlow publishes percent per hour
+                    meta, ctx = await hlr.info({"type": "metaAndAssetCtxs"})
+                    for j, a in enumerate(meta.get("universe", [])):
+                        if a.get("name") in ids and ctx[j].get("funding") not in (None, ""):
+                            self.fb.update(HEDGE, a["name"], float(ctx[j]["funding"]) * 100.0)   # fraction -> %
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:  # noqa: BLE001 - the controller treats stale funding as a blocker
+                    log.warning("funding poll failed: %s", e)
+                await asyncio.sleep(poll)
+
+    # ------------------------------------------------------------------ run
+    async def run(self, hours: float | None = None) -> None:
+        await self.build()
+        awake.hold()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, self.stop_event.set)
+            except (NotImplementedError, RuntimeError):
+                pass
+        self.tasks = [asyncio.create_task(self.tx_feed.run(), name="feed-txflow"),
+                      asyncio.create_task(self.hl_feed.run(), name="feed-hedge")]
+        if not (await self.tx_feed.wait_ready(40.0) and await self.hl_feed.wait_ready(40.0)):
+            raise EnvError("order books did not arrive within 40 s on both venues; check connectivity")
+        self.tasks.append(asyncio.create_task(self._poll_funding(), name="funding"))
+        for _ in range(100):
+            if all(self.fb.carry(s) is not None for s in self.cfg["markets"]):
+                break
+            await asyncio.sleep(0.2)
+        self.ctl.sync_plans_to_positions()
+        log.info("pair ready: %s on %s + %s (%s)", self.cfg["markets"], self.cfg["env"],
+                 self.cfg["dn"]["hedge_env"], self.mode)
+        self.tasks.append(asyncio.create_task(self.ctl.run(), name="engine-dn"))
+        self.tasks.append(asyncio.create_task(DnConsole(read_stdin=True).run(self), name="console"))
+        self.tasks.append(asyncio.create_task(self._summary_loop(), name="summary"))
+        deadline = time.time() + hours * 3600 if hours else None
+        try:
+            while not self.stop_event.is_set():
+                await asyncio.sleep(0.5)
+                if deadline and time.time() >= deadline:
+                    log.info("requested run length reached; stopping")
+                    break
+                bad = [t for t in self.tasks if t.done() and t.get_name().startswith(("feed", "engine", "funding"))]
+                if bad:
+                    for t in bad:
+                        log.error("task %s ended: %r", t.get_name(), t.exception() if not t.cancelled() else "cancelled")
+                    self.exit_code = 1
+                    break
+        finally:
+            await self.shutdown()
+
+    async def _summary_loop(self) -> None:
+        from .strategies.dn_report import write_summary
+        while True:
+            await asyncio.sleep(60)
+            try:
+                write_summary(self)
+            except Exception:  # noqa: BLE001
+                log.exception("summary failed")
+
+    async def shutdown(self) -> None:
+        """Cancel every resting order on both venues; positions stay (they are hedged) and say so."""
+        log.info("shutting down")
+        awake.release()
+        if self.ctl is not None:
+            self.ctl.request_stop()
+            try:
+                await self.ctl.cancel_all("shutdown")
+                for s in self.cfg["markets"]:
+                    t, h = self.ctl.tx.exchange.pos_units(s), self.ctl.hl.exchange.pos_units(s)
+                    if t or h:
+                        log.warning("shutdown: %s stays open: txflow %+.6f, hedge %+.6f (net %+.6f)", s, t, h, t + h)
+                from .strategies.dn_report import write_summary
+                write_summary(self)
+            except Exception:  # noqa: BLE001
+                log.exception("shutdown cancel")
+            self.ctl.save_state()
+        for f in (getattr(self, "tx_feed", None), getattr(self, "hl_feed", None)):
+            if f is not None:
+                f.stop()
+        for t in self.tasks:
+            t.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
+        for fn in self.extra_stoppers:
+            try:
+                r = fn()
+                if asyncio.iscoroutine(r):
+                    await r
+            except Exception:  # noqa: BLE001
+                log.exception("stopper")
+        self.journal.close()
+
+
+# ---------------------------------------------------------------------------------------------- console
+
+HELP = """pair bot commands (python -m lbot.ctl --to dn-<mode> <command>):
+  status        one status line
+  pos           both legs, net delta, naked USD, liquidation distance
+  orders        resting / in-flight orders on both venues
+  plan          targets, carry, basis
+  ledger        this epoch's points inputs and costs
+  risk          halts, pair day P&L, vetoes per leg
+  kill | pause  cancel resting orders, keep the hedged positions, keep hedging
+  exit          orderly exit: maker orders down to flat, hedges follow (until `resume`)
+  flatten       urgent pairwise exit: reduce-only IOCs on TxFlow, hedges follow
+  resume        clear pause / exit / flatten (not the daily-loss halt, not STOP)
+  market off|on <SYM>   stop / restart one market (off = exit it)
+  rebase        after YOU moved collateral: today's loss limit restarts from the current pair equity
+The STOP file in the bot folder cancels every resting order on both venues and sends nothing else."""
+
+
+async def handle(app: DnApp, line: str) -> str:
+    c = app.ctl
+    parts = line.split()
+    if not parts or c is None:
+        return "" if not parts else "not ready"
+    cmd, args = parts[0].lower(), parts[1:]
+    pr = c.pair_risk
+    if cmd in ("help", "?"):
+        return HELP
+    if cmd == "status":
+        return c.status_line()
+    if cmd == "pos":
+        return c.pos_text()
+    if cmd == "orders":
+        return c.orders_text()
+    if cmd == "plan":
+        return c.plan_text()
+    if cmd == "ledger":
+        return "\n".join(f"  {k}: {v}" for k, v in c.ledger.as_dict().items())
+    if cmd == "risk":
+        eq = c.pair_equity()
+        h = pr.halted()
+        return (f"halted: {h[0] if h else 'no'}\npair day pnl: {pr.day_pnl(eq)} (limit -{pr.p['daily_loss_usd']})\n"
+                f"start equity: {pr.start_equity}  pair equity: {eq}\nloss_halt={pr.loss_halt} paused={pr.paused} "
+                f"stop_file={pr.stop_file()} cooldown_until={c.cooldown_until:.0f} liq_reduce={c.liq_reduce}\n"
+                f"vetoes txflow: {c.tx.risk.vetoes}\nvetoes hedge: {c.hl.risk.vetoes}")
+    if cmd in ("kill", "pause"):
+        pr.paused, pr.flatten = "killed from console", False
+        return "paused: resting TxFlow orders are cancelled on the next tick; positions and hedging stay"
+    if cmd == "exit":
+        c.exit_all = True
+        c.save_state()
+        return "exit: maker orders take every market to flat; hedges follow (`resume` to trade again)"
+    if cmd == "flatten":
+        pr.paused, pr.flatten = "flatten from console", True
+        return "flatten: reduce-only IOCs on TxFlow from the next tick, hedges follow (watch `pos`)"
+    if cmd == "resume":
+        c.exit_all = False
+        c.urgent_flatten = False
+        c.save_state()
+        return pr.resume()
+    if cmd == "market" and len(args) == 2 and args[0].lower() in ("on", "off"):
+        sym = args[1].upper()
+        if sym not in c.plans:
+            return f"unknown market {sym}; have {sorted(c.plans)}"
+        if args[0].lower() == "off":
+            c.disabled.add(sym)
+            return f"{sym} OFF: exits to flat with maker orders"
+        c.disabled.discard(sym)
+        return f"{sym} ON"
+    if cmd == "rebase":
+        return pr.rebase(c.pair_equity(), "collateral moved")
+    return "unknown command; type help"
+
+
+class DnConsole(Console):
+    """The core console's stdin + file channel, with the pair's command set."""
+
+    @staticmethod
+    async def _file_one(app, line: str, rep: Path) -> None:
+        from .console import TAG
+        tag = "-"
+        if line.startswith("@") and " " in line:
+            head, rest = line[1:].split(" ", 1)
+            if TAG.fullmatch(head):
+                tag, line = head, rest.strip()
+        if not line:
+            return
+        log.warning("console (file) command: %s", line)
+        app.journal.write("console", source="file", line=line)
+        try:
+            out = await handle(app, line)
+        except Exception as e:  # noqa: BLE001
+            out = f"error: {e}"
+        try:
+            with open(rep, "a", encoding="utf-8", newline="\n") as f:
+                f.write(f"<<{tag}>>\n{core.scrub(out or '(no output)')}\n<<end {tag}>>\n")
+        except OSError:
+            log.exception("console reply not written")
+
+    @staticmethod
+    async def _one(app, line: str) -> None:
+        try:
+            out = await handle(app, line)
+        except Exception as e:  # noqa: BLE001
+            out = f"error: {e}"
+        if out:
+            print(core.scrub(out), flush=True)
