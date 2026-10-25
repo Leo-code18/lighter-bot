@@ -114,7 +114,22 @@ way down.
 
 ## 10. Paper results and chosen defaults
 
-Filled in from paper run 2 (see docs/report.md).
+Paper run 2 (25 Oct, 3.00 h, RH mainnet public data, 11 variants side by side; full tables in docs/report.md §2):
+
+| Width / controls | Fills per h | $ volume/day | P&L/day ($500) | Verdict |
+|---|---|---|---|---|
+| 2-3 bps, any controls | 47-121 | 85k-252k | -9 to -17 | Adverse selection plus inventory drift: too expensive |
+| 5 bps, no controls | 15 | 30k | -3.7 | Close |
+| **5 bps, fast pull + flow guard + post-fill widening, 1 s batches** | 10 | 20k | **-2.9** | **Chosen**: least loss with real volume; positive mark-outs (+0.5 bps) |
+| 8 bps | 1 | 2k | noise | Barely trades |
+
+Chosen defaults are in `config.example.yaml`:
+- `half_spread_bps: 5.0`, `fast_move_bps: 1.0`, `flow_k: 3.0`, `post_fill_bps: 3.0` for `post_fill_s: 5.0`;
+- `min_batch_gap_s: 1.0`;
+- $80 quotes;
+- risk limits as in §7.
+
+None of the settings was profitable on paper. Expect a small loss per day, and treat any points as the return. Re-tune only on live data.
 
 ## 11. Paper fill model (and how it can be wrong)
 
@@ -123,3 +138,18 @@ Fills come only from real trades on the live RH tape. An order rests `maker dela
 (queue only shrinks with real trades or a shrinking level), and is filled completely by any trade through its price.
 Biases: queue position is unknown (pessimistic for joins, optimistic when others cancel ahead); our own orders would
 change other participants' behaviour (ignored); WS receive time is used for both trades and our latency; no funding.
+
+## 12. TxFlow (second venue, same core)
+
+| Item | TxFlow | Lighter |
+|---|---|---|
+| Orders | Post-only `Alo`, `Ioc` for reduce-only exits; margin `cross` sent explicitly | Post-only / IOC via the SDK signer |
+| Signing | EIP-712 + MessagePack agent key (`txflow_signer.py`, checked against the docs' vectors); nonces are ms timestamps | Lighter SDK signer, sequential nonces |
+| Order expiry | **None on perps** (no dead-man switch). Startup cancels orphans; a halt re-reads the venue every 5 s; `stop()` sweeps the venue | 15 min expiry |
+| Cancel-all | One cancel action listing every order, by oid when known; per-order fallback | Native immediate cancel-all |
+| Acknowledgement | "Accepted by consensus", not executed. Orders stay pending until `orderUpdates`, and the old price is counted until a modify is confirmed | Sequencer answer plus account WebSocket |
+| Modify | `modify2` keeps queue priority and takes the TOTAL size. A modify that would land at the touch is sent as a cancel (post-only re-check undocumented) | modify by client index |
+| Fees (VIP0) | Maker 1.5 bps, taker 4.5 bps. Minimum edge is raised to maker fee + 0.5 bps | Standard 0/0 |
+| Rate limit | 10 /exchange per second per IP (we keep to 8/s); a 429 means retry after `Retry-After` | 60 requests/min (Standard), 60 s ban on 429 |
+| Live gate | `live: true` + `--live` + `txflow.bot_permission_confirmed` + `txflow.permission_reference` (Terms 3.1(l)) | `live: true` + `--live` |
+| One account | Refuses to start while the delta-neutral bot (also TxFlow) runs; orphan sweeps would fight | - |
