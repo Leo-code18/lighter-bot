@@ -48,7 +48,7 @@ log = logging.getLogger("lbot.dn.app")
 DN_BOT = {m: f"Global\\lbot-dn-{m}-bot" for m in core.MODES}
 DN_SUPERVISOR = {m: f"Global\\lbot-dn-{m}-supervisor" for m in core.MODES}
 # .env names that would mean a WALLET key (one that can move funds anywhere) sits next to the bot
-WALLET_KEY = re.compile(r"^(PRIVATE_?KEY|PK)$|(ETH|EVM|L1|WALLET|MASTER|OWNER|ACCOUNT)_?(PRIVATE_?KEY|PK|SECRET)"
+WALLET_KEY = re.compile(r"^(PRIVATE_?KEY|PK)$|(ETH|EVM|L1|WALLET|MASTER|OWNER|ACCOUNT)_?(PRIVATE_?KEY|PK|SECRET|KEY)"
                         r"|MNEMONIC|SEED_?PHRASE|^SEED$", re.I)
 
 
@@ -70,7 +70,7 @@ class DnPaperExchange(PaperExchange):
 
 
 TRADING_KEYS = {"LIGHTER_API_PRIVATE_KEY", "TXFLOW_AGENT_PRIVATE_KEY", "HL_AGENT_PRIVATE_KEY"}
-RAW_KEY = re.compile(r"^(0x)?[0-9a-fA-F]{64}$")
+RAW_KEY = re.compile(r"^(0x)?[0-9a-f]{64}$", re.I)
 PHRASE = re.compile(r"^([a-z]+\s+){11,}[a-z]+$")
 
 
@@ -79,7 +79,8 @@ def check_no_wallet_key(root: Path) -> None:
     name, or by value (a raw 32-byte key or a 12+ word phrase under any name the bot does not use; audit 5, L4)."""
     vals = dotenv_values(root / ".env")
     names = [k for k, v in vals.items() if WALLET_KEY.search(k or "") or (
-        k not in TRADING_KEYS and (RAW_KEY.match((v or "").strip()) or PHRASE.match((v or "").strip().lower())))]
+        k not in TRADING_KEYS and (RAW_KEY.match((v or "").strip())
+                                   or PHRASE.match(re.sub(r"[,;\s]+", " ", (v or "")).strip().lower())))]
     if names:
         raise EnvError(f".env carries {', '.join(sorted(names))}: the bot takes trading keys only (TxFlow agent "
                        "key, Lighter API key). Remove wallet keys and seed phrases from this machine's bot folder")

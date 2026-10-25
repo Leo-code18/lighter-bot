@@ -465,24 +465,61 @@ async def test_a5_m2_a_residual_under_the_venue_minimum_is_neither_hedged_nor_na
     assert ctl.naked_usd("BTC") > 11 and ctl.tol("BTC") > ctl.naked_usd("BTC") and ctl.ledger.forced_flattens == 0
 
 
-async def test_a5_m2_a_failed_hedge_send_backs_off(tmp_path, clock):
-    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock)
+async def test_a5_a6_only_a_venue_refusal_backs_off_and_never_an_escalation(tmp_path, clock):
+    from lbot.exchange import OpResult
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, make_cfg(tmp_path, profile="default"), carry=0.004)
     tx_ex.pos_units = lambda s: 0.003 if s == "BTC" else 0.0
     calls = []
+    answer = [OpResult(False, "rejected:21700:margin")]
     orig = ctl.send
 
-    async def refuse(leg, ops, why=None, urgent=None):
-        if leg is ctl.hl:
-            calls.append(clock.t)
-            return [None] * len(ops)
+    async def venue(leg, ops, why=None, urgent=None):
+        if leg is ctl.hl and any(getattr(o, "tag", None) == "hedge" for o in ops):
+            calls.append((clock.t, ops[0].tif))
+            return list(answer) * len(ops)
         return await orig(leg, ops, why, urgent)
-    ctl.send = refuse
-    for _ in range(20):                                              # 5 s of safety ticks
-        clock.advance(0.25)
-        txf.touch()
-        hlf.touch()
-        await ctl.safety_tick()
-    assert len(calls) == 2 and calls[1] - calls[0] >= 2.0           # at once, then 2 s later (the next: 4 s)
+    ctl.send = venue
+
+    async def run(seconds):
+        for _ in range(int(seconds / 0.25)):
+            clock.advance(0.25)
+            txf.touch()
+            hlf.touch()
+            await ctl.safety_tick()
+    await run(5.0)
+    makers = [c for c in calls if c[1] == "post_only"]
+    assert len(makers) == 2 and makers[1][0] - makers[0][0] >= 2.0  # refused maker hedges: at once, 2 s later
+    await run(11.0)                                                   # 16 s naked: the IOC escalation is due
+    assert [c for c in calls if c[1] == "ioc"]                        # and it is not held by the back-off
+    calls.clear()
+    answer[:] = [None]                                                # gate veto / no budget: not a venue refusal
+    ctl.hedge_fail.clear()
+    await run(2.0)
+    assert len(calls) >= 4                                            # no back-off for those
+
+
+async def test_a6_n2_stop_re_sends_a_cancel_that_did_not_land(tmp_path, clock):
+    from lbot.orders import Cancel, _mint
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock)
+    sent = []
+
+    async def submit(ops):
+        sent.extend(ops)
+        from lbot.exchange import SubmitReport
+        return SubmitReport(results=[], requests_used=1)
+    hl_ex.stuck_cancels = lambda now: [_mint(Cancel("BTC", 42), "cancel", clock())]
+    hl_ex.submit = submit
+    (tmp_path / "STOP").write_text("")
+    await ctl.safety_tick()
+    assert [a.op for a in sent if isinstance(a.op, Cancel) and a.op.cid == 42]
+
+
+async def test_a6_n3_dust_under_the_venue_minimum_is_not_unwound(tmp_path, clock):
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock)
+    tx_ex.pos_units = lambda s: 0.00001 if s == "BTC" else 0.0        # $0.80 of BTC: no venue takes it
+    ctl.pair_risk.paused, ctl.pair_risk.flatten = "flatten from console", True
+    await step(ctl, clock, txf, hlf, s=0.5, n=10)
+    assert not [r for r in records(tmp_path, "order") if r["tag"] == "unwind"]
 
 
 async def test_a5_m3_a_trim_below_the_minimum_order_rounds_up_and_completes(tmp_path, clock):

@@ -607,7 +607,8 @@ class PairController:
         self._act_last: dict[str, tuple[str, float]] = {}   # sym -> ("in"|"out", when): no cycling
         self._depth_at = 0.0
         self._budget_skip_said = 0.0
-        self.hedge_fail: dict[str, tuple[int, float]] = {}   # sym -> (failed sends in a row, retry not before)
+        self.hedge_fail: dict[str, tuple[int, float]] = {}   # sym -> (venue refusals in a row, retry not before)
+        self._delever_last_ld = 1e9                      # worst distance when the last trim finished
         self._down_trim_said = 0.0
         self._calendar_said = 0.0
         self.planner = Planner(cfg)
@@ -1184,8 +1185,6 @@ class PairController:
             return True
         hl = self.d["hedge_limits"]
         n = len(approved) if hl["count"] == "tx" else 1
-        if getattr(leg.exchange, "_nonce_dirty", False):
-            n += 1                                       # the adapter re-reads nextNonce first: one more request
         if urgent is None:
             urgent = any(isinstance(a.op, (Cancel, CancelAll)) or getattr(a.op, "tif", None) == "ioc"
                          for a in approved)
@@ -1491,6 +1490,8 @@ class PairController:
                 await self.send(self.hl, [Cancel(s, mk.cid)])   # flattening hedges with IOCs, not resting orders
             for leg in (self.tx, self.hl):
                 u = leg.exchange.pos_units(s)
+                if u and abs(u) * (leg.mid(s) or 0.0) < self.min_usd(leg, s) * 0.95:
+                    continue                             # dust: no venue would take it (audit 6, N3)
                 if u and self.venue_up(leg) and not (leg is self.hl and self.hedge_busy(s)):
                     await self._unwind(leg, s, abs(u), why="risk: flatten (" + (self.pair_risk.paused or "loss halt or outage") + ")")
 
@@ -1506,8 +1507,9 @@ class PairController:
         (stuck_cancels), and they come back already approved by the gate; Lighter counts them in its budget."""
         for leg in (self.tx, self.hl):
             fn = getattr(leg.exchange, "stuck_cancels", None)
-            if fn is None or (leg.limiter is not None and leg.limiter.available(0) < 1):
-                continue                                 # no budget now: ask the adapter next tick (it backs off)
+            pending = sum(1 for o in leg.exchange.live_orders() if o.status == "cancelling")
+            if fn is None or (leg.limiter is not None and leg.limiter.available(0) < max(1, pending)):
+                continue                                 # not enough budget for all of them: ask next tick
             ops = fn(now)
             if ops and await self._budget_ok(leg, ops, urgent=True):
                 log.warning("re-sending %d stuck %s cancel(s)", len(ops), leg.name)
@@ -1549,6 +1551,7 @@ class PairController:
             self.save_state()                            # a restart (STOP file gone) must stay paused (audit-4 L4)
         if any(o.status != "cancelling" for l in (self.tx, self.hl) for o in l.exchange.live_orders()):
             await self.cancel_all("STOP file")
+        await self._stuck_cancels(self.clock())          # a cancel lost to a 429 or an error is re-sent (audit 6, N2)
         open_pos = {s: (self.tx.exchange.pos_units(s), self.hl.exchange.pos_units(s)) for s in self.markets
                     if self.tx.exchange.pos_units(s) or self.hl.exchange.pos_units(s)}
         now = self.clock()
@@ -1819,8 +1822,8 @@ class PairController:
             return                                       # an unwind on either leg is in flight: wait for it (N2)
         if now - self.hedge_at[sym] < self.d["hedge"]["retry_s"] and self.hedge_cid[sym] is not None:
             return
-        if now < self.hedge_fail.get(sym, (0, 0.0))[1]:
-            return                                       # the last hedge send failed: back off (audit 5, M2)
+        if self.naked_since.get(sym) is None:
+            self.hedge_fail.pop(sym, None)               # hedged (or never naked): any old back-off is over
         sp = self.hl.specs[sym]
         bk = self.hl.book(sym)
         mid = bk.mid
@@ -1833,13 +1836,15 @@ class PairController:
         # one slice at most (max_order_usd), never more than the net (audit L1)
         size = sp.floor_sz(min(abs(net), self.cfg["risk"]["max_order_usd"] * 0.98 / mid))
         if size <= 0 or size * mid < self.min_usd(self.hl, sym, mid):
-            if mk is not None and mk.status != "cancelling":
-                await self.send(self.hl, [Cancel(sym, mk.cid)], urgent=False)   # nothing left the venue would take
+            if mk is not None and mk.status != "cancelling":    # a resting hedge for a net that is gone: urgent
+                await self.send(self.hl, [Cancel(sym, mk.cid)], urgent=True)
             return
         reduce = hl_u != 0 and sgn(hl_u) == (1 if sell else -1) and size <= abs(hl_u) + 1e-12
         if self.flattening and not reduce:
             return                                       # while flattening, never re-open a leg being closed
         take = self._should_take(sym, net, now)
+        if not take and mk is None and now < self.hedge_fail.get(sym, (0, 0.0))[1]:
+            return              # the venue refused the last maker hedge: back off; an escalation never waits (audit 6)
         if mk is not None:
             # a resting maker hedge: keep it while it matches; otherwise cancel (re-placed next tick)
             if mk.status == "cancelling":
@@ -1848,9 +1853,10 @@ class PairController:
             moved = abs(mk.price - target) >= max(sp.tick, mid * self.d["hedge"]["maker_reprice_bps"] / 1e4)
             wrong = (mk.is_ask != sell or abs(mk.size - size) > sp.step / 2
                      or (moved and now - mk.modified >= self.d["hedge"]["maker_min_rest_s"]))
-            if take or wrong:                            # a reprice is routine; an escalation is urgent
+            if take or wrong:      # only a reprice is routine; an escalation or a wrong side/size is urgent
+                stale_side = mk.is_ask != sell or abs(mk.size - size) > sp.step / 2
                 await self.send(self.hl, [Cancel(sym, mk.cid)], why=f"hedge: {take or 'touch moved or net changed'}",
-                                urgent=bool(take))
+                                urgent=bool(take) or stale_side)
             return
         cid = self.next_cid()
         why = f"hedge: TxFlow net {net:+.6f} units{f' ({take})' if take else ''}"
@@ -1866,10 +1872,10 @@ class PairController:
             op = Place(sym, sell, px, size, cid, tif="post_only", reduce_only=reduce, tag="hedge")
         self.hedge_touch[cid] = bk.best_bid if sell else bk.best_ask
         res = await self.send(self.hl, [op], why=why)
-        if res[0] is None or not res[0].ok:              # vetoed, no budget, or refused: retry 2 s, 4 s ... 30 s
-            n = self.hedge_fail.get(sym, (0, 0.0))[0] + 1
+        if res[0] is not None and not res[0].ok:         # the VENUE refused it: retry 2 s, 4 s ... 30 s
+            n = min(self.hedge_fail.get(sym, (0, 0.0))[0] + 1, 5)
             self.hedge_fail[sym] = (n, now + min(30.0, self.d["hedge"]["retry_s"] * 2 ** n))
-        else:
+        elif res[0] is not None:
             self.hedge_fail.pop(sym, None)
         if op.tif == "ioc":
             if res[0] is None or not res[0].ok:
@@ -1965,8 +1971,8 @@ class PairController:
         mn = sp.floor_sz(self.min_usd(leg, sym, mid) / px) + sp.step       # the venue's minimum, rounded up
         if size < mn:
             size = min(sp.floor_sz(abs(pos)), mn)                            # never more than the position
-        if size <= 0:
-            return
+        if size <= 0 or size * px < self.min_usd(leg, sym, mid) * 0.95:
+            return             # dust under the venue's minimum: it would be refused on every tick (audit 6, N3)
         cid = self.next_cid()
         why = why or ("delever (taker)" if self.delever and self.delever["urgent"] else "risk: unwind")
         self._unwind_busy.add(key)                       # reserved across the await: one unwind at a time (N3)
@@ -2027,6 +2033,7 @@ class PairController:
                 log.warning("deleverage done in %.0f s (cost $%.2f)", now - dv["t"], cost)
                 self.delever = None
                 self._delever_at = now
+                self._delever_last_ld = worst[3] if worst is not None else 1e9
                 self.save_state()
             else:
                 if worst is not None and worst[0] < 1.0:     # still under T: deepen when a bigger cut is needed (L2)
@@ -2048,8 +2055,16 @@ class PairController:
                 return
         if worst is None or worst[0] >= 1.0:
             return
-        if now - self._delever_at < dl["recheck_s"] and worst[0] >= dl["urgent_frac"]:
-            return                                       # let the venue re-price margin, unless it is urgent (L2)
+        if now - self._delever_at < dl["recheck_s"] and (
+                worst[0] >= dl["urgent_frac"] or worst[3] >= self._delever_last_ld - 1e-9):
+            return     # let the venue re-price margin; urgent only on a reading that got worse since (audit 6)
+        if not any(abs(self.tx.exchange.pos_units(s)) * (self.tx.mid(s) or 0.0) >= self._trim_min_usd(s)
+                   for s in self.markets):
+            if now - self._delever_at >= 600:            # nothing big enough to trade: say so every 10 min
+                self._delever_at = now
+                log.error("DELEVERAGE: %s %s %.2f%% to liquidation < T %.2f%% but every position is under a "
+                          "minimum order: nothing to trim", worst[1].name, worst[2], worst[3], worst[4])
+            return
         r = self._trim_factor()
         _, leg, sym, ld, t = worst
         why = f"delever x{r:.2f}: {leg.name} {sym} {ld:.2f}% to liquidation < T {t:.2f}%"
