@@ -43,7 +43,7 @@ processes its sessions started when it restarts.
 | Hard stop | create a file named `STOP` in this folder |
 | Deposit / withdraw | `flatten`, wait until `pos` is flat, move the money, `rebase`, `resume` (rebase is refused unless paused, flat and with no orders, so it can never hide a trading loss) |
 
-Logs: `logsot-<channel>.log` (channel = `live`, `testnet`, `paper-rh`, `paper-testnet`), journals in `logs\<mode>\`.
+Logs: `logs\bot-<channel>.log` (channel = `live`, `testnet`, `paper-rh`, `paper-testnet`), journals in `logs\<mode>\`.
 
 ## Layout
 
