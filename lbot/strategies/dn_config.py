@@ -187,7 +187,12 @@ def check_pair_gate(cfg: dict, mode: str, live_flag: bool) -> None:
                            "txflow.bot_permission_confirmed: true and txflow.permission_reference")
 
 
-def channel(mode: str) -> str:
+def channel(mode: str, cfg: dict | None = None) -> str:
+    """Log file / console channel / journal folder. Paper runs from another config file get their own
+    (dn-paper-<stem>), so variants can run side by side; testnet and live are one per machine."""
+    stem = Path((cfg or {}).get("_path") or DN_CONFIG).stem
+    if mode == "paper" and stem not in ("config.dn", "config"):
+        return f"dn-paper-{stem.replace('config.dn-', '').replace('.', '-')}"
     return f"dn-{mode}"
 
 

@@ -62,7 +62,7 @@ def main(argv=None) -> int:
     mode = a.mode or cfg["mode"]
     from .app import setup_logging
     from .dn_app import DnApp
-    setup_logging(Path(cfg["_root"]), dncfg.channel(mode))
+    setup_logging(Path(cfg["_root"]), dncfg.channel(mode, cfg))
     app = DnApp(cfg, mode, bool(a.live))
     try:
         asyncio.run(app.run(a.hours))

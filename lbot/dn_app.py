@@ -41,7 +41,7 @@ class DnApp:
         self.mode = mode
         self.live_flag = live_flag
         self.root = Path(cfg["_root"])
-        self.channel = dncfg.channel(mode)
+        self.channel = dncfg.channel(mode, cfg)
         self.journal = Journal(self.root / "logs" / self.channel, prefix="dn")
         self.tasks: list[asyncio.Task] = []
         self.stop_event = asyncio.Event()
@@ -70,8 +70,9 @@ class DnApp:
         core.install_secret_filter(tx_creds)            # registers the TxFlow agent key too (paper: none)
         if mode != "paper" and singleton.held_elsewhere(singleton.BOT[mode]):
             raise EnvError(f"the market maker's {mode} bot is running: one bot per TxFlow account (self-matching risk)")
-        if not singleton.acquire(DN_BOT[mode], fail_closed=(mode != "paper")):
-            raise EnvError(f"another {mode} pair bot is already running on this machine (named mutex held)")
+        mutex = DN_BOT[mode] + (self.channel[len("dn-paper"):] if mode == "paper" else "")
+        if not singleton.acquire(mutex, fail_closed=(mode != "paper")):
+            raise EnvError(f"another {self.channel} pair bot is already running on this machine (named mutex held)")
 
         from .txflow_marketdata import TxFlowFeed, TxRest, load_specs_txflow
         async with TxRest(tx_env.rest) as rest:
@@ -103,7 +104,8 @@ class DnApp:
         tx_risk = LegRisk(rp, cap, tx_specs, self.root, leg=TX, dn=cfg["dn"])
         hl_risk = LegRisk(rp, cap, hl_specs, self.root, leg=HEDGE, dn=cfg["dn"])
         pair = RiskManager(rp, 2 * cap, tx_specs, self.root,
-                           day_store=DayStore(self.root / "state" / f"dn-day-{mode}-{cfg['env']}-{acct}.json"))
+                           day_store=DayStore(None if mode == "paper" else
+                                              self.root / "state" / f"{self.channel}-day-{cfg['env']}-{acct}.json"))
         for ex, r in ((tx_ex, tx_risk), (hl_ex, hl_risk)):
             if hasattr(ex, "approver"):
                 ex.approver = r.approve            # wired BEFORE start(): startup orphan cancels pass the gate too
@@ -115,8 +117,9 @@ class DnApp:
         self.fb = FundingBook(cfg["dn"]["carry"]["tau_h"], time.time)
         tx_leg = Leg(TX, tx_ex, self.tx_feed, tx_specs, tx_risk, paper=(mode == "paper"))
         hl_leg = Leg(HEDGE, hl_ex, self.hl_feed, hl_specs, hl_risk, paper=(mode == "paper"))
-        self.ctl = PairController(cfg, mode, tx_leg, hl_leg, self.journal, pair, self.fb,
-                                  state_path=self.root / "state" / f"dn-{mode}-{cfg['env']}-{acct}.json")
+        # paper positions start flat every run, so a paper run keeps no plan state between runs
+        state = None if mode == "paper" else self.root / "state" / f"{self.channel}-{cfg['env']}-{acct}.json"
+        self.ctl = PairController(cfg, mode, tx_leg, hl_leg, self.journal, pair, self.fb, state_path=state)
         self.journal.write("start", mode=mode, env=cfg["env"], hedge_env=hl_env.name, markets=cfg["markets"],
                            capital_per_leg=cap, notional=cfg["dn"]["notional_usd"], turnover=cfg["dn"]["turnover"],
                            alloc=cfg["dn"]["alloc"]["mode"], config=cfg.get("_path"))
