@@ -1,7 +1,7 @@
 # Pair bot report: TxFlow + Lighter-RH, $250 + $250
 
 Status 25 Oct 2026, 23:59 SGT. Sections 1-3 are final; section 4 is filled in when the 72 h paper matrix ends
-(about 23:30 SGT on 28 Oct). Tags: **C** = measured or read today; **E** = estimate.
+(about 00:15 SGT on 29 Oct). Tags: **C** = measured or read today; **E** = estimate.
 
 ## 1. Is anything net-positive before points?
 
@@ -63,10 +63,10 @@ Whether any paced floor is "genuine trading" under TxFlow's terms and not "activ
 points" under Lighter's is Jenson's call (design note section 3). The paper run `dn-paper-rh-10x-floor` ($20k a
 week, no budget) measures the real cost.
 
-## 4. Paper matrix, 72 h on live data (to fill in after 28 Oct ~23:30 SGT)
+## 4. Paper matrix, 72 h on live data (to fill in after 29 Oct ~00:15 SGT)
 
 Runs: `dn-paper-rh-5x`, `-10x`, `-20x` (defaults, carry first, no floor) and `-10x-floor`. Same live feeds,
-$250 a venue, started 23:26 SGT 25 Oct on 3025daf.
+$250 a venue, restarted 00:13 SGT 26 Oct on 1c67afa (audit-5 fixes; the first 46 min on 3025daf were flat).
 
 | Run | Notional per leg (max / avg) | OI per $ (TxFlow / Lighter) | Volume per leg | Funding net | Fees + legging | Trims (taker) | Trim cost | Worst liquidation distance (tx / hl) | Hours held | Activity-floor trades / shortfalls |
 |---|---|---|---|---|---|---|---|---|---|---|

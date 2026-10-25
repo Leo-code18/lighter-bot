@@ -119,3 +119,27 @@ the adapter-side parts of H1 and M1b no longer sit on the live path.
 
 The Lighter-RH redesign (hedge venue, per-leg leverage, auto-deleverage, collateral alert, activity floor, request
 budget, key checks, pre-event advice) is audit 5's scope.
+
+---
+
+# Audit 5 (fresh-context Sonnet, read-only, commit 3025daf, 26 Oct 2026): FAIL, fixed
+
+Scope: the Lighter-RH redesign. Public reads confirmed Lighter funding units (WS `current_funding_rate` %/h = REST
+8 h fraction x 100 / 8), venue limits, and the trim-factor formula (exact cross-margin solution). Invariants 1, 2,
+4, 5, 6 VERIFIED; 3 (legging cap incl. trims) PLAUSIBLE-RISK via M1 and L1. Fixes in 1c67afa; regression tests
+`tests/test_dn_lighter.py` (`test_a5_*`) run on Lighter-shaped specs (BTC min 0.0002, ETH 0.005, SOL 0.1),
+`dn_fixtures.LIGHTER_SPECS`.
+
+| # | Sev | Finding | Fix |
+|---|---|---|---|
+| M1 | MED | The Lighter adapter re-checks halts before sending and passes only reduce-only orders, so an OPENING hedge was refused under kill or a rate halt (TxFlow naked 30 s, then a taker flatten) | The hedge adapter's `halt_check` is `LegRisk.stop_halt` (STOP only); the gate still vetoes every non-hedge, non-reduce order under any halt |
+| M2 | MED | Hedge and unwind sizes ignored the venue's minimum base size (Lighter BTC 0.0002 = $16); a residual between $11 and $16 was retried every tick, eating the request budget | `min_usd(leg, sym)` (hedge.min_usd, min quote, 1.05 x min base); net delta under the hedge venue's minimum is tolerated; unwinds at least one minimum order; a failed hedge send backs off 2, 4 ... 30 s |
+| M3 | MED | A 5% trim under the minimum order never executed, so the deleverage never finished and blocked all entries | Each cut is at least one minimum order (rounded up to whole TxFlow steps); a smaller remainder closes the market; "done" when what is left is under a minimum order; a trim that makes no progress for 4 x maker_wait_s is logged and cleared |
+| L1 | LOW | An urgent trim with one venue down cut only TxFlow, leaving the hedge leg naked | Taker trims wait while either venue is down (logged every minute) |
+| L2 | LOW | recheck_s applied to urgent breaches; a running trim was never deepened | recheck_s waived under 0.6 T; a running trim deepens when a cut 5% bigger is needed |
+| L3 | LOW | Stuck cancels ignored 429s and the budget gate ran after the adapter's back-off; a 2 s budget wait could outlive the 2 s approval; nonce re-reads not counted; reprice cancels drew on the urgent reserve | 429 handled; budget checked first; wait 1 s; +1 request when the nonce is dirty; reprice cancels routine |
+| L4 | LOW | Wallet-key check by name only; the static no-fund-move test missed SDK names | Also refuses any 64-hex value or 12+ word phrase outside the three trading-key names; the static test matches any call naming withdraw/transfer/shares/stake/pool/margin/integrator/api key/sub-account |
+| L5 | LOW | Activity floor skipped the re-entry cooldown; no-cycling memory and reasons lost on restart | Uses the market's real plan; `_act_last` and `why` persisted |
+| L6 | LOW | Collateral alert flapped at the threshold | 2-point hysteresis |
+| L7 | LOW | Lighter funding stamped at poll time (a dead stats channel never went stale); the event calendar runs out on 10 Dec silently | A stats dict unchanged past funding.stale_s is not re-stamped; daily warning when no event is left |
+| L8 | LOW | Entry floor validated with one hedge maintenance rate (SOL is 2.4%); equity <= 0 forced a full unwind on a bad reading; state replace could fail on Windows | Per-market maintenance checked at start; a leg reading equity <= 0 is left out of the trim factor and reported; state replace retried |

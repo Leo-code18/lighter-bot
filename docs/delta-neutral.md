@@ -136,7 +136,7 @@ The 25 Oct cost-per-point table (Hyperliquid hedge, `daily` turnover about $0.66
 
 ## 9. Paper results
 
-`docs/delta-neutral-report.md` (the 5x / 10x / 20x matrix on TxFlow + Lighter-RH, started 23:26 SGT 25 Oct).
+`docs/delta-neutral-report.md` (the 5x / 10x / 20x matrix on TxFlow + Lighter-RH, restarted 00:13 SGT 26 Oct on 1c67afa).
 
 ## 10. Self-improvement: three loops
 
