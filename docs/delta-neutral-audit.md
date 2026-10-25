@@ -143,3 +143,21 @@ Scope: the Lighter-RH redesign. Public reads confirmed Lighter funding units (WS
 | L6 | LOW | Collateral alert flapped at the threshold | 2-point hysteresis |
 | L7 | LOW | Lighter funding stamped at poll time (a dead stats channel never went stale); the event calendar runs out on 10 Dec silently | A stats dict unchanged past funding.stale_s is not re-stamped; daily warning when no event is left |
 | L8 | LOW | Entry floor validated with one hedge maintenance rate (SOL is 2.4%); equity <= 0 forced a full unwind on a bad reading; state replace could fail on Windows | Per-market maintenance checked at start; a leg reading equity <= 0 is left out of the trim factor and reported; state replace retried |
+
+---
+
+# Audit 6 (fresh-context Sonnet, read-only, commit e0106fa, 26 Oct 2026): FAIL, fixed
+
+Re-verified audit 5 with its repros: M1, M3, L1, L2, L4, L5, L7, L8 FIXED; M2, L3, L6 PARTLY. Invariants 1, 2, 4, 6
+VERIFIED; 3 and 5 PLAUSIBLE-RISK (N1-N3). Fixes in 2ff3dc4; tests `test_a5_a6_*`, `test_a6_*` (N2 mutation-checked).
+
+| # | Sev | Finding | Fix |
+|---|---|---|---|
+| N1 | MED | The new hedge back-off counted budget denials and gate vetoes, held the IOC escalation (IOC at 30 s instead of 15 s under a spent budget: a forced flatten), never reset, unbounded exponent | Backs off only after a VENUE refusal, only for maker hedges (an escalation never waits), resets once hedged, exponent capped at 5 |
+| N2 | MED | Under STOP a cancel lost to a 429 or an error was never re-sent (pre-existing) | The STOP branch runs the stuck-cancel re-send |
+| N3 | MED | Unwinds of dust under the venue minimum were refused every 0.5 s during a flatten (60 submits in 30 s) | Unwinds and flattens skip positions under the venue's minimum order |
+| LOW | LOW | Overflow at n >= 1024; wrong-way maker-hedge cancels routine; nonce re-read double-counted; urgent re-trims on an unchanged stale reading (closed all markets in 60 s in a stale-data sim); sub-minimum positions re-triggered every 30 s; `0X` / comma phrase / `*_WALLET_KEY` holes | Capped; cancels of a hedge with the wrong side or size, or for a net that is gone, are urgent; +1 removed (the adapter's Rest counts it); urgent re-trigger inside recheck_s only when the reading got worse; nothing tradable: logged every 10 min, no trim; regexes widened |
+
+Accepted: an alert stays up while a leg's equity reads <= 0 (it is the moment it matters); a 1 s budget wait plus the
+adapter's nonce read can still outlive the 2 s approval age, in which case the adapter refuses it as stale and the
+next tick re-sends.
