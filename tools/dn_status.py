@@ -1,0 +1,140 @@
+r"""Read-only status of the pair bot, for the hourly monitor agent (docs/delta-neutral-monitor.md).
+
+Reads only files the bot writes (log, journal, summary) and PUBLIC market data (TxFlow, Hyperliquid, Binance).
+It never writes to the bot's console channel, so it cannot pause, resume or trade anything.
+
+    .venv\\Scripts\\python.exe tools\\dn_status.py [--channel dn-live] [--json]
+
+Prints one status line and a list of alerts (exit 1 if any alert).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+HEAD = {"Content-Type": "application/json", "User-Agent": "lbot-dn-status/1"}
+TX_IDS = {"BTC": "1", "ETH": "2", "SOL": "13"}
+BN = {"BTC": "BTCUSDT", "ETH": "ETHUSDT", "SOL": "SOLUSDT"}
+
+
+def _get(url: str, body: dict | None = None, extra: dict | None = None):
+    req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={**HEAD, **(extra or {})})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.load(r)
+
+
+def journal(channel: str, hours: float = 26.0) -> list[dict]:
+    folder = ROOT / "logs" / channel
+    cut = time.time() - hours * 3600
+    out = []
+    for f in sorted(folder.glob("dn-*.jsonl"))[-3:]:
+        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("t", 0) >= cut:
+                out.append(r)
+    return out
+
+
+def market_sanity() -> dict:
+    """TxFlow and Hyperliquid mids against Binance (USDT): both should sit a steady few bps apart."""
+    out = {}
+    try:
+        meta, ctx = _get("https://api.hyperliquid.xyz/info", {"type": "metaAndAssetCtxs"})
+        hl = {a["name"]: ctx[i] for i, a in enumerate(meta["universe"]) if a["name"] in TX_IDS}
+        for s, i in TX_IDS.items():
+            t = _get("https://rpc.txflow.com/info", {"type": "activeAssetCtx", "coin": i},
+                     {"x-api-version": "2026-08-16"})["data"]
+            b = _get(f"https://api.binance.com/api/v3/ticker/bookTicker?symbol={BN[s]}")
+            bmid = (float(b["bidPrice"]) + float(b["askPrice"])) / 2
+            tmid = float(t["nodeCtx"]["midPx"])
+            hmid = float(hl[s]["midPx"])
+            out[s] = {"tx_vs_binance_bps": round((tmid / bmid - 1) * 1e4, 1),
+                      "hl_vs_binance_bps": round((hmid / bmid - 1) * 1e4, 1),
+                      "tx_funding_pct_h": float(t["nodeCtx"]["funding"]),
+                      "hl_funding_pct_h": float(hl[s]["funding"]) * 100}
+    except Exception as e:  # noqa: BLE001 - report, do not crash the monitor
+        out["error"] = repr(e)[:200]
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--channel", default="dn-live")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--min-hold-h", type=float, default=1.0)
+    a = ap.parse_args(argv)
+    ch = a.channel
+    alerts: list[str] = []
+    log = ROOT / "logs" / f"bot-{ch}.log"
+    age = time.time() - log.stat().st_mtime if log.exists() else None
+    if age is None or age > 120:
+        alerts.append(f"bot log silent {age if age is None else round(age)} s (down, hung, or the laptop slept)")
+    last = ""
+    if log.exists():
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
+        status = [x for x in lines if " | " in x and "lbot.dn:" in x]
+        last = status[-1].split("lbot.dn: ", 1)[-1] if status else ""
+        for x in lines[-200:]:
+            for key in ("LEGGING", "LIQUIDATION DISTANCE", "OUTAGE", "STOP:", "HALT", "PAUSED", "NAKED"):
+                if key in x:
+                    alerts.append(x.split(": ", 1)[-1][:160])
+                    break
+    recs = journal(ch)
+    fills = [r for r in recs if r.get("kind") == "fill"]
+    starts = [r for r in recs if r.get("kind") == "start"]
+    # cycling check: a TxFlow position reversed (a fill against the position) sooner than the min hold
+    quick = 0
+    last_open: dict[str, float] = {}
+    for f in fills:
+        if f.get("leg") != "txflow":
+            continue
+        pos = f.get("pos", 0.0)
+        side_sign = 1 if f.get("side") == "buy" else -1
+        before = pos - side_sign * f.get("sz", 0.0)
+        if before == 0 or (before > 0) == (side_sign > 0):
+            last_open.setdefault(f["sym"], f["t"])
+        else:
+            t0 = last_open.get(f["sym"])
+            if t0 is not None and f["t"] - t0 < a.min_hold_h * 3600:
+                quick += 1
+            if pos == 0:
+                last_open.pop(f["sym"], None)
+    if quick:
+        alerts.append(f"{quick} TxFlow reductions within {a.min_hold_h} h of opening (check: legging or liquidation guard?)")
+    flattens = [r for r in recs if r.get("kind") in ("leg_flatten", "outage_flatten", "liq_reduce")]
+    if flattens:
+        alerts.append(f"{len(flattens)} forced reductions in the last 26 h: {[r['kind'] for r in flattens][-5:]}")
+    sanity = market_sanity()
+    for s, v in sanity.items():
+        if s != "error" and (abs(v["tx_vs_binance_bps"]) > 40 or abs(v["hl_vs_binance_bps"]) > 40):
+            alerts.append(f"{s} price far from Binance: {v}")
+    if "error" in sanity:
+        alerts.append(f"public data read failed: {sanity['error']}")
+    vol = sum(f["px"] * f["sz"] for f in fills if f.get("leg") == "txflow")
+    fees = sum(f.get("fee", 0.0) for f in fills)
+    accounts = sorted({str(r.get("env")) for r in starts})
+    out = {"channel": ch, "log_age_s": None if age is None else round(age), "status": last,
+           "fills_26h": len(fills), "txflow_volume_26h": round(vol, 2), "fees_26h": round(fees, 4),
+           "envs_seen": accounts, "market": sanity, "alerts": alerts}
+    if a.json:
+        print(json.dumps(out, indent=1))
+    else:
+        print(f"{ch}: log {out['log_age_s']} s old | fills 26h {len(fills)} | TxFlow vol ${vol:,.0f} | fees ${fees:.2f}"
+              f" | alerts {len(alerts)}")
+        print(last)
+        for x in alerts:
+            print("ALERT:", x)
+    return 1 if alerts else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

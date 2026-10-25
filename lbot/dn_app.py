@@ -255,7 +255,7 @@ HELP = """pair bot commands (python -m lbot.ctl --to dn-<mode> <command>):
   flatten       urgent pairwise exit: reduce-only IOCs on TxFlow, hedges follow
   resume        clear pause / exit / flatten (not the daily-loss halt, not STOP)
   market off|on <SYM>   stop / restart one market (off = exit it)
-  rebase        after YOU moved collateral: today's loss limit restarts from the current pair equity
+  rebase <USD>  after YOU moved collateral in (+) or out (-): today's pair start equity moves by that amount
 The STOP file in the bot folder cancels every resting order on both venues and sends nothing else."""
 
 
@@ -310,7 +310,11 @@ async def handle(app: DnApp, line: str) -> str:
         c.disabled.discard(sym)
         return f"{sym} ON"
     if cmd == "rebase":
-        return pr.rebase(c.pair_equity(), "collateral moved")
+        try:
+            amount = float(args[0]) if args else None
+        except ValueError:
+            amount = None
+        return pr.rebase(amount)
     return "unknown command; type help"
 
 
