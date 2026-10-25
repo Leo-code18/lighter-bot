@@ -21,7 +21,9 @@ bot earns its points from HOLDING (open interest, TVL) and only trades when the 
 Is anything net-positive before points? `tools/dn_costmodel.py --carry-first` answers it from live funding. At
 14:18 UTC on 25 Oct: **no** (BTC -$0.18/day, ETH -$0.26, SOL -$0.04 at $780 a market; SOL needs 84 h of holding to
 pay its round trip vs the 72 h horizon). Earlier the same day SOL's carry (0.0016-0.0023 %/h) qualified. TxFlow
-publishes no funding history, so the paper runs record how often a market qualifies.
+publishes no funding history, so the paper runs record how often a market qualifies: `tools/dn_carry.py
+logs/bot-<channel>.log` prints, per market and holding horizon, the share of time the carry cleared the bar and
+its longest one-direction run.
 
 ## 1. What it does
 
