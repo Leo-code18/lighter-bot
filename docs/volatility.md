@@ -7,7 +7,7 @@
 - So the three modes that cost volume ship OFF, each one config line from ON.
 - The live filter runs in shadow by default: it journals every trip without blocking, so every run collects evidence.
 - A paper A/B across the 3-10 Nov events (`config.volguard-ab.example.yaml`), with the decision rule fixed in advance (§3), decides the modes our data could not test.
-- The pre-event advice for the pair bot is provided and ON in config, **but the pair bot does not call it yet**. Wiring it is the delta-neutral session's step.
+- The pre-event advice for the pair bot is ON. The pair bot applies it (delta-neutral commit e8d30b1: no new risk above leverage ×0.5, trims start at the ADL threshold ×0.75).
 
 An independent Sonnet audit (§6) found 1 HIGH, 4 MED and 8 LOW issues; all are fixed or stated below.
 
@@ -118,7 +118,7 @@ The audit showed this gradient is not reliable: its interval spans zero, and buc
 | (a) Event blackouts: FOMC -30/+90, CPI and NFP ±30, election night | **OFF** (`volguard.events.enabled`) | Not testable on the paper data (no events), so it does not pass "ON only where it improves cost per $ volume". The A/B decides |
 | (a) Hour-of-day windows: US open 09:30-10:30 ET, US data 08:25-09:00 ET | **OFF** (`volguard.windows.enabled`; that one line is enough, the list is built in) | 1.4-1.9x vol but 7-12% of volume; no measured gain |
 | (b) Live 1-minute filter: p99.9 per coin, calm 5 min | **OFF**, shadow ON (`volguard.live.enabled` / `shadow`) | At p99, no evidence either way; at p99.9, never triggered. Shadow trips are journaled (`kind: volguard`) in every run |
-| (c) Pair advice ahead of events: from 120 min before an event's blackout start to its end; leverage ×0.5, ADL trigger distance ×0.75 | **ON in config; not yet applied**: the pair bot must call `pair_advice()` | Costs no volume, closes nothing. Wiring belongs to the delta-neutral session |
+| (c) Pair advice ahead of events: from 120 min before an event's blackout start to its end; leverage ×0.5, ADL trigger distance ×0.75 | **ON**, applied by the pair bot (`lbot/strategies/delta_neutral.py`, commit e8d30b1) | Costs no volume, closes nothing |
 | Existing positions | Never closed by the guard | While ONLY the guard blocks a market, its quotes come down except one post-only, reduce-only order on the side that shrinks the position. So inventory is not frozen through a long blackout. Reduce-only exits and the daily-loss halt work as before |
 
 **A/B decision rule, fixed now, before the run.**
@@ -181,7 +181,7 @@ The first command fills `data/cache/klines/` (gitignored, about 40 MB). The seco
 
 | # | Sev | Finding (condensed) | Fix |
 |---|---|---|---|
-| F1 | HIGH | Pair advice is ON but no caller applies it | Stated plainly here and in the interface; the delta-neutral session has been asked to wire it. The advice window is documented from the blackout START |
+| F1 | HIGH | Pair advice is ON but no caller applies it | The delta-neutral session wired it (commit e8d30b1). The advice window is documented from the blackout START |
 | F2 | MED | "Worse: drop" / "busy minutes were better" rest on one p99 episode; the interval spans 0 | Verdicts now come from a block bootstrap: "no evidence either way" |
 | F3 | MED | The 30 s mark-out ignores inventory drift; the replay gave no credit inside the spiking minute | Added the 5-minute mark-out and a from-minute-start (optimistic) variant |
 | F4 | MED | The live filter (rolling 60 s window) did not measure what its thresholds (clock-minute candles) measure; the block lasted longer than documented; unknown markets inherited BTC's limits | The filter is now per clock minute and O(1); block = rest of minute + calm (documented); no thresholds means not filtered (warned); shadow mode added |

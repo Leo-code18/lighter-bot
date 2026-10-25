@@ -129,7 +129,7 @@ The six required invariants, as the audits verified them:
 | Event blackouts (FOMC -30/+90, CPI and NFP ±30, election night) | Vol 1.4-2.5x; largest 1-min moves 40-95 bps; 1.4-1.8% of volume | No event in the runs | OFF until the 3-10 Nov A/B (rule fixed in advance) |
 | US-open / US-data windows | 1.4-1.9x vol, 7-12% of volume | Not in the runs | OFF |
 | Live 1-min filter (p99.9 per coin) | - | At p99: no evidence either way (interval spans 0); at p99.9: never fired | OFF, shadow ON (trips journaled) |
-| Pair advice (lower leverage, tighter ADL before events) | - | Costs no volume | ON in config, not yet wired in the pair bot |
+| Pair advice (lower leverage, tighter ADL before events) | - | Costs no volume | ON, applied by the pair bot |
 
 ## 5. Risks
 
