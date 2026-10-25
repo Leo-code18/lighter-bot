@@ -1,0 +1,32 @@
+# Pair bot (delta-neutral TxFlow + Hyperliquid) config. Copy to config.dn.yaml (git-ignored).
+# Everything not set here uses lbot/strategies/dn_config.py DN_DEFAULTS. Sized for the $500 PILOT:
+# $250 collateral on EACH venue, $600 per leg (2.4x), losses capped at $10 a day for the pair.
+#
+# Real money needs ALL of: live: true below, the --live flag (dn-live.lnk passes it),
+# txflow.bot_permission_confirmed: true AND txflow.permission_reference (TxFlow Terms of Use 3.1(l)),
+# env txflow + dn.hedge_env hl. Leave live: false until docs/delta-neutral-golive.md is done.
+mode: paper
+env: txflow                 # txflow (real) | txflow_testnet
+live: false
+markets: [BTC, ETH, SOL]
+capital_usd: 250            # collateral on EACH venue
+
+txflow:
+  bot_permission_confirmed: false
+  permission_reference: ""  # e.g. "TxFlow support email, 2026-11-02, ticket 1234"
+
+risk:
+  leverage_cap: 3.0         # gross / equity on each venue (config refuses more)
+  max_gross_usd: 750
+  max_inventory_usd: 450
+  max_order_usd: 300
+  daily_loss_usd: 10        # pair: combined equity of both venues since 00:00 UTC
+  min_liq_distance_pct: 12
+
+dn:
+  hedge_env: hl             # hl (real) | hl_testnet
+  notional_usd: 600         # per leg, summed over markets
+  turnover: daily           # hold | daily | active   (docs/delta-neutral.md, cost per point)
+  entry: {slice_usd: 150}
+  legging: {tolerance_usd: 15, max_s: 10, max_gap_bps: 25}
+  outage: {flatten_after_min: 60}   # 0 = never flatten the reachable leg in an outage
