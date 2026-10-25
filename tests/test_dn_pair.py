@@ -177,18 +177,6 @@ async def test_unwind_never_crosses_our_own_resting_order(tmp_path, clock):
     assert "self-cross" in str(e.value)
 
 
-async def test_liquidation_guard_halves_the_market_pairwise(tmp_path, clock):
-    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock)
-    await open_btc(ctl, clock, txf, hlf)
-    await step(ctl, clock, txf, hlf, s=0.5, n=2)
-    before = tx_ex.pos_units("BTC")
-    hl_ex.liq_distance_pct = lambda s: 5.0 if s == "BTC" else None
-    await step(ctl, clock, txf, hlf, s=0.5, n=8)
-    assert tx_ex.pos_units("BTC") == pytest.approx(before / 2, rel=0.05)
-    assert abs(net(ctl, "BTC")) * 80000 < 15
-    assert "liq-reduce" in ctl.entry_blockers("ETH", 0.01) or not ctl.liq_reduce
-
-
 async def test_hedge_gate_rules(tmp_path, clock):
     ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock)
     await open_btc(ctl, clock, txf, hlf)

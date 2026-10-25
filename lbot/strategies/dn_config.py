@@ -1,18 +1,19 @@
-"""Config for the delta-neutral pair (TxFlow leg + Hyperliquid hedge leg).
+"""Config for the delta-neutral pair (TxFlow leg + hedge leg on Lighter-RH, or Hyperliquid as a fallback).
 
 One YAML file (default config.dn.yaml, git-ignored) deep-merged over the core DEFAULTS and DN_DEFAULTS
-below. The core sections keep their meaning PER LEG: `capital_usd` is the collateral on EACH venue and the
-`risk` caps bind each venue separately; the pair limits (net delta, legging, daily loss on the combined
-equity) live under `dn`.
+below. `capital_usd` is the collateral on TxFlow and `dn.hedge_capital_usd` the collateral on the hedge venue.
+The leverage of each leg is `dn.leverage`; the per-leg caps the core gate checks (gross, inventory, leverage)
+are DERIVED from it and the collateral (leg_risk_params), so a config sets leverage and capital only.
 
 Real money needs every key at once (check_pair_gate):
   config `live: true`  +  the --live flag  +  `txflow.bot_permission_confirmed: true` with a
   `txflow.permission_reference` (TxFlow Terms of Use 3.1(l): bots need written permission)  +
-  env txflow (real) paired with hedge env hl (real). A test exchange is only ever paired with a test exchange.
+  env txflow (real) paired with a real hedge env (rh | hl). A test exchange is only ever paired with a test exchange.
 """
 from __future__ import annotations
 
 import copy
+import math
 import os
 from pathlib import Path
 
@@ -20,7 +21,7 @@ import yaml
 
 from .. import config as core
 from ..envs import ENVS, EnvError, get_env
-from ..hyperliquid import HL_ENVS, get_hl_env
+from ..hyperliquid import HL_ENVS
 
 DN_CONFIG = "config.dn.yaml"
 
@@ -33,21 +34,26 @@ TURNOVER = {
     "active": {"min_hold_h": 2.0, "rebalance_every_h": 8.0},
 }
 
+# Hedge venues. Lighter on Robinhood Chain (the points venue, Standard account: 0/0 fees, 60 requests/min shared,
+# taker and cancel delays) is the default; Hyperliquid stays as a fallback adapter.
+LIGHTER_HEDGE = {"rh": "lighter", "rh_testnet": "lighter"}
+HEDGE_ENVS = {**LIGHTER_HEDGE, **{n: "hyperliquid" for n in HL_ENVS}}
+HEDGE_FEES = {"lighter": (0.0, 0.0), "hyperliquid": (1.5, 4.5)}      # (maker, taker) bps, our tier
+DERIVED_RISK = ("leverage_cap", "max_gross_usd", "max_inventory_usd", "min_liq_distance_pct")
+
 DN_DEFAULTS: dict = {
     "mode": "paper",
     "env": "txflow",               # TxFlow exchange: txflow (real money) | txflow_testnet
     "live": False,
     "markets": ["BTC", "ETH", "SOL"],
-    "capital_usd": 700.0,          # collateral on TxFlow: only the margin it needs (TxFlow is new); the core
-                                   # caps below are checked against it. Hyperliquid's is dn.hedge_capital_usd
+    "capital_usd": 250.0,          # collateral on TxFlow (Jenson's pilot: $250 here + $250 on the hedge venue)
     "risk": {
-        "leverage_cap": 2.0,       # gross notional / leg equity, each venue (config refuses > 3)
-        "max_inventory_usd": 800.0,    # one market, one leg
-        "max_gross_usd": 1400.0,       # all markets, one leg (<= leverage_cap x capital_usd)
-        "max_order_usd": 500.0,        # one order (TxFlow slices and HL hedges)
-        "daily_loss_usd": 40.0,        # PAIR: combined equity of both venues vs 00:00 UTC (2% of $2k)
+        # leverage_cap, max_gross_usd, max_inventory_usd and min_liq_distance_pct are DERIVED per leg from
+        # dn.leverage, the leg's collateral and dn.deleverage (leg_risk_params); setting them here is refused
+        "leverage_cap": None, "max_gross_usd": None, "max_inventory_usd": None, "min_liq_distance_pct": None,
+        "max_order_usd": 300.0,        # one order (TxFlow slices, hedges, unwinds)
+        "daily_loss_usd": 10.0,        # PAIR: combined equity of both venues vs 00:00 UTC (2% of $500)
         "flatten_on_loss_halt": True,
-        "min_liq_distance_pct": 12.0,  # no new risk below this on either leg (dn.liq.entry_floor_pct)
         "max_dev_bps": 30.0,           # a post-only order further than this from the venue mid is refused
         "unwind": {"enabled": True, "trigger_frac": 0.9, "target_frac": 0.5, "max_slippage_bps": 15.0},
     },
@@ -56,51 +62,69 @@ DN_DEFAULTS: dict = {
         "reserve": 40,
     },
     "dn": {
-        "hedge_env": "hl",         # hl (real money) | hl_testnet
-        "hedge_capital_usd": 1300.0,   # collateral on Hyperliquid (with capital_usd: $2,000 in all)
-        "notional_usd": 1300.0,    # most |position| per leg, summed over markets (only markets whose carry pays)
-        "budget": {"weekly_cost_usd": 10.0},   # net cost (fees + legging - funding) per epoch above this: hold-only
+        "hedge_env": "rh",         # rh (Lighter on Robinhood Chain, real) | rh_testnet | hl | hl_testnet (fallback)
+        "hedge_l1_address": "",    # testnet/live on Lighter: the wallet that owns the Lighter account. An API key
+                                   # can sign a secure withdrawal, and that only ever pays out to this wallet:
+                                   # the bot refuses to start if the account's L1 address is anything else
+        "hedge_capital_usd": 250.0,    # collateral on the hedge venue
+        "leverage": {"txflow": 5.0, "hedge": 5.0},   # gross / leg equity the bot builds to, per leg; at most each
+                                   # venue's max for every configured market (checked at start). 5x until Jenson's
+                                   # manual setting is in
+        "notional_usd": None,      # optional cap on |position| per leg, summed over markets; None = the leverage
+                                   # times the smaller leg's collateral (x 0.95)
+        "budget": {"weekly_cost_usd": 2.5},   # net cost (fees + legging + deleverage - funding) per epoch above this:
+                                   # hold-only ($10 a week at $2k, scaled to the $500 pilot)
         "turnover": "daily",       # hold | daily | active (TURNOVER above)
         "alloc": {
             "mode": "carry",       # carry: weights follow the funding carry | equal | best (one market)
             "min_weight": 0.15,    # every configured market keeps at least this share (carry mode)
             "max_weight": 0.6,
-            "rebalance_min_usd": 150.0,   # smaller target changes are not traded
+            "rebalance_min_usd": 50.0,    # smaller target changes are not traded
         },
         "carry": {
-            "tau_h": 2.0,          # EMA of the funding difference (TxFlow funding is hourly)
+            "tau_h": 2.0,          # EMA of the funding difference (both venues fund hourly)
             "horizon_h": 72.0,     # enter only if the carry pays a full round trip within this holding time
             "exit_horizon_h": 24.0,   # leave when holding would cost more than one exit within this
             "entry_confirm_h": 1.0,   # the carry's sign must have held this long before an entry ...
             "flip_confirm_h": 2.0,    # ... and before an exit
         },
         "costs_bps": {             # one-way cost per $ of TxFlow volume (both legs), used by the planner
-            "tx_maker": 1.5, "hl_maker": 1.5, "hl_taker": 4.5, "hl_slip": 0.5, "legging": 1.0,
+            "tx_maker": 1.5,
+            "hedge_maker": None, "hedge_taker": None,   # None: the hedge venue's fees (Lighter Standard 0/0)
+            "hedge_slip": 0.5,     # half-spread + impact of an IOC hedge
+            "legging": 1.0,
             "hedge_taker_share": 0.3,   # planning guess: share of maker-first hedges that end as IOCs
         },
         "entry": {
-            "slice_usd": 300.0,    # one resting TxFlow order at a time per market, at most this big
+            "slice_usd": 200.0,    # one resting TxFlow order at a time per market, at most this big
             "offset_ticks": -1,    # -1: one tick inside the spread when there is room; 0: join the touch;
                                    # k > 0: k ticks behind it. Tuned by loop 1 within [-1, 3] when tuning is on
             "reprice_ticks": 2,    # follow the touch when it moved this many ticks away
             "min_rest_s": 3.0,     # least time between two modifies of the resting order
-            "basis_tau_s": 3600.0,    # EMA of TxFlow mid / Hyperliquid mid (a steady ~-11 bps on 25 Oct)
+            "basis_tau_s": 3600.0,    # EMA of TxFlow mid / hedge mid
             "basis_band_bps": 4.0,    # trade only while the basis is within this of its EMA
             "basis_warm_s": 300.0,    # no trading before the EMA has seen this much data
         },
         "hedge": {
-            "mode": "maker_first", # maker_first: rest at the Hyperliquid touch, IOC only when it must; taker: IOC
+            "mode": "maker_first", # maker_first: rest at the hedge venue's touch, IOC only when it must; taker: IOC
             "maker_wait_s": 15.0,  # a maker hedge unfilled this long (from the naked start) becomes an IOC ...
             "maker_max_adverse_bps": 4.0,   # ... or as soon as the price ran this far against the naked leg
-            "maker_reprice_ticks": 1,      # follow the touch when it moved this many ticks
-            "maker_min_rest_s": 1.0,
-            "taker_cap_usd_day": 1500.0,   # IOC hedge notional per UTC day above this: hold-only until tomorrow
-            "min_usd": 11.0,       # Hyperliquid refuses orders under $10
-            "slip_bps": 8.0,       # IOC limit this far through the Hyperliquid touch
+            "maker_reprice_bps": 0.5,      # follow the touch when it moved this far (ticks are tiny on Lighter)
+            "maker_min_rest_s": 3.0,       # least time between two reprices (Lighter: 60 requests/min, shared)
+            "taker_cap_usd_day": 2000.0,   # IOC hedge notional per UTC day above this: hold-only until tomorrow
+            "min_usd": 11.0,       # both hedge venues refuse orders under $10
+            "slip_bps": 5.0,       # IOC limit this far through the touch (Lighter-RH: ~1 bp spread, deep book)
             "retry_s": 1.0,
-            "leverage_cap": 2.5,   # a hedge may take the hedge leg to this (entries stop at risk.leverage_cap)
+            "leverage_headroom": 1.25,   # a hedge may take the hedge leg to dn.leverage.hedge x this (entries
+                                   # stop at dn.leverage.hedge; a hedge only ever removes pair risk)
             "max_spread_bps": 6.0, # no TxFlow entries/exits while the hedge market is wider than this
             "stale_s": 15.0,       # a hedge in flight longer than this: ignored; the legging guard may act
+        },
+        "hedge_limits": {          # Lighter Standard: 60 requests a minute for EVERYTHING on the account
+            "requests_per_min": 60,
+            "reserve": 15,         # kept for urgent sends (IOC hedges, unwinds, cancels): maker hedges, reprices
+                                   # and exits wait when only the reserve is left
+            "count": "tx",         # tx: every transaction counts (conservative) | request: a batch counts once
         },
         "legging": {
             "tolerance_usd": 15.0,     # |net delta| below this is not a naked leg
@@ -108,7 +132,39 @@ DN_DEFAULTS: dict = {
             "max_gap_bps": 15.0,       # or as soon as the price ran this far from the unhedged fills
             "cooldown_s": 300.0,       # no new entries after a forced flatten
         },
-        "liq": {"warn_pct": 18.0, "reduce_pct": 8.0},   # entry floor = risk.min_liq_distance_pct
+        # AUTO-DELEVERAGE. Margin does not net across the two venues, so each leg's liquidation distance is
+        # watched on its own. Threshold T = move_k x the market's realised 1 h move (high - low over the last
+        # hour, TxFlow mid), within [min_pct, max_pct]. A leg below T: BOTH legs of every held market are trimmed
+        # by the same factor (so the pair stays neutral) until every distance is back at T x target_headroom,
+        # with maker orders; taker IOCs only if the distance keeps shrinking (below T x urgent_frac, or still
+        # below T after maker_wait_s). Entries stop where the projected distance would fall under
+        # T x entry_headroom.
+        "deleverage": {
+            "move_k": 3.0, "min_pct": 1.5, "max_pct": 25.0,
+            "default_move_pct": 1.0,   # the 1 h move used until warm_min of prices are in
+            "warm_min": 15.0,
+            "target_headroom": 1.25, "entry_headroom": 1.5,
+            "urgent_frac": 0.6, "maker_wait_s": 120.0,
+            "recheck_s": 30.0,         # least time between two trims (the venue re-prices margin)
+        },
+        # Maintenance margin used for projections (and the paper venues). The hedge venue's own rates are read from
+        # it at start where it publishes them (Lighter: maintenance_margin_fraction per market).
+        "mmr": {"txflow": 0.012, "hedge": 0.012},
+        # COLLATERAL-IMBALANCE ALERT: one leg's free margin ((equity - gross / leverage) / equity) below low_free_pct
+        # while the other's is above high_free_pct: ctl status, the monitor and the log say how much to move where.
+        # Transfers are manual: the bot never moves funds and never holds a withdrawal-capable key.
+        "collateral": {"low_free_pct": 10.0, "high_free_pct": 30.0, "alert_every_min": 30.0},
+        # Hedge-book depth cap: one market's notional <= max_frac x the thinner side of the hedge book within
+        # within_bps (EMA, tau_min). Lighter-RH on 25 Oct: > $1M a side within 5 bps on BTC/ETH, > $130k on SOL.
+        "depth": {"within_bps": 10.0, "max_frac": 0.25, "tau_min": 30.0},
+        # WEEKLY GENUINE-ACTIVITY FLOOR (TxFlow: "a minimum amount of genuine trading in an epoch" to qualify;
+        # threshold unpublished). Off at 0. When on, TxFlow volume is paced evenly over the epoch with carry-backed
+        # trades only: rotating a slice between markets toward their carry weights, or growing a paying market
+        # into free room, at most one slice per min_gap_h, never the same market back and forth. Nothing that
+        # pays: the floor stays unmet and the journal says so (relax_entry_pct_h > 0 lets it enter the best carry
+        # that falls short of a round trip by at most that much). Its cost counts in the weekly budget; every
+        # such order is journalled with the reason "activity-floor".
+        "activity": {"weekly_usd": 0.0, "slice_usd": 200.0, "min_gap_h": 3.0, "relax_entry_pct_h": 0.0},
         "outage": {
             "feed_silent_s": 5.0,      # no market-data message from a venue this long: that venue is down
             "book_stale_s": 30.0,      # one market's book unchanged this long: no new orders in that market
@@ -119,13 +175,14 @@ DN_DEFAULTS: dict = {
         "plan_every_s": 60.0,
         "tick_s": 0.5,             # main loop: planning and TxFlow orders
         "safety_tick_s": 0.25,     # safety loop: STOP, hedges, legging guard (also woken by every fill)
-        "exchange_leverage": 5,    # set on both venues at start: room for hedges; the bot's own cap binds
+        "exchange_leverage": None, # venue leverage set at start; None: dn.leverage x 1.25 rounded up (room for
+                                   # hedges), capped at the venue's max. The bot's own caps bind first
         "points": {"pool": 1_250_000, "platform_fee_bps": 3.0},
         # Loop 1 (dn_tuning.py): cost self-tuning inside hard bounds. OFF until a paper A/B says it helps.
         "tuning": {"enabled": False, "min_samples": 30, "max_samples": 120, "min_improve_bps": 0.3,
                    "max_fill_wait_s": 900.0, "window_h": 72.0, "eval_s": 60.0},
     },
-    "paper": {"latency_hedge_ms": 300},   # Hyperliquid IOC round trip in paper
+    "paper": {"latency_hedge_ms": 300},   # Hyperliquid IOC round trip in paper (Lighter: from its env delays)
     "supervisor": {"quiet_s": 300, "restart_s": 30},
 }
 
@@ -140,6 +197,9 @@ def load_dn_config(path: str | os.PathLike | None = None, *, root: Path | None =
     user = {}
     if p.exists():
         user = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    for k in DERIVED_RISK:
+        if (user.get("risk") or {}).get(k) is not None:
+            raise core.ConfigError(f"risk.{k} is derived for the pair bot: set dn.leverage (and capital) instead")
     cfg = core._merge(default_config(), user)
     cfg["_root"] = str(root)
     cfg["_path"] = str(p)
@@ -151,32 +211,89 @@ def turnover(cfg: dict) -> dict:
     return {**TURNOVER[cfg["dn"]["turnover"]], **(cfg["dn"].get("turnover_override") or {})}
 
 
+def hedge_venue(cfg: dict) -> str:
+    """lighter | hyperliquid, from dn.hedge_env."""
+    return HEDGE_ENVS[cfg["dn"]["hedge_env"]]
+
+
+def hedge_real_money(name: str) -> bool:
+    return ENVS[name].real_money if name in LIGHTER_HEDGE else HL_ENVS[name].real_money
+
+
+def hedge_fees(cfg: dict) -> tuple[float, float]:
+    """(maker, taker) bps on the hedge venue: costs_bps.hedge_maker/_taker, else the venue's (our tier)."""
+    c, (mk, tk) = cfg["dn"]["costs_bps"], HEDGE_FEES[hedge_venue(cfg)]
+    return (mk if c.get("hedge_maker") is None else float(c["hedge_maker"]),
+            tk if c.get("hedge_taker") is None else float(c["hedge_taker"]))
+
+
+def leverage(cfg: dict, leg: str) -> float:
+    return float(cfg["dn"]["leverage"]["txflow" if leg == "txflow" else "hedge"])
+
+
+def leg_capital(cfg: dict, leg: str) -> float:
+    return float(cfg["capital_usd"] if leg == "txflow" else cfg["dn"]["hedge_capital_usd"])
+
+
+def pair_notional(cfg: dict) -> float:
+    """Most |position| per leg (summed over markets) the config allows: leverage x collateral x 0.95 on the
+    smaller leg, and dn.notional_usd when set. At run time the controller re-applies it to live equity."""
+    n = min(leverage(cfg, l) * leg_capital(cfg, l) * 0.95 for l in ("txflow", "hedge"))
+    if cfg["dn"].get("notional_usd") is not None:
+        n = min(n, float(cfg["dn"]["notional_usd"]))
+    return n
+
+
+def exchange_leverage(cfg: dict, leg: str, venue_max: float | None = None) -> int:
+    """Venue leverage to set at start: dn.exchange_leverage, else the bot's leverage x the hedge headroom rounded
+    up; never above the venue's max for the market."""
+    want = cfg["dn"].get("exchange_leverage")
+    if want is None:
+        want = math.ceil(leverage(cfg, leg) * float(cfg["dn"]["hedge"]["leverage_headroom"]) - 1e-9)
+    want = max(1, int(want))
+    return want if venue_max is None else min(want, int(venue_max))
+
+
+def _core_view(cfg: dict) -> dict:
+    """The core validator checks the market maker's caps (3x ceiling and all). The pair's leverage, gross and
+    inventory are derived and checked in validate_dn, so the core sees placeholders that satisfy it."""
+    c = copy.deepcopy(cfg)
+    c["risk"].update({"leverage_cap": 1.0, "max_gross_usd": c["capital_usd"], "max_inventory_usd": c["capital_usd"],
+                      "min_liq_distance_pct": 0.0})
+    return c
+
+
 def validate_dn(cfg: dict) -> None:
-    core.validate(cfg)
+    core.validate(_core_view(cfg))
     if get_env(cfg["env"]).venue != "txflow":
         raise core.ConfigError(f"env must be a TxFlow exchange (txflow | txflow_testnet), not {cfg['env']!r}")
     d = cfg["dn"]
-    hl = get_hl_env(d["hedge_env"])
-    if hl.real_money != ENVS[cfg["env"]].real_money:
-        raise core.ConfigError(f"env {cfg['env']} and hedge_env {hl.name} must both be real or both be test")
+    if d["hedge_env"] not in HEDGE_ENVS:
+        raise core.ConfigError(f"dn.hedge_env must be one of {sorted(HEDGE_ENVS)}")
+    if hedge_real_money(d["hedge_env"]) != ENVS[cfg["env"]].real_money:
+        raise core.ConfigError(f"env {cfg['env']} and hedge_env {d['hedge_env']} must both be real or both be test")
     if d["turnover"] not in TURNOVER:
         raise core.ConfigError(f"dn.turnover must be one of {sorted(TURNOVER)}")
     t = turnover(cfg)
     if t["min_hold_h"] < 1.0:
         raise core.ConfigError("dn min_hold_h must be >= 1 hour: positions are held for hours, never seconds")
     r = cfg["risk"]
-    if d["notional_usd"] > r["max_gross_usd"] + 1e-9:
-        raise core.ConfigError("dn.notional_usd exceeds risk.max_gross_usd")
+    for leg in ("txflow", "hedge"):
+        lev = d["leverage"].get(leg)
+        if lev is None or not 1.0 <= float(lev) <= 50.0:
+            raise core.ConfigError(f"dn.leverage.{leg} must be in [1, 50] (each venue's own max is checked at start)")
+        if leg_capital(cfg, leg) <= 0:
+            raise core.ConfigError("capital_usd and dn.hedge_capital_usd must be positive")
+    if d.get("notional_usd") is not None and float(d["notional_usd"]) <= 0:
+        raise core.ConfigError("dn.notional_usd must be positive (or null: leverage x collateral)")
+    if not 1.0 <= float(d["hedge"]["leverage_headroom"]) <= 1.5:
+        raise core.ConfigError("dn.hedge.leverage_headroom must be in [1, 1.5]")
     if d["entry"]["slice_usd"] > r["max_order_usd"] + 1e-9:
         raise core.ConfigError("dn.entry.slice_usd exceeds risk.max_order_usd")
-    if not r["leverage_cap"] <= d["hedge"]["leverage_cap"] <= 4.0:
-        raise core.ConfigError("dn.hedge.leverage_cap must be in [risk.leverage_cap, 4]")
     if d["hedge"]["mode"] not in ("maker_first", "taker"):
         raise core.ConfigError("dn.hedge.mode must be maker_first | taker")
     if d["hedge"]["mode"] == "maker_first" and d["legging"]["max_s"] < d["hedge"]["maker_wait_s"] + 5:
         raise core.ConfigError("dn.legging.max_s must exceed dn.hedge.maker_wait_s + 5 s (room for the IOC)")
-    if d["hedge_capital_usd"] <= 0 or d["notional_usd"] > r["leverage_cap"] * d["hedge_capital_usd"] + 1e-9:
-        raise core.ConfigError("dn.notional_usd exceeds leverage_cap x dn.hedge_capital_usd")
     if d["budget"]["weekly_cost_usd"] < 0:
         raise core.ConfigError("dn.budget.weekly_cost_usd must be >= 0 (0 = no budget)")
     if not 0 <= d["costs_bps"]["hedge_taker_share"] <= 1:
@@ -191,37 +308,73 @@ def validate_dn(cfg: dict) -> None:
     if not (0 < lg["max_s"] <= 60 and lg["tolerance_usd"] >= 0):
         raise core.ConfigError("dn.legging.max_s must be in (0, 60] s")
     if d["hedge"]["min_usd"] < 10.0:
-        raise core.ConfigError("dn.hedge.min_usd must be >= 10 (Hyperliquid minimum order)")
+        raise core.ConfigError("dn.hedge.min_usd must be >= 10 (both hedge venues' minimum order)")
     if lg["tolerance_usd"] < d["hedge"]["min_usd"]:
         raise core.ConfigError("dn.legging.tolerance_usd must be >= dn.hedge.min_usd (a smaller residual cannot "
                                "be hedged, so it must not count as naked)")
     if d["entry"]["slice_usd"] < d["hedge"]["min_usd"]:
         raise core.ConfigError("dn.entry.slice_usd must be >= dn.hedge.min_usd")
-    w_max = 1.0 if a["mode"] == "best" else (a["max_weight"] if a["mode"] == "carry" else 1.0 / n)
-    if w_max * d["notional_usd"] > r["max_inventory_usd"] + 1e-9:
-        raise core.ConfigError(f"one market could get {w_max * d['notional_usd']:.0f} USD (weight x notional) "
-                               f"> risk.max_inventory_usd {r['max_inventory_usd']}")
     if not -1 <= int(d["entry"]["offset_ticks"]) <= 3:
         raise core.ConfigError("dn.entry.offset_ticks must be in [-1, 3]")
     if not 0 < d["hedge"]["max_spread_bps"] <= 25:
         raise core.ConfigError("dn.hedge.max_spread_bps must be in (0, 25]")
-    if not 1 <= int(d["exchange_leverage"]) <= 10:
-        raise core.ConfigError("dn.exchange_leverage must be 1..10")
+    if d.get("exchange_leverage") is not None and not 1 <= int(d["exchange_leverage"]) <= 50:
+        raise core.ConfigError("dn.exchange_leverage must be 1..50 (or null)")
     if d["outage"]["flatten_after_min"] < 0:
         raise core.ConfigError("dn.outage.flatten_after_min must be >= 0 (0 = never)")
+    dl = d["deleverage"]
+    if not (dl["move_k"] > 0 and 0 < dl["min_pct"] <= dl["max_pct"] and dl["default_move_pct"] > 0
+            and dl["target_headroom"] >= 1.0 and dl["entry_headroom"] >= dl["target_headroom"]
+            and 0 < dl["urgent_frac"] < 1 and dl["maker_wait_s"] >= 10 and dl["recheck_s"] >= 5):
+        raise core.ConfigError("dn.deleverage: move_k > 0, 0 < min_pct <= max_pct, entry_headroom >= "
+                               "target_headroom >= 1, 0 < urgent_frac < 1, maker_wait_s >= 10, recheck_s >= 5")
+    for leg in ("txflow", "hedge"):
+        lev = leverage(cfg, leg)
+        mmr = float(d["mmr"]["txflow" if leg == "txflow" else "hedge"])
+        if not 0 < mmr < 0.2:
+            raise core.ConfigError("dn.mmr values must be in (0, 0.2)")
+        if (1.0 / lev - mmr) * 100.0 < dl["min_pct"] * dl["entry_headroom"]:
+            raise core.ConfigError(f"dn.leverage.{leg} {lev:g}x leaves {(1 / lev - mmr) * 100:.1f}% to liquidation "
+                                   f"at full size, under the entry floor {dl['min_pct'] * dl['entry_headroom']:.1f}%")
+    c = d["collateral"]
+    if not 0 <= c["low_free_pct"] < c["high_free_pct"] <= 100:
+        raise core.ConfigError("dn.collateral: 0 <= low_free_pct < high_free_pct <= 100")
+    if not (d["depth"]["within_bps"] > 0 and 0 < d["depth"]["max_frac"] <= 1):
+        raise core.ConfigError("dn.depth: within_bps > 0, 0 < max_frac <= 1")
+    act = d["activity"]
+    if act["weekly_usd"] < 0 or act["min_gap_h"] < 1.0 or act["relax_entry_pct_h"] < 0:
+        raise core.ConfigError("dn.activity: weekly_usd >= 0, min_gap_h >= 1 (spread over the epoch), "
+                               "relax_entry_pct_h >= 0")
+    if act["weekly_usd"] > 0 and not d["hedge"]["min_usd"] <= act["slice_usd"] <= r["max_order_usd"]:
+        raise core.ConfigError("dn.activity.slice_usd must be within [dn.hedge.min_usd, risk.max_order_usd]")
+    hlim = d["hedge_limits"]
+    if not (1 <= hlim["requests_per_min"] <= 60 and 0 <= hlim["reserve"] < hlim["requests_per_min"]
+            and hlim["count"] in ("tx", "request")):
+        raise core.ConfigError("dn.hedge_limits: requests_per_min 1..60, 0 <= reserve < it, count tx|request")
+
+
+def check_venue_leverage(cfg: dict, leg: str, max_by_market: dict[str, float]) -> None:
+    """At start, from the venue's own market data: refuse a leverage above the venue's max for any market."""
+    lev = leverage(cfg, leg)
+    for s in cfg["markets"]:
+        mx = max_by_market.get(s)
+        if mx is None:
+            raise EnvError(f"{leg}: no max leverage published for {s}")
+        if lev > mx + 1e-9:
+            raise EnvError(f"dn.leverage.{leg} {lev:g}x is above the venue's max {mx:g}x for {s}")
 
 
 def check_pair_gate(cfg: dict, mode: str, live_flag: bool) -> None:
     """The core gate (TxFlow env, `live: true`, --live, TxFlow written-permission flag) plus the hedge env."""
-    core.check_live_gate(cfg, mode, live_flag)
-    hl = HL_ENVS[cfg["dn"]["hedge_env"]]
+    core.check_live_gate(_core_view(cfg), mode, live_flag)
+    real = hedge_real_money(cfg["dn"]["hedge_env"])
     if mode == "paper":
         return
-    if mode == "testnet" and hl.real_money:
-        raise EnvError("testnet mode must hedge on hl_testnet, not real-money Hyperliquid")
+    if mode == "testnet" and real:
+        raise EnvError("testnet mode must hedge on a test exchange (rh_testnet | hl_testnet)")
     if mode == "live":
-        if not hl.real_money:
-            raise EnvError("live mode must hedge on real-money Hyperliquid (hl)")
+        if not real:
+            raise EnvError("live mode must hedge on a real-money exchange (rh | hl)")
         tx = cfg.get("txflow") or {}
         if tx.get("bot_permission_confirmed") is not True or not str(tx.get("permission_reference", "")).strip():
             # also enforced by the core gate (TxFlow venue); repeated so this module never depends on it
@@ -238,5 +391,29 @@ def channel(mode: str, cfg: dict | None = None) -> str:
     return f"dn-{mode}"
 
 
-def leg_risk_params(cfg: dict) -> dict:
-    return copy.deepcopy(cfg["risk"])
+def leg_risk_params(cfg: dict, leg: str | None = None) -> dict:
+    """The core gate's caps for one leg (leg None: the pair-level manager, which only uses the loss limit):
+    leverage = dn.leverage of the leg (the hedge leg x hedge.leverage_headroom: a hedge only removes pair risk),
+    gross = that x the leg's collateral, one market = alloc.max_weight x the pair notional, liquidation floor =
+    dn.deleverage.min_pct (the dynamic floor is the pair's entry blocker)."""
+    r = copy.deepcopy(cfg["risk"])
+    d = cfg["dn"]
+    legs = ("txflow", "hedge") if leg is None else (leg,)
+    lev = max(leverage(cfg, l) * (float(d["hedge"]["leverage_headroom"]) if l == "hedge" else 1.0) for l in legs)
+    w_max = 1.0 if d["alloc"]["mode"] == "best" else (d["alloc"]["max_weight"] if d["alloc"]["mode"] == "carry"
+                                                       else 1.0 / len(cfg["markets"]))
+    inv = min(1.0, w_max) * pair_notional(cfg) * (1.05 if leg == "hedge" else 1.0)
+    r.update({"leverage_cap": lev, "max_gross_usd": lev * max(leg_capital(cfg, l) for l in legs),
+              "max_inventory_usd": inv, "min_liq_distance_pct": float(d["deleverage"]["min_pct"])})
+    return r
+
+
+def leg_cfg(cfg: dict, leg: str, venue_max: float | None = None) -> dict:
+    """The config an order ADAPTER of one leg sees: risk.leverage_cap and dn.exchange_leverage are the venue
+    leverage to set at start (the adapters read one or the other)."""
+    c = copy.deepcopy(cfg)
+    lev = exchange_leverage(cfg, leg, venue_max)
+    c["risk"] = leg_risk_params(cfg, leg)
+    c["risk"]["leverage_cap"] = float(lev)
+    c["dn"]["exchange_leverage"] = lev
+    return c

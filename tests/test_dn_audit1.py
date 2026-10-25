@@ -257,10 +257,14 @@ def test_l10_config_refuses_unhedgeable_tolerance_and_oversized_weights(tmp_path
     cfg["dn"]["legging"]["tolerance_usd"] = 5.0
     with pytest.raises(core.ConfigError, match="tolerance_usd"):
         dncfg.validate_dn(cfg)
-    cfg = make_cfg(tmp_path)
-    cfg["risk"]["max_inventory_usd"] = 1000.0
-    with pytest.raises(core.ConfigError, match="max_inventory_usd"):
-        dncfg.validate_dn(cfg)
+    # the per-market inventory cap is now DERIVED (alloc.max_weight x the pair notional), so weights can never
+    # outgrow it; a config that tries to set it is refused instead
+    p = tmp_path / "config.dn.yaml"
+    p.write_text("risk:\n  max_inventory_usd: 1000\n", encoding="utf-8")
+    with pytest.raises(core.ConfigError, match="max_inventory_usd is derived"):
+        dncfg.load_dn_config(p, root=tmp_path)
+    rp = dncfg.leg_risk_params(make_cfg(tmp_path), "txflow")
+    assert rp["max_inventory_usd"] == pytest.approx(0.6 * 2850.0)          # mechanics: 0.6 x min(3000, 3x1000x0.95)
 
 
 async def test_l11_a_hedge_never_takes_the_hedge_leg_past_the_inventory_cap(tmp_path, clock):

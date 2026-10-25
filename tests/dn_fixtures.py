@@ -62,8 +62,8 @@ class FakeFeed:
 
 def make_cfg(tmp_path: Path, profile: str = "mechanics", **dn_over) -> dict:
     """profile "mechanics": the safety tests' world (taker hedges, $1k per venue at 3x, every market's carry
-    pays): they test hedging, legging, STOP, outages, liquidation and the gate, not the planner.
-    profile "default": the shipped defaults (carry first, maker-first hedges, 2x, $700 / $1,300)."""
+    pays): they test hedging, legging, STOP, outages, deleverage and the gate, not the planner.
+    profile "default": the shipped defaults (carry first, maker-first hedges, 5x, $250 / $250, Lighter-RH)."""
     cfg = dncfg.default_config()
     cfg["_root"] = str(tmp_path)
     cfg["dn"]["entry"]["basis_warm_s"] = 0.0
@@ -71,10 +71,10 @@ def make_cfg(tmp_path: Path, profile: str = "mechanics", **dn_over) -> dict:
     cfg["dn"]["carry"]["entry_confirm_h"] = 0.0
     if profile == "mechanics":
         cfg["capital_usd"] = 1000.0
-        cfg["risk"].update({"leverage_cap": 3.0, "max_inventory_usd": 1800.0, "max_gross_usd": 3000.0,
-                            "max_order_usd": 750.0})
-        cfg["dn"].update({"hedge_capital_usd": 1000.0, "notional_usd": 3000.0})
-        cfg["dn"]["hedge"].update({"mode": "taker", "leverage_cap": 3.75})
+        cfg["risk"].update({"max_order_usd": 750.0})
+        cfg["dn"].update({"hedge_capital_usd": 1000.0, "notional_usd": 3000.0,
+                          "leverage": {"txflow": 3.0, "hedge": 3.0}})
+        cfg["dn"]["hedge"].update({"mode": "taker", "leverage_headroom": 1.25})
         cfg["dn"]["legging"].update({"max_s": 10.0, "max_gap_bps": 25.0})
         cfg["dn"]["entry"]["slice_usd"] = 500.0
         cfg["dn"]["carry"]["horizon_h"] = 1000.0
@@ -88,7 +88,7 @@ def make_cfg(tmp_path: Path, profile: str = "mechanics", **dn_over) -> dict:
     return cfg
 
 
-def build_pair(tmp_path: Path, clock: Clock, cfg: dict | None = None, carry: float = 0.002):
+def build_pair(tmp_path: Path, clock: Clock, cfg: dict | None = None, carry: float = 0.002, limiter=None):
     cfg = cfg or make_cfg(tmp_path)
     txf, hlf = FakeFeed(TX_SPECS, clock), FakeFeed(HL_SPECS, clock)
     for s in TX_SPECS:
@@ -104,17 +104,19 @@ def build_pair(tmp_path: Path, clock: Clock, cfg: dict | None = None, carry: flo
     hlf.on_book.append(hl_ex.on_book)
     hlf.on_trades.append(hl_ex.on_trades)
     root = Path(cfg["_root"])
-    rp = dncfg.leg_risk_params(cfg)
-    tx_risk = LegRisk(rp, cap, TX_SPECS, root, leg=TX, dn=cfg["dn"], clock=clock)
-    hl_risk = LegRisk(rp, hl_cap, HL_SPECS, root, leg=HEDGE, dn=cfg["dn"], clock=clock)
-    pair = RiskManager(rp, cap + hl_cap, TX_SPECS, root, day_store=DayStore(root / "state" / "day.json"), clock=clock)
+    tx_risk = LegRisk(dncfg.leg_risk_params(cfg, TX), cap, TX_SPECS, root, leg=TX, dn=cfg["dn"], clock=clock)
+    hl_risk = LegRisk(dncfg.leg_risk_params(cfg, HEDGE), hl_cap, HL_SPECS, root, leg=HEDGE, dn=cfg["dn"], clock=clock)
+    pair = RiskManager(dncfg.leg_risk_params(cfg), cap + hl_cap, TX_SPECS, root,
+                       day_store=DayStore(root / "state" / "day.json"), clock=clock)
     fb = FundingBook(cfg["dn"]["carry"]["tau_h"], clock)
     for s in TX_SPECS:
         fb.update(TX, s, -carry / 2)
         fb.update(HEDGE, s, carry / 2)
     j = Journal(root / "logs" / "dn-test", prefix="dn")
-    ctl = PairController(cfg, "paper", Leg(TX, tx_ex, txf, TX_SPECS, tx_risk, paper=True),
-                         Leg(HEDGE, hl_ex, hlf, HL_SPECS, hl_risk, paper=True), j, pair, fb, clock=clock,
+    mmr = {s: 0.012 for s in TX_SPECS}
+    ctl = PairController(cfg, "paper", Leg(TX, tx_ex, txf, TX_SPECS, tx_risk, paper=True, mmr=mmr, venue="txflow"),
+                         Leg(HEDGE, hl_ex, hlf, HL_SPECS, hl_risk, paper=True, mmr={**mmr},
+                             venue=dncfg.hedge_venue(cfg), limiter=limiter), j, pair, fb, clock=clock,
                          state_path=root / "state" / "dn.json")
     ctl.mono = clock                                   # heartbeats on the test clock
     return ctl, txf, hlf, tx_ex, hl_ex

@@ -12,6 +12,7 @@ from lbot.hyperliquid import HL_ENVS, round_px
 from lbot.hyperliquid_exchange import (HlCreds, HlExchange, action_hash, cloid_hex, load_hl_creds, order_wire,
                                        sign_l1_action)
 from lbot.orders import Place, _mint
+from lbot.strategies import dn_config as dncfg
 from dn_fixtures import HL_SPECS, Clock, FakeFeed, make_cfg
 
 KEY = "0x0123456789012345678901234567890123456789012345678901234567890123"   # the SDK's public test key
@@ -110,7 +111,8 @@ async def make_ex(clock, tmp_path, script=None, env="hl_testnet", live_ok=False,
     for s, (b, a) in {"BTC": (80090.0, 80091.0), "ETH": (2402.6, 2402.7), "SOL": (100.11, 100.12)}.items():
         feed.set(s, b, a)
     script = script or Script()
-    cfg = make_cfg(tmp_path)
+    cfg = make_cfg(tmp_path, hedge_env="hl")
+    cfg = dncfg.leg_cfg(cfg, "hedge")                   # what dn_app hands the adapter (venue leverage set)
     ex = HlExchange(env=HL_ENVS[env], creds=HlCreds(env, "0x" + "11" * 20, KEY), specs=HL_SPECS, feed=feed,
                     cfg=cfg, mode=mode, live_ok=live_ok, clock=clock, poster=script)
     ex.approver = lambda op: _mint(op, "cancel", clock())

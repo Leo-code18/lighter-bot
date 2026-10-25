@@ -1,21 +1,33 @@
 """Wiring for the delta-neutral pair: feeds, specs, order venues and gates for both legs, the funding poller,
 the controller, the console channel, and a clean shutdown.
 
-paper    public data from BOTH venues, simulated fills (TxFlow: maker orders filled only by real TxFlow
-         trades; Hyperliquid: IOCs walk the real book). Nothing is sent anywhere.
-testnet  TxFlow testnet + Hyperliquid testnet with test keys from .env
+paper    public data from BOTH venues, simulated fills (maker orders filled only by real trades on that venue;
+         IOCs walk the real book after the venue's taker delay). Nothing is sent anywhere.
+testnet  TxFlow testnet + the hedge venue's testnet (rh_testnet | hl_testnet) with test keys from .env
 live     real money on both venues; refused unless every key of check_pair_gate is present
 
+The hedge venue is Lighter on Robinhood Chain (dn.hedge_env rh) by default; Hyperliquid (hl) is a fallback.
+
+Keys: the bot holds TRADING keys only, and never moves funds (it has no code that signs a withdrawal or a
+transfer; tests/test_dn_lighter.py checks the source). TxFlow: an approveAgent agent key, which cannot withdraw
+(TxFlow docs); the adapter refuses an agent that does not trade for the configured account. Lighter: an API key
+(index 4..254, not 157 on RH). Lighter has no trade-only key scope: an API key can sign a SECURE withdrawal, which
+only ever pays out to the account's own L1 wallet. So the bot refuses to start unless that wallet is the one in
+dn.hedge_l1_address, and refuses any .env that carries a wallet (L1) key or seed phrase at all.
+
 One pair bot per mode per machine. A testnet/live pair bot also refuses to start while the market maker
-(lbot run) holds its own testnet/live mutex: two bots on one TxFlow account could trade with each other.
+(lbot run) holds its own testnet/live mutex: two bots on one account could trade with each other.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import signal
 import time
 from pathlib import Path
+
+from dotenv import dotenv_values
 
 from . import awake, singleton
 from . import config as core
@@ -23,7 +35,9 @@ from .console import Console
 from .envs import EnvError, get_env
 from .hyperliquid import HlFeed, HlRest, get_hl_env, load_specs_hl
 from .journal import Journal
+from .marketdata import LighterFeed, Rest, load_specs
 from .paper import PaperExchange
+from .ratelimit import SlidingWindow
 from .risk import DayStore, RiskManager
 from .strategies import dn_config as dncfg
 from .strategies.delta_neutral import HEDGE, TX, FundingBook, Leg, PairController
@@ -33,6 +47,34 @@ log = logging.getLogger("lbot.dn.app")
 
 DN_BOT = {m: f"Global\\lbot-dn-{m}-bot" for m in core.MODES}
 DN_SUPERVISOR = {m: f"Global\\lbot-dn-{m}-supervisor" for m in core.MODES}
+# .env names that would mean a WALLET key (one that can move funds anywhere) sits next to the bot
+WALLET_KEY = re.compile(r"^(PRIVATE_?KEY|PK)$|(ETH|EVM|L1|WALLET|MASTER|OWNER|ACCOUNT)_?(PRIVATE_?KEY|PK|SECRET)"
+                        r"|MNEMONIC|SEED_?PHRASE|^SEED$", re.I)
+
+
+class DnPaperExchange(PaperExchange):
+    """PaperExchange with a maintenance margin per market (Lighter-RH: 1.2% BTC/ETH, 2.4% SOL), so the paper
+    liquidation distance matches the venue's cross-margin rule: (equity - sum mmr_i x notional_i) / notional."""
+
+    def __init__(self, *a, mmr_by_sym: dict[str, float], **kw):
+        super().__init__(*a, mmr=max(mmr_by_sym.values()), **kw)
+        self.mmr_by_sym = mmr_by_sym
+
+    def liq_distance_pct(self, sym: str) -> float | None:
+        marks = self.marks()
+        mark, pos, eq = marks.get(sym), self.book.size(sym), self.equity()
+        if not pos or not mark or eq is None:
+            return None
+        mm = sum(abs(p.size) * marks.get(s, 0.0) * self.mmr_by_sym.get(s, self.mmr) for s, p in self.book.pos.items())
+        return max(0.0, min(100.0, (eq - mm) / (abs(pos) * mark) * 100.0))
+
+
+def check_no_wallet_key(root: Path) -> None:
+    """The bot must never sit next to a key that can move funds: refuse a .env with a wallet key or seed."""
+    names = [k for k in dotenv_values(root / ".env") if WALLET_KEY.search(k or "")]
+    if names:
+        raise EnvError(f".env carries {', '.join(sorted(names))}: the bot takes trading keys only (TxFlow agent "
+                       "key, Lighter API key). Remove wallet keys and seed phrases from this machine's bot folder")
 
 
 class DnApp:
@@ -55,59 +97,61 @@ class DnApp:
     async def build(self) -> None:
         cfg, mode = self.cfg, self.mode
         dncfg.check_pair_gate(cfg, mode, self.live_flag)
+        self.venue = dncfg.hedge_venue(cfg)
         tx_env = get_env(cfg["env"])
-        hl_env = get_hl_env(cfg["dn"]["hedge_env"])
-        tx_creds = hl_creds = None
+        tx_creds = h_creds = None
         if mode != "paper":
+            check_no_wallet_key(self.root)
             tx_creds = core.load_txflow_creds(self.root)
             if tx_creds.env != cfg["env"]:
                 raise EnvError(f".env TXFLOW_ENV={tx_creds.env!r} but config env is {cfg['env']!r}")
-            from .hyperliquid_exchange import load_hl_creds
-            hl_creds = load_hl_creds(self.root)
-            if hl_creds.env != hl_env.name:
-                raise EnvError(f".env HL_ENV={hl_creds.env!r} but config dn.hedge_env is {hl_env.name!r}")
-            hl_creds.register_secret()
+            h_creds = self._hedge_creds()
         core.install_secret_filter(tx_creds)            # registers the TxFlow agent key too (paper: none)
+        if h_creds is not None and self.venue == "lighter":
+            core.install_secret_filter(h_creds)         # the Lighter API key
+        elif h_creds is not None:
+            h_creds.register_secret()                   # the Hyperliquid agent key
         mutex = DN_BOT[mode] + (self.channel[len("dn-paper"):] if mode == "paper" else "")
         if not singleton.acquire(mutex, fail_closed=(mode != "paper")):
             raise EnvError(f"another {self.channel} pair bot is already running on this machine (named mutex held)")
         # take our own mutex FIRST, then look for the market maker's (it does the same with ours): whatever order
         # the two bots start in, at least one of them sees the other
         if mode != "paper" and singleton.held_elsewhere(singleton.BOT[mode]):
-            raise EnvError(f"the market maker's {mode} bot is running: one bot per TxFlow account (self-matching risk)")
+            raise EnvError(f"the market maker's {mode} bot is running: one bot per account (self-matching risk)")
 
         from .txflow_marketdata import TxFlowFeed, TxRest, load_specs_txflow
         async with TxRest(tx_env.rest) as rest:
             tx_specs = await load_specs_txflow(rest, tx_env, cfg["markets"])
-        async with HlRest(hl_env.rest) as rest:
-            hl_specs = await load_specs_hl(rest, cfg["markets"])
+            meta = await rest.info({"type": "perpMeta", "includeDelisted": False})
+        tx_max = {u.get("baseCurrency"): float(u.get("maxLeverage") or 0) for u in meta.get("universe", [])
+                  if str(u.get("name", "")).endswith("-USDC")}
+        dncfg.check_venue_leverage(cfg, TX, tx_max)
+        h_specs, h_max, h_mmr = await self._hedge_specs()
+        dncfg.check_venue_leverage(cfg, HEDGE, h_max)
         self.tx_feed = TxFlowFeed(tx_env, tx_specs)
-        self.hl_feed = HlFeed(hl_env, hl_specs)
-        rp = dncfg.leg_risk_params(cfg)
+        self.hl_feed = self._hedge_feed(h_specs)
         cap = cfg["capital_usd"]                        # TxFlow collateral
-        hl_cap = cfg["dn"]["hedge_capital_usd"]         # Hyperliquid collateral
+        hl_cap = cfg["dn"]["hedge_capital_usd"]         # hedge-venue collateral
+        self.hl_limiter = (SlidingWindow(int(cfg["dn"]["hedge_limits"]["requests_per_min"]))
+                           if self.venue == "lighter" else None)
         if mode == "paper":
-            pc = cfg["paper"]
             tx_ex = PaperExchange(self.tx_feed, tx_specs, cap, (tx_env.maker_delay_ms + 100) / 1000,
                                   (tx_env.cancel_delay_ms + 100) / 1000, tx_env.maker_fee_bps,
                                   latency_taker_s=(tx_env.taker_delay_ms + 100) / 1000,
-                                  taker_fee_bps=tx_env.taker_fee_bps, modify_keeps_queue=True, mmr=0.012)
-            lat_h = pc.get("latency_hedge_ms", 300) / 1000
-            hl_ex = PaperExchange(self.hl_feed, hl_specs, hl_cap, lat_h, lat_h, hl_env.maker_fee_bps,
-                                  latency_taker_s=lat_h, taker_fee_bps=hl_env.taker_fee_bps, mmr=0.0125)
+                                  taker_fee_bps=tx_env.taker_fee_bps, modify_keeps_queue=True,
+                                  mmr=float(cfg["dn"]["mmr"]["txflow"]))
+            hl_ex = self._hedge_paper(h_specs, hl_cap, h_mmr)
             self.tx_feed.on_trades.append(tx_ex.on_trades)
             self.tx_feed.on_book.append(tx_ex.on_book)
-            self.hl_feed.on_trades.append(hl_ex.on_trades)        # maker hedges fill on real Hyperliquid trades
+            self.hl_feed.on_trades.append(hl_ex.on_trades)        # maker hedges fill on the venue's real trades
             self.hl_feed.on_book.append(hl_ex.on_book)
         else:
-            tx_ex = await self._txflow_exchange(tx_env, tx_creds, tx_specs)
-            from .hyperliquid_exchange import HlExchange
-            hl_ex = HlExchange(env=hl_env, creds=hl_creds, specs=hl_specs, feed=self.hl_feed, cfg=cfg,
-                               mode=mode, live_ok=(mode == "live"))
+            tx_ex = await self._txflow_exchange(tx_env, tx_creds, tx_specs, tx_max)
+            hl_ex = await self._hedge_exchange(h_creds, h_specs, h_max)
         acct = "paper" if mode == "paper" else tx_creds.account[-8:]
-        tx_risk = LegRisk(rp, cap, tx_specs, self.root, leg=TX, dn=cfg["dn"])
-        hl_risk = LegRisk(rp, hl_cap, hl_specs, self.root, leg=HEDGE, dn=cfg["dn"])
-        pair = RiskManager(rp, cap + hl_cap, tx_specs, self.root,
+        tx_risk = LegRisk(dncfg.leg_risk_params(cfg, TX), cap, tx_specs, self.root, leg=TX, dn=cfg["dn"])
+        hl_risk = LegRisk(dncfg.leg_risk_params(cfg, HEDGE), hl_cap, h_specs, self.root, leg=HEDGE, dn=cfg["dn"])
+        pair = RiskManager(dncfg.leg_risk_params(cfg), cap + hl_cap, tx_specs, self.root,
                            day_store=DayStore(None if mode == "paper" else
                                               self.root / "state" / f"{self.channel}-day-{cfg['env']}-{acct}.json"))
         for ex, r in ((tx_ex, tx_risk), (hl_ex, hl_risk)):
@@ -120,57 +164,173 @@ class DnApp:
             for ex in (tx_ex, hl_ex):
                 self.extra_stoppers.append(ex.stop)
                 await ex.start()
+            await self._check_keys(tx_ex, tx_creds, hl_ex, h_creds)
         self.fb = FundingBook(cfg["dn"]["carry"]["tau_h"], time.time)
-        tx_leg = Leg(TX, tx_ex, self.tx_feed, tx_specs, tx_risk, paper=(mode == "paper"))
-        hl_leg = Leg(HEDGE, hl_ex, self.hl_feed, hl_specs, hl_risk, paper=(mode == "paper"))
+        tx_leg = Leg(TX, tx_ex, self.tx_feed, tx_specs, tx_risk, paper=(mode == "paper"),
+                     mmr={s: float(cfg["dn"]["mmr"]["txflow"]) for s in tx_specs}, venue="txflow")
+        hl_leg = Leg(HEDGE, hl_ex, self.hl_feed, h_specs, hl_risk, paper=(mode == "paper"), mmr=h_mmr,
+                     venue=self.venue, limiter=self.hl_limiter)
         # paper positions start flat every run, so a paper run keeps no plan or tuning state between runs
         state = None if mode == "paper" else self.root / "state" / f"{self.channel}-{cfg['env']}-{acct}.json"
         tuning = None if mode == "paper" else self.root / "state" / f"{self.channel}-tuning-{acct}.json"
+        h_acct = None if h_creds is None else (str(h_creds.account_index) if self.venue == "lighter"
+                                               else h_creds.account)
         self.ctl = PairController(cfg, mode, tx_leg, hl_leg, self.journal, pair, self.fb, state_path=state,
-                                  tuning_path=tuning, account=None if mode == "paper" else tx_creds.account)
+                                  tuning_path=tuning, account=None if mode == "paper" else tx_creds.account,
+                                  hedge_account=h_acct)
         if mode != "paper":
             self.tx_feed.on_trades.append(self.ctl.on_tape)       # loop 3: a self-trade on the tape pauses the bot
-        self.journal.write("start", mode=mode, env=cfg["env"], hedge_env=hl_env.name, markets=cfg["markets"],
-                           capital_txflow=cap, capital_hedge=hl_cap, notional=cfg["dn"]["notional_usd"],
-                           hedge_mode=cfg["dn"]["hedge"]["mode"], turnover=cfg["dn"]["turnover"],
+            if self.venue == "lighter":
+                self.hl_feed.on_trades.append(self.ctl.on_tape_hedge)
+        self.journal.write("start", mode=mode, env=cfg["env"], hedge_env=cfg["dn"]["hedge_env"], hedge_venue=self.venue,
+                           markets=cfg["markets"], capital_txflow=cap, capital_hedge=hl_cap,
+                           leverage=cfg["dn"]["leverage"], notional=dncfg.pair_notional(cfg),
+                           hedge_mmr=h_mmr, hedge_mode=cfg["dn"]["hedge"]["mode"], turnover=cfg["dn"]["turnover"],
                            alloc=cfg["dn"]["alloc"]["mode"], tuning=cfg["dn"]["tuning"]["enabled"],
-                           config=cfg.get("_path"),
+                           activity_weekly_usd=cfg["dn"]["activity"]["weekly_usd"], config=cfg.get("_path"),
                            tx_account=None if mode == "paper" else tx_creds.account,      # one-account check
-                           hl_account=None if mode == "paper" else hl_creds.account)
+                           hl_account=h_acct)
 
-    async def _txflow_exchange(self, env, creds, specs):
+    # hedge venue: Lighter-RH (default) or Hyperliquid ------------------------------------------------------------
+    def _hedge_creds(self):
+        if self.venue == "lighter":
+            creds = core.load_creds(self.root)
+            if creds.env != self.cfg["dn"]["hedge_env"]:
+                raise EnvError(f".env LIGHTER_ENV={creds.env!r} but config dn.hedge_env is "
+                               f"{self.cfg['dn']['hedge_env']!r}")
+            if creds.env in ("rh", "rh_testnet") and creds.api_key_index == 157:
+                raise EnvError("LIGHTER_API_KEY_INDEX 157 is reserved on Lighter-RH: use another index (4..254)")
+            if not str(self.cfg["dn"].get("hedge_l1_address") or "").strip():
+                raise EnvError("dn.hedge_l1_address is empty: set the wallet that owns the Lighter account (secure "
+                               "withdrawals, which an API key can sign, only ever pay out to it)")
+            return creds
+        from .hyperliquid_exchange import load_hl_creds
+        creds = load_hl_creds(self.root)
+        if creds.env != self.cfg["dn"]["hedge_env"]:
+            raise EnvError(f".env HL_ENV={creds.env!r} but config dn.hedge_env is {self.cfg['dn']['hedge_env']!r}")
+        return creds
+
+    async def _hedge_specs(self):
+        """(specs, max leverage by market, maintenance margin by market) from the venue's own market data."""
+        markets, d = self.cfg["markets"], self.cfg["dn"]
+        if self.venue == "lighter":
+            env = get_env(d["hedge_env"])
+            async with Rest(env.rest) as rest:
+                specs = await load_specs(rest, env, markets)
+                det = (await rest.get("/api/v1/orderBookDetails")).get("order_book_details", [])
+            by = {x.get("symbol"): x for x in det if x.get("market_type", "perp") == "perp"}
+            mx = {s: 10_000.0 / float(by[s]["min_initial_margin_fraction"]) for s in markets
+                  if float(by.get(s, {}).get("min_initial_margin_fraction") or 0) > 0}
+            mmr = {s: float(by[s].get("maintenance_margin_fraction") or 0) / 10_000.0 or float(d["mmr"]["hedge"])
+                   for s in markets if s in by}
+            return specs, mx, mmr
+        env = get_hl_env(d["hedge_env"])
+        async with HlRest(env.rest) as rest:
+            specs = await load_specs_hl(rest, markets)
+            meta = await rest.info({"type": "meta"})
+        mx = {a["name"]: float(a.get("maxLeverage") or 0) for a in meta.get("universe", []) if a.get("name") in markets}
+        return specs, mx, {s: float(d["mmr"]["hedge"]) for s in markets}
+
+    def _hedge_feed(self, specs):
+        if self.venue == "lighter":
+            return LighterFeed(get_env(self.cfg["dn"]["hedge_env"]), specs, readonly=(self.mode == "paper"))
+        return HlFeed(get_hl_env(self.cfg["dn"]["hedge_env"]), specs)
+
+    def _hedge_paper(self, specs, cap, mmr):
+        if self.venue == "lighter":
+            env = get_env(self.cfg["dn"]["hedge_env"])          # Standard tier: 0/0 fees, maker/cancel/taker delays
+            mk, tk = dncfg.hedge_fees(self.cfg)
+            return DnPaperExchange(self.hl_feed, specs, cap, (env.maker_delay_ms + 100) / 1000,
+                                   (env.cancel_delay_ms + 100) / 1000, mk,
+                                   latency_taker_s=(env.taker_delay_ms + 100) / 1000, taker_fee_bps=tk,
+                                   mmr_by_sym=mmr)
+        mk, tk = dncfg.hedge_fees(self.cfg)
+        lat = self.cfg["paper"].get("latency_hedge_ms", 300) / 1000
+        return DnPaperExchange(self.hl_feed, specs, cap, lat, lat, mk, latency_taker_s=lat, taker_fee_bps=tk,
+                               mmr_by_sym=mmr)
+
+    async def _hedge_exchange(self, creds, specs, mx):
+        venue_max = min(mx.get(s, 1.0) for s in self.cfg["markets"])
+        lcfg = dncfg.leg_cfg(self.cfg, HEDGE, venue_max)
+        if self.venue == "lighter":
+            from .lighter_exchange import LighterExchange
+            env = get_env(self.cfg["dn"]["hedge_env"])
+            rest = Rest(env.rest, limiter=self.hl_limiter)        # every read counts against the 60/min budget
+            await rest.__aenter__()
+            self.extra_stoppers.append(rest.close)
+            return LighterExchange(env=env, creds=creds, specs=specs, feed=self.hl_feed, rest=rest,
+                                   limiter=self.hl_limiter, cfg=lcfg, mode=self.mode, live_ok=(self.mode == "live"))
+        from .hyperliquid_exchange import HlExchange
+        return HlExchange(env=get_hl_env(self.cfg["dn"]["hedge_env"]), creds=creds, specs=specs, feed=self.hl_feed,
+                          cfg=lcfg, mode=self.mode, live_ok=(self.mode == "live"))
+
+    async def _check_keys(self, tx_ex, tx_creds, hl_ex, h_creds) -> None:
+        """After both adapters started: the TxFlow agent is not the account key (the adapter already checked that
+        it trades for the account), and the Lighter account's L1 wallet is the configured one."""
+        agent = str(getattr(tx_ex, "agent_address", "") or "").lower()
+        if not agent or agent == tx_creds.account:
+            raise EnvError("TXFLOW_AGENT_PRIVATE_KEY must be an approved AGENT key, never the account's own key "
+                           "(an account key can withdraw)")
+        if self.venue == "lighter":
+            d = await hl_ex.rest.get("/api/v1/account", {"by": "index", "value": str(h_creds.account_index)})
+            l1 = str(((d.get("accounts") or [{}])[0]).get("l1_address") or "").lower()
+            want = str(self.cfg["dn"]["hedge_l1_address"]).strip().lower()
+            if not l1 or l1 != want:
+                raise EnvError(f"the Lighter account's L1 wallet ({l1[:6]}...{l1[-4:]}) is not dn.hedge_l1_address "
+                               f"({want[:6]}...{want[-4:]}): an API key's secure withdrawals pay out to that wallet, "
+                               "so it must be yours. Check LIGHTER_ACCOUNT_INDEX")
+
+    async def _txflow_exchange(self, env, creds, specs, mx):
         """The TxFlow order adapter belongs to the market-maker build (lbot/txflow_exchange.py)."""
         try:
             from .txflow_exchange import TxFlowExchange  # type: ignore[import-not-found]
         except ImportError:
             raise EnvError("the TxFlow order adapter (lbot/txflow_exchange.py) is not in this checkout yet: "
                            "testnet/live pair runs need it") from None
-        return TxFlowExchange(env=env, creds=creds, specs=specs, feed=self.tx_feed, cfg=self.cfg, mode=self.mode,
+        venue_max = min(mx.get(s, 1.0) for s in self.cfg["markets"])
+        return TxFlowExchange(env=env, creds=creds, specs=specs, feed=self.tx_feed,
+                              cfg=dncfg.leg_cfg(self.cfg, TX, venue_max), mode=self.mode,
                               live_ok=(self.mode == "live"))
 
     # ------------------------------------------------------------------ funding
     async def _poll_funding(self) -> None:
+        """Both venues fund hourly. TxFlow publishes percent per hour (activeAssetCtx nodeCtx.funding); Lighter
+        percent per hour (market_stats current_funding_rate, on the feed already); Hyperliquid a fraction."""
         from .txflow_marketdata import TxRest
-        tx_env, hl_env = get_env(self.cfg["env"]), get_hl_env(self.cfg["dn"]["hedge_env"])
+        tx_env = get_env(self.cfg["env"])
         ids = {s: str(sp.market_id) for s, sp in self.ctl.tx.specs.items()}
         poll = float(self.cfg["dn"]["funding"]["poll_s"])
-        async with TxRest(tx_env.rest) as txr, HlRest(hl_env.rest) as hlr:
-            while True:
-                try:
-                    for s, i in ids.items():
-                        d = await txr.info({"type": "activeAssetCtx", "coin": i})
-                        f = (d.get("nodeCtx") or {}).get("funding")
-                        if f not in (None, ""):
-                            self.fb.update(TX, s, float(f))                  # TxFlow publishes percent per hour
-                    meta, ctx = await hlr.info({"type": "metaAndAssetCtxs"})
-                    for j, a in enumerate(meta.get("universe", [])):
-                        if a.get("name") in ids and ctx[j].get("funding") not in (None, ""):
-                            self.fb.update(HEDGE, a["name"], float(ctx[j]["funding"]) * 100.0)   # fraction -> %
-                except asyncio.CancelledError:
-                    raise
-                except Exception as e:  # noqa: BLE001 - the controller treats stale funding as a blocker
-                    log.warning("funding poll failed: %s", e)
-                await asyncio.sleep(poll)
+        hl_rest = HlRest(get_hl_env(self.cfg["dn"]["hedge_env"]).rest) if self.venue == "hyperliquid" else None
+        async with TxRest(tx_env.rest) as txr:
+            if hl_rest is not None:
+                await hl_rest.__aenter__()
+            try:
+                while True:
+                    try:
+                        for s, i in ids.items():
+                            d = await txr.info({"type": "activeAssetCtx", "coin": i})
+                            f = (d.get("nodeCtx") or {}).get("funding")
+                            if f not in (None, ""):
+                                self.fb.update(TX, s, float(f))                  # percent per hour
+                        if hl_rest is None:
+                            for s in ids:
+                                st = self.hl_feed.stats.get(s) or {}
+                                f = st.get("current_funding_rate")
+                                if f not in (None, ""):
+                                    self.fb.update(HEDGE, s, float(f))           # Lighter: percent per hour
+                        else:
+                            meta, ctx = await hl_rest.info({"type": "metaAndAssetCtxs"})
+                            for j, a in enumerate(meta.get("universe", [])):
+                                if a.get("name") in ids and ctx[j].get("funding") not in (None, ""):
+                                    self.fb.update(HEDGE, a["name"], float(ctx[j]["funding"]) * 100.0)  # fraction
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as e:  # noqa: BLE001 - the controller treats stale funding as a blocker
+                        log.warning("funding poll failed: %s", e)
+                    await asyncio.sleep(poll)
+            finally:
+                if hl_rest is not None:
+                    await hl_rest.__aexit__(None, None, None)
 
     # ------------------------------------------------------------------ run
     async def run(self, hours: float | None = None) -> None:
@@ -301,7 +461,7 @@ async def handle(app: DnApp, line: str) -> str:
         h = pr.halted()
         return (f"halted: {h[0] if h else 'no'}\npair day pnl: {pr.day_pnl(eq)} (limit -{pr.p['daily_loss_usd']})\n"
                 f"start equity: {pr.start_equity}  pair equity: {eq}\nloss_halt={pr.loss_halt} paused={pr.paused} "
-                f"stop_file={pr.stop_file()} cooldown_until={c.cooldown_until:.0f} liq_reduce={c.liq_reduce}\n"
+                f"stop_file={pr.stop_file()} cooldown_until={c.cooldown_until:.0f} delever={c.delever} collateral={c.collateral}\n"
                 f"vetoes txflow: {c.tx.risk.vetoes}\nvetoes hedge: {c.hl.risk.vetoes}")
     if cmd in ("kill", "pause"):
         pr.paused, pr.flatten = "killed from console", False

@@ -27,9 +27,9 @@ MIDS = {"BTC": 80000.0, "ETH": 2400.0, "SOL": 100.0}
 
 def test_enter_only_where_the_carry_pays_a_maker_round_trip(tmp_path):
     clock = Clock()
-    cfg = make_cfg(tmp_path, profile="default")       # maker-first: 5.05 bps one way; 72 h -> 0.0014 %/h needed
-    pl = Planner(cfg)
-    assert pl.net_rate(0.0014) == pytest.approx(0.0014 - 2 * 0.0505 / 72)
+    cfg = make_cfg(tmp_path, profile="default")       # maker-first on Lighter-RH (0/0 fees): 2.65 bps one way
+    pl = Planner(cfg)                                  # (1.5 TxFlow maker + 30% x 0.5 slip + 1.0 legging); 72 h
+    assert pl.net_rate(0.0014) == pytest.approx(0.0014 - 2 * 0.0265 / 72)   # -> 0.00074 %/h needed
     fb = fb_with(clock, {"BTC": 0.0005, "ETH": -0.003, "SOL": 0.002})
     plans = {s: MarketPlan() for s in cfg["markets"]}
     new, reasons, _ = pl.plan(plans, fb, 1300.0, clock(), None, MIDS)
@@ -44,7 +44,7 @@ def test_nothing_pays_nothing_is_held(tmp_path):
     clock = Clock()
     cfg = make_cfg(tmp_path, profile="default")
     pl = Planner(cfg)
-    fb = fb_with(clock, {"BTC": 0.0003, "ETH": -0.0004, "SOL": 0.0013})
+    fb = fb_with(clock, {"BTC": 0.0003, "ETH": -0.0004, "SOL": 0.0007})
     new, reasons, _ = pl.plan({s: MarketPlan() for s in cfg["markets"]}, fb, 1300.0, clock(), None, MIDS)
     assert all(p.dir == 0 and p.usd == 0 for p in new.values())
 
@@ -124,15 +124,21 @@ def test_min_hold_below_one_hour_is_refused(tmp_path):
         dncfg.validate_dn(cfg)
 
 
-def test_config_refuses_leverage_above_three_and_mixed_networks(tmp_path):
+def test_config_refuses_leverage_past_the_liquidation_floor_and_mixed_networks(tmp_path):
     cfg = make_cfg(tmp_path)
-    cfg["risk"]["leverage_cap"] = 4.0
-    with pytest.raises(core.ConfigError):
+    cfg["dn"]["leverage"] = {"txflow": 60.0, "hedge": 5.0}
+    with pytest.raises(core.ConfigError, match=r"\[1, 50\]"):
         dncfg.validate_dn(cfg)
-    cfg = make_cfg(tmp_path)
-    cfg["dn"]["hedge_env"] = "hl_testnet"                  # real TxFlow + test Hyperliquid
-    with pytest.raises(core.ConfigError, match="both be real or both be test"):
+    cfg["dn"]["leverage"] = {"txflow": 5.0, "hedge": 40.0}     # 2.5% margin - 1.2% maintenance < the 2.25% floor
+    with pytest.raises(core.ConfigError, match="entry floor"):
         dncfg.validate_dn(cfg)
+    cfg["dn"]["leverage"] = {"txflow": 20.0, "hedge": 20.0}    # the paper matrix's top setting is allowed
+    dncfg.validate_dn(cfg)
+    for hedge in ("hl_testnet", "rh_testnet"):                 # real TxFlow + a test hedge venue
+        cfg = make_cfg(tmp_path)
+        cfg["dn"]["hedge_env"] = hedge
+        with pytest.raises(core.ConfigError, match="both be real or both be test"):
+            dncfg.validate_dn(cfg)
 
 
 def test_live_needs_every_key(tmp_path):

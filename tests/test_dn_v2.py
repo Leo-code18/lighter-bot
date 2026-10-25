@@ -36,15 +36,17 @@ async def fill_btc_long(ctl, clock, txf, hlf, tx_ex):
 # ---------------------------------------------------------------- carry first, collateral split
 
 async def test_defaults_hold_nothing_when_no_carry_pays(tmp_path, clock):
-    ctl, txf, hlf, tx_ex, hl_ex = default_pair(tmp_path, clock, carry=0.001)   # below the 0.0014 %/h bar
+    ctl, txf, hlf, tx_ex, hl_ex = default_pair(tmp_path, clock, carry=0.0005)  # below the 0.00074 %/h bar
     await step(ctl, clock, txf, hlf, n=3)
     assert tx_ex.live_orders() == [] and all(p.dir == 0 for p in ctl.plans.values())
 
 
 async def test_collateral_split_caps_the_notional_by_the_txflow_leg(tmp_path, clock):
     ctl, txf, hlf, tx_ex, hl_ex = default_pair(tmp_path, clock)
-    assert ctl.tx.equity() == pytest.approx(700.0) and ctl.hl.equity() == pytest.approx(1300.0)
-    assert ctl.total_target_usd() == pytest.approx(min(1300.0, 700.0 * 2.0 * 0.95))
+    assert ctl.tx.equity() == pytest.approx(250.0) and ctl.hl.equity() == pytest.approx(250.0)
+    assert ctl.total_target_usd() == pytest.approx(250.0 * 5.0 * 0.95)        # 5x on each leg's own equity
+    ctl.hl.funding_paid = -50.0                           # the hedge leg lost $50: it binds now
+    assert ctl.total_target_usd() == pytest.approx(200.0 * 5.0 * 0.95)
 
 
 # ---------------------------------------------------------------- maker-first hedges
@@ -102,7 +104,8 @@ async def test_a_resting_hedge_is_replaced_when_the_net_grows(tmp_path, clock):
     await step(ctl, clock, txf, hlf, s=0.4)
     now = ctl.maker_hedge("BTC")
     assert now is not None and now.cid != first.cid
-    assert now.size == pytest.approx(tx_ex.pos_units("BTC"), abs=1e-5)
+    cap = ctl.cfg["risk"]["max_order_usd"] * 0.98 / hlf.books["BTC"].mid     # one slice at most
+    assert now.size == pytest.approx(min(tx_ex.pos_units("BTC"), cap), abs=1e-5)
 
 
 async def test_the_gate_refuses_a_second_hedge_while_one_rests(tmp_path, clock):
@@ -148,8 +151,8 @@ async def test_the_scorecard_tracks_net_pnl(tmp_path, clock):
     await fill_btc_long(ctl, clock, txf, hlf, tx_ex)
     await step(ctl, clock, txf, hlf, s=0.5, n=40)
     L = ctl.ledger.as_dict()
-    assert L["start_equity"] == pytest.approx(2000.0)
-    assert L["pnl_usd"] == pytest.approx(ctl.pair_equity() - 2000.0, abs=1e-3)
+    assert L["start_equity"] == pytest.approx(500.0)
+    assert L["pnl_usd"] == pytest.approx(ctl.pair_equity() - 500.0, abs=1e-3)
     assert "funding_usd" in L and L["taker_hedge_usd"] >= 0
 
 
@@ -206,13 +209,14 @@ def test_a3_l1_a_mangled_tuning_file_never_stops_the_start(tmp_path):
     import copy
     clock = Clock()
     p = tmp_path / "t.json"
-    for content in ("[1, 2]", json.dumps({"overrides": {"hedge.slip_bps": float("nan")}, "base": {"hedge.slip_bps": 8.0}}),
+    want = DN_DEFAULTS["dn"]["hedge"]["slip_bps"]
+    for content in ("[1, 2]", json.dumps({"overrides": {"hedge.slip_bps": float("nan")}, "base": {"hedge.slip_bps": want}}),
                     json.dumps({"overrides": {}, "base": {"entry.offset_ticks": -1},
                                 "climb": {"best": "x", "phase": "nope"}})):
         p.write_text(content)
         d = copy.deepcopy(DN_DEFAULTS["dn"])
         Tuner(d, enabled=True, clock=clock, state_path=p)
-        assert d["hedge"]["slip_bps"] == 8.0
+        assert d["hedge"]["slip_bps"] == want
 
 
 async def test_a3_l2_a_stale_outage_start_is_ignored(tmp_path, clock):

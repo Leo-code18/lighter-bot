@@ -13,6 +13,8 @@ def dn_dict():
     d = copy.deepcopy(DN_DEFAULTS["dn"])
     d["entry"].setdefault("offset_ticks", -1)
     d["legging"]["max_s"] = 10.0                     # the tests' config value (the shipped default is 30)
+    d["hedge"]["slip_bps"] = 8.0                     # the tests' value (the shipped default is 5 on Lighter-RH)
+    d["hedge"]["mode"] = "taker"                     # (maker_first would floor legging.max_s at maker_wait + 5)
     return d
 
 
