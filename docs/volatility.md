@@ -118,7 +118,7 @@ The audit showed this gradient is not reliable: its interval spans zero, and buc
 | (a) Event blackouts: FOMC -30/+90, CPI and NFP ±30, election night | **OFF** (`volguard.events.enabled`) | Not testable on the paper data (no events), so it does not pass "ON only where it improves cost per $ volume". The A/B decides |
 | (a) Hour-of-day windows: US open 09:30-10:30 ET, US data 08:25-09:00 ET | **OFF** (`volguard.windows.enabled`; that one line is enough, the list is built in) | 1.4-1.9x vol but 7-12% of volume; no measured gain |
 | (b) Live 1-minute filter: p99.9 per coin, calm 5 min | **OFF**, shadow ON (`volguard.live.enabled` / `shadow`) | At p99, no evidence either way; at p99.9, never triggered. Shadow trips are journaled (`kind: volguard`) in every run |
-| (c) Pair advice ahead of events: from 120 min before an event's blackout start to its end; leverage ×0.5, ADL trigger distance ×0.75 | **ON**, applied by the pair bot (`lbot/strategies/delta_neutral.py`, commit e8d30b1) | Costs no volume, closes nothing |
+| (c) Pair advice ahead of events: from 120 min before an event's blackout start to its end; leverage ×0.5, auto-deleverage starts earlier (a distance threshold D becomes D / 0.75, a leverage threshold L becomes L × 0.75) | **ON**, applied by the pair bot (`lbot/strategies/delta_neutral.py`, commit e8d30b1) | Costs no volume, closes nothing |
 | Existing positions | Never closed by the guard | While ONLY the guard blocks a market, its quotes come down except one post-only, reduce-only order on the side that shrinks the position. So inventory is not frozen through a long blackout. Reduce-only exits and the daily-loss halt work as before |
 
 **A/B decision rule, fixed now, before the run.**

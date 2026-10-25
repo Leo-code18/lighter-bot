@@ -95,7 +95,9 @@ class PairAdvice:
     event: Event
     starts_in_s: float          # <= 0 while the blackout is running
     leverage_scale: float       # multiply the pair's leverage cap by this
-    adl_scale: float            # multiply the pair's auto-deleverage / margin-ratio trigger distance by this
+    adl_scale: float            # make auto-deleverage start EARLIER: a distance-to-liquidation (or margin buffer)
+                                # threshold D becomes D / adl_scale; a leverage or margin-use threshold L becomes
+                                # L x adl_scale. Either way only ever tighter (adl_scale is in (0, 1])
 
 
 def parse_local(s: str, tz=ET) -> float:

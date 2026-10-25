@@ -233,3 +233,13 @@ def test_singleton_second_acquire_fails():
             "sys.exit(0 if singleton.acquire(%r) else 3)" % (str(ROOT), name))
     r = subprocess.run([sys.executable, "-c", code])
     assert r.returncode == 3
+
+
+def test_rh_reserved_api_key_index_157_is_refused(tmp_path):
+    (tmp_path / ".env").write_text("LIGHTER_ENV=rh\nLIGHTER_ACCOUNT_INDEX=7\nLIGHTER_API_KEY_INDEX=157\n"
+                                   "LIGHTER_API_PRIVATE_KEY=" + "ab" * 40 + "\n", encoding="utf-8")
+    with pytest.raises(cfgmod.ConfigError, match="157"):
+        cfgmod.load_creds(tmp_path)
+    (tmp_path / ".env").write_text("LIGHTER_ENV=testnet\nLIGHTER_ACCOUNT_INDEX=7\nLIGHTER_API_KEY_INDEX=157\n"
+                                   "LIGHTER_API_PRIVATE_KEY=" + "ab" * 40 + "\n", encoding="utf-8")
+    assert cfgmod.load_creds(tmp_path).api_key_index == 157              # only Robinhood reserves it

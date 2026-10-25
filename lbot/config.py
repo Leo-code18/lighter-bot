@@ -257,6 +257,8 @@ def load_creds(root: Path | None = None) -> Creds:
         raise ConfigError("LIGHTER_ACCOUNT_INDEX and LIGHTER_API_KEY_INDEX must be integers") from None
     if not 4 <= kidx_i <= 254:
         raise ConfigError("LIGHTER_API_KEY_INDEX must be 4..254 (0-3 belong to Lighter's own apps)")
+    if env in ("rh", "rh_testnet") and kidx_i == 157:
+        raise ConfigError("LIGHTER_API_KEY_INDEX 157 is reserved on Lighter-on-Robinhood: pick another (e.g. 5)")
     return Creds(env, acct_i, kidx_i, pk)
 
 
