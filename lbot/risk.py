@@ -277,9 +277,23 @@ class RiskManager:
         v = self.view
         mark = v.mark(sym) or 0.0
         pos = v.pos_units(sym) * mark
-        orders = self._orders(sym, batch)
-        bid = sum(sz * px for cid, ask_, px, sz in orders if not ask_ and cid != exclude_cid)
-        ask = sum(sz * px for cid, ask_, px, sz in orders if ask_ and cid != exclude_cid)
+        live = {o.cid: o for o in v.live_orders(sym)}
+        # an unconfirmed modify leaves two versions of ONE order (LiveOrder.alt): the venue holds one or the
+        # other, so the caps count the larger, not the sum (the self-cross check still sees both prices)
+        per: dict[int, tuple[bool, float]] = {}
+        for cid, ask_, px, sz in self._orders(sym, batch):
+            if cid == exclude_cid:
+                continue
+            owner = cid
+            if cid not in live and cid < 0 and getattr(live.get(-cid - 1), "alt", None):
+                owner = -cid - 1
+            n = sz * px
+            prev = per.get(owner)
+            per[owner] = (ask_, max(n, prev[1]) if prev else n)
+        if extra_side is not None and exclude_cid in per and per[exclude_cid][0] == extra_side:
+            extra_usd = max(extra_usd, per.pop(exclude_cid)[1])   # re-approving an order whose old version may rest
+        bid = sum(n for ask_, n in per.values() if not ask_)
+        ask = sum(n for ask_, n in per.values() if ask_)
         if extra_side is False:
             bid += extra_usd
         elif extra_side is True:

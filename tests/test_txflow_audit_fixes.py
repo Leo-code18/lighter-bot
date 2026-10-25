@@ -262,3 +262,112 @@ async def test_unsettled_while_an_outcome_is_unknown_until_reconcile(ex, clock):
     assert ex.unsettled("BTC") and not ex.unsettled("ETH")
     await ex.reconcile()
     assert not ex.unsettled("BTC")
+
+
+# ------------------------------------------------------------------ re-verification findings (N1-N11)
+@pytest.mark.asyncio
+async def test_n1_alt_is_set_before_the_send_and_an_early_update_clears_it(ex):
+    await ex.submit([place(7, size=0.004)])
+    ex.handle_account_msg(upd(7, 555, "Open", sz="0.004", orig="0.004"))
+    orig_post = ex.venue.post
+
+    async def post(path, body, raw=False):          # the venue's confirmation lands before our HTTP answer
+        assert ex.order(7).alt == (79990.0, 0.004)
+        ex.handle_account_msg(upd(7, 555, "Open", sz="0.001", px="79900.0", orig="0.001"))
+        return await orig_post(path, body, raw)
+    ex.venue.post = post
+    await ex.submit([_mint(Modify("BTC", 7, 79900.0, 0.001))])
+    assert ex.order(7).alt is None
+
+
+def test_n1_caps_count_the_larger_version_not_both(ex, clock):
+    from lbot.orders import LiveOrder
+    lo = LiveOrder(7, "BTC", False, 79900.0, 0.001, 0.001, clock.t, clock.t, "open", exch_id=5)
+    lo.alt = (79990.0, 0.002)                        # old version, still possibly on the venue
+    ex.orders[7] = lo
+    assert ex.risk.worst_abs_usd("BTC") == pytest.approx(79990.0 * 0.002)    # not 79.9 + 159.98
+
+
+@pytest.mark.asyncio
+async def test_n11_a_modify_while_one_is_unconfirmed_goes_out_as_a_cancel(ex):
+    await ex.submit([place(7)])
+    ex.handle_account_msg(upd(7, 555, "Open"))
+    await ex.submit([_mint(Modify("BTC", 7, 79980.0, 0.001))])
+    assert ex.order(7).alt is not None
+    await ex.submit([_mint(Modify("BTC", 7, 79970.0, 0.001))])
+    assert ex.venue.sent[-1]["action"] == {"type": "cancel", "cancels": [{"a": 1, "o": 555}]}
+
+
+@pytest.mark.asyncio
+async def test_n2_sweep_repeats_until_the_venue_is_clean_and_reports_leftovers(ex, caplog):
+    await ex.start(background=False)
+    ex.venue.open_orders = [{"asset": 1, "oid": 77, "side": "B", "limitPx": "79000.0", "sz": "0.001",
+                             "origSz": "0.001"}]
+    reads = []
+    orig = ex.venue.info
+
+    async def info(body):
+        if body["type"] == "frontendOpenOrders":
+            reads.append(1)
+            if len(reads) >= 3:
+                ex.venue.open_orders = []            # the venue applied the cancel on the second try
+        return await orig(body)
+    ex.venue.info = info
+    assert await ex.sweep(deadline_s=10.0) == 0 and len(reads) == 3
+    ex.venue.open_orders = [{"asset": 1, "oid": 78, "side": "B", "limitPx": "79000.0", "sz": "0.001",
+                             "origSz": "0.001"}]
+    ex.venue.info = orig
+    with caplog.at_level(logging.ERROR):
+        assert await ex.sweep(deadline_s=0.5) == 1
+    assert "still resting" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_n3_not_found_counts_a_miss_and_asks_for_a_reconcile(ex, clock):
+    await ex.submit([place(7)])
+    ex.handle_account_msg(upd(7, 555, "Open"))
+    clock.advance(20)
+    ex.venue.script = [(200, {"status": "err", "code": 1, "message": "Order not found"})]
+    await ex.submit([_mint(Cancel("BTC", 7))])
+    assert ex._reconcile_soon and ex._miss[7] == 1
+    await ex.reconcile()                              # one more miss: gone
+    assert ex.order(7) is None
+
+
+@pytest.mark.asyncio
+async def test_n4_rate_limited_cancels_do_not_use_up_the_back_off(ex, clock):
+    await ex.submit([place(7)])
+    await ex.submit([_mint(Cancel("BTC", 7))])
+    for _ in range(3):
+        clock.advance(5.0)
+        stuck = ex.stuck_cancels(clock.t)
+        assert stuck
+        ex.venue.script = [rate(), rate(), rate(), rate()]
+        await ex.submit(stuck)
+    assert getattr(ex.order(7), "_cancel_tries") == 0
+
+
+def test_n5_retry_after_is_capped():
+    import inspect
+    from lbot import txflow_marketdata
+    assert "min(ra, 5.0)" in inspect.getsource(txflow_marketdata.TxRest.post)
+
+
+def test_n7_a_persistent_mismatch_is_adopted_within_60_s_despite_steady_fills(ex, clock):
+    other = "0x" + "22" * 20
+    st = {"marginSummary": {"accountValue": "500"}, "assetPositions": [{"position": {"asset": "1", "szi": "0.010"}}]}
+    tid = 100
+    for _ in range(24):                               # a fill every 2.5 s for 60 s, the venue disagrees every time
+        ex._ingest_state(st)
+        clock.advance(2.5)
+        tid += 1
+        ex.handle_account_msg({"channel": "trades", "data": [{"instrumentId": 1, "side": "A", "px": "80000.0",
+                               "sz": "0.0001", "time": int(clock.t * 1000), "tid": tid, "users": [other, ACCT]}]})
+    ex._ingest_state(st)
+    assert ex.pos_units("BTC") == pytest.approx(0.010)
+
+
+def test_orphans_are_never_treated_as_quotes(ex):
+    c = ex._register_venue_order({"asset": 1, "oid": 9, "side": "A", "limitPx": "81000.0", "sz": "0.001",
+                                  "origSz": "0.001"})
+    assert ex.order(c).tag == "orphan"

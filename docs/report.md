@@ -9,14 +9,14 @@ Nothing in this build has ever sent a live order. Paper runs read public data on
 | Does the bot make money on paper? | **No.** Every width from 2 to 5 bps lost money on Lighter-RH over 3 h. Chosen setting: about **-$3/day** at $500, $20k volume/day. 3 bps: -$9 to -$17/day, $85-130k volume/day. 8 bps barely trades. |
 | Where does the money go? | Inventory drift and adverse selection. The spread captured at fill (1.6-4 bps) is given back within seconds (5 s mark-outs about 0 to -0.6 bps), plus inventory marked to market. |
 | TxFlow vs Lighter-RH, same 2.4 h window | TxFlow fills 3-6x less: thinner flow, and SOL got no fills at all. Its 1.5 bps maker fee costs **$1.5-4/day** at our sizes; that fee figure is a points input. P&L after fees: TxFlow -$5/day vs Lighter -$6 to -$17/day at the same widths. Samples are small (3-36 fills per variant). |
-| Is it safe to run? | The code is, as far as three independent audits found. The Lighter adapter passed two audits. The TxFlow adapter had 17 findings (1 HIGH), all fixed with regression tests; the re-verification audit is in §4. |
+| Is it safe to run? | As far as four independent audits found, yes. The Lighter adapter passed two audits. The TxFlow adapter had 17 findings (1 HIGH), all fixed. A re-verification found 11 more (none HIGH), also fixed. Every fix has a regression test. Real exchange behaviour is still unproven until testnet. |
 | What next | Testnet with Jenson's keys (both venues), then the go-live checklist (§8). Live only on Jenson's decision. TxFlow live also needs TxFlow's written permission and eligibility confirmation. |
 
 ## 1. What was built
 
 | Piece | State | Where |
 |---|---|---|
-| Core: engine, quoting, risk gate, paper venue, reports | Done; 337 offline tests | `lbot/` |
+| Core: engine, quoting, risk gate, paper venue, reports | Done; 363 offline tests | `lbot/` |
 | Lighter adapter (testnet / RH / mainnet) | Done; audits 1 and 2 fixed and re-verified | `lbot/lighter_exchange.py`, `signer_port.py` |
 | TxFlow second venue, behind the same core | Paper, signer (docs' test vectors), order adapter, selftest | `lbot/txflow_*.py` |
 | Live gates | Lighter: `live: true` AND `--live`. TxFlow also needs `txflow.bot_permission_confirmed` AND `permission_reference`. Each is checked in config, App and the adapter | `config.check_live_gate`, adapters |
@@ -112,7 +112,7 @@ TxFlow paper charges TxFlow's VIP0 fees: maker 1.5 bps, taker 4.5 bps. The engin
 |---|---|---|---|
 | [audit-1](audit-1.md) | Core and Lighter adapter (4597f10) | 3 HIGH, 6 MED, 1 LOW group, 4 plausible | Fixed (82ee24c); confirmed by audit 2 |
 | [audit-2](audit-2.md) | Re-check of audit 1, plus new findings (82ee24c) | 1 HIGH (rebase could clear the loss halt), 8 more | Fixed (62dfebe); repro scripts re-run on the current code on 25 Oct |
-| [audit-txflow](audit-txflow.md) | TxFlow adapter, signer, feed, selftest (7d1b6fc) | 1 HIGH (429 handling blocked the kill path), 9 MED (3 need testnet), 7 LOW | Fixed (1f7abd6, 2ecbdcd), one regression test each. Mutation check: 14 of 14 mutants caught. Re-verification: running (results added when it reports) |
+| [audit-txflow](audit-txflow.md) | TxFlow adapter, signer, feed, selftest (7d1b6fc) | 1 HIGH (429 handling blocked the kill path), 9 MED (3 need testnet), 7 LOW | Fixed (1f7abd6, 2ecbdcd), one regression test each. Mutation check: 14 of 14 mutants caught. Re-verification: 14 FIXED, 3 PARTIAL, 11 new (2 MED, 9 LOW; none HIGH); all fixed with tests; invariants confirmed |
 
 The six required invariants, as the audits verified them:
 - **No order without risk checks:** only `RiskManager` mints `Approved`, and adapters check the mint token.

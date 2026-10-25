@@ -40,6 +40,25 @@ Fixes and one regression test per finding are in `tests/test_txflow_audit_fixes.
 
 The kill path and the daily loss were not fully met before F1, F5, F6 and F7. Those fixes are above, and the re-verification audit is in the next section.
 
+## Re-verification (fresh-context Sonnet, read-only, commits 1f7abd6 and 2ecbdcd, 25 Oct 2026)
+
+The re-verification audit checked every fix again: 14 fully fixed, 3 partly (F4, F6, F8, F11 and F15 had gaps). It also found 11 new problems, none HIGH. All six invariants were confirmed, and the Lighter path is unchanged (60 s back-off when no Retry-After is given). The follow-up fixes have regression tests at the end of `tests/test_txflow_audit_fixes.py`.
+
+| # | Sev | Finding (condensed) | Fix |
+|---|---|---|---|
+| N1 | MED | `alt` was set after the HTTP answer, so an orderUpdate that arrived earlier could not clear it. The gate also SUMMED old and new notional, so inventory-side modifies drew vetoes (378 in 180 s in a repro) | `alt` is set before the send. The caps count the larger of the two versions of one order, not both; the self-cross check still sees both prices |
+| N2 | MED | The final sweep ignored its own result: under 429s or a rejection, orders stayed resting silently | The sweep re-reads and re-cancels until the venue lists none, for 12 s. It then logs an ERROR with the number left, and also logs when no gate is wired |
+| N3 | LOW-MED | A lost Filled/Canceled update left a ghost for about 2 reconciles; that side's quote was dead, with 105 "Order not found" sends | An "Order not found" answer counts as a miss and triggers a reconcile at once |
+| N4 | LOW | A rate-limited cancel used up its back-off (8/16/32/60 s) | A 429 does not count as a try |
+| N5 | LOW | Retry-After was uncapped (1e9 would block cancels forever) | Capped at 5 s |
+| N6 | LOW | The gap refill used local time while up to 20 s of skew is allowed | The skew is measured at start and the refill window is in venue time |
+| N7 | LOW | With steady fills, a real position mismatch could last forever | The venue wins after 60 s of disagreement whatever the fills |
+| N8 | LOW | Reconcile ran every second for 15 s after each reconnect, and the WS back-off reset at every connect | One immediate refill, then every 15 s. The back-off resets only after a connection holds for 30 s |
+| N9 | LOW | A non-JSON frame dropped the socket | Skipped with one warning |
+| N10 | LOW | `held_elsewhere` said "free" when an elevated process held the mutex | Access denied counts as held, as in `acquire` |
+| N11 | LOW | `alt` kept only the last old price in a modify chain | A modify while one is unconfirmed goes out as a cancel, so there is never a chain |
+| - | - | Found while fixing N1: orphans were registered with tag "quote", so the engine could have tried to modify them | Orphans are tagged "orphan"; the engine only manages its own quotes |
+
 **Still open: TxFlow testnet checks.** No fake venue can settle these:
 - F2: what `origSz` means after modify2;
 - F3: does modify2 re-check post-only;

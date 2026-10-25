@@ -139,6 +139,10 @@ class TxFlowExchange(Exchange):
         self._reconnected_at = 0.0
         self._last_rx_wall = 0.0
         self._warned: set = set()
+        self._clock_offset = 0.0                       # local clock minus venue clock, measured at start
+        self._reconcile_soon = False                   # a "not found" answer: let a reconcile confirm it now
+        self._gap_first_done = False
+        self._mismatch_first: dict[str, float] = {}
         self._unsettled: dict[str, bool] = {}          # sym -> a send's outcome is unknown until reconcile
         self._ws_connected = False
         self._ws_up = asyncio.Event()
@@ -177,6 +181,7 @@ class TxFlowExchange(Exchange):
             if skew > 20:
                 raise SignError(f"this computer's clock is {skew:.0f} s off TxFlow's: fix the Windows clock first")
             self._t0_ms = int(vt)                     # fills are judged against the venue's clock, not ours
+            self._clock_offset = self.clock() - float(vt) / 1000.0   # local minus venue, for gap refills
         if any(str(ap.get("type") or "").lower() == "hedge" for ap in st.get("assetPositions") or []):
             raise SignError("the TxFlow account is in hedge position mode: the bot needs one-way mode")
         self._ingest_state(st, first=True)
@@ -203,29 +208,43 @@ class TxFlowExchange(Exchange):
             if t:
                 t.cancel()
         await asyncio.gather(*(t for t in (self._ws_task, self._poll_task) if t), return_exceptions=True)
-        if self._started and self.approver is not None and self.rest is not None:
-            try:
-                await asyncio.wait_for(self.sweep(), 15.0)
-            except Exception as e:  # noqa: BLE001 - best effort; the next start cancels orphans too
-                log.warning("txflow final sweep failed (%r): check the TxFlow app for resting orders", e)
+        if self._started and self.rest is not None:
+            if self.approver is None:
+                log.error("txflow final sweep skipped (no risk gate wired): check the TxFlow app for resting orders")
+            else:
+                try:
+                    await asyncio.wait_for(self.sweep(), 20.0)
+                except Exception as e:  # noqa: BLE001 - best effort; the next start cancels orphans too
+                    log.error("txflow final sweep failed (%r): check the TxFlow app for resting orders", e)
         if self._own_rest and self.rest is not None:
             await self.rest.close()
 
-    async def sweep(self) -> int:
-        """Read the venue and cancel everything still resting on our markets (TxFlow orders never expire)."""
-        rows = await self._open_orders()
-        cids = []
-        for r in rows:
-            c = self._cid_for_row(r)
-            if c is None:
-                c = self._register_venue_order(r)
-            if c is not None and c in self.orders:
-                cids.append(c)
-        if cids:
-            log.warning("final sweep: cancelling %d order(s) still on TxFlow", len(cids))
+    async def sweep(self, deadline_s: float = 12.0) -> int:
+        """Read the venue and cancel everything still resting on our markets (TxFlow orders never expire),
+        re-reading until the venue lists none or the deadline passes. Returns how many are left (0 = clean);
+        anything left is logged as an error, because nothing else will remove it."""
+        t_end = time.monotonic() + deadline_s
+        left = 0
+        while True:
+            rows = await self._open_orders()
+            cids = []
+            for r in rows:
+                c = self._cid_for_row(r)
+                if c is None:
+                    c = self._register_venue_order(r)
+                if c is not None and c in self.orders:
+                    cids.append(c)
+            left = len(cids)
+            if not cids or time.monotonic() >= t_end:
+                break
+            log.warning("sweep: cancelling %d order(s) still on TxFlow", len(cids))
             ops = [self._approve(Cancel(self.orders[c].symbol, c)) for c in cids]
             await self._send_group("cancel", ops, SubmitReport(), confirm=True)
-        return len(cids)
+            await asyncio.sleep(1.0)
+        if left:
+            log.error("sweep: %d order(s) still resting on TxFlow after %.0f s: cancel them in the TxFlow app",
+                      left, deadline_s)
+        return left
 
     async def _check_eligible(self) -> None:
         """accountStatus is a pre-check, not the authority (/exchange is): a refusal stops us with a
@@ -387,8 +406,10 @@ class TxFlowExchange(Exchange):
                 if lo.exch_id is None:
                     results[i] = OpResult(False, "no-order-id-yet")      # orderUpdates has not named it
                     continue
-                if self._near_touch(lo, op.price):
-                    # modify2 may not re-check post-only: never amend into the touch, take the quote down
+                if self._near_touch(lo, op.price) or lo.alt is not None:
+                    # modify2 may not re-check post-only: never amend into the touch, take the quote down.
+                    # Likewise while an earlier modify is unconfirmed: a chain would leave a version the gate
+                    # no longer counts, and a cancel removes every version
                     a, kind = self._approve(Cancel(op.symbol, op.cid)), "cancel"
                 else:
                     kind = "modify"
@@ -527,11 +548,8 @@ class TxFlowExchange(Exchange):
                 res, detail, code = await self._cancel_one_by_one(action, rep, confirm)
             part = [chunk[i] for i in idx]
             if res == "ok":
-                if kind == "modify":
-                    self._keep_alt(part)       # accepted is not executed: count the old price until confirmed
-                r = OpResult(True, "accepted")
+                r = OpResult(True, "accepted")     # a modify's old price stays counted (alt) until confirmed
             elif res == "unknown":
-                self._keep_alt(part)
                 for a in part:
                     syms = list(self.specs) if isinstance(a.op, CancelAll) and a.op.symbol is None else [a.op.symbol]
                     self._unsettled.update({s: True for s in syms})
@@ -541,11 +559,18 @@ class TxFlowExchange(Exchange):
             elif res == "rate":
                 rep.rate_limited = True
                 rep.retry_after = self._retry_after
-                self._unmark(part)
+                self._unmark(part, rate=True)
                 r = OpResult(False, "rate-limited", code)
             else:
                 self._unmark(part)
                 self.errors += 1
+                if "not found" in detail.lower():
+                    # the venue says the order is gone (a lost Filled/Canceled update): count a miss now and
+                    # let a reconcile confirm it soon, rather than keep re-sending to a ghost
+                    for a in part:
+                        for cid in ([a.op.cid] if isinstance(a.op, (Modify, Cancel)) else []):
+                            self._miss[cid] = self._miss.get(cid, 0) + 1
+                    self._reconcile_soon = True
                 r = OpResult(False, f"rejected:{code}:{detail}"[:160], code)
             for i in idx:
                 if out[i] is None or out[i].ok:                 # a failure in any action wins
@@ -564,15 +589,6 @@ class TxFlowExchange(Exchange):
                 worst = (res, detail, code)
         return worst
 
-    def _keep_alt(self, chunk: list[Approved]) -> None:
-        """After a modify that is not yet confirmed the venue holds either the old or the new price: the risk
-        gate counts both (LiveOrder.alt) until an orderUpdate shows the new price, or reconcile settles it."""
-        for a in chunk:
-            if isinstance(a.op, Modify):
-                o = self.orders.get(a.op.cid)
-                if o is not None and hasattr(o, "_prev"):
-                    o.alt = o._prev                                   # type: ignore[attr-defined]
-
     def _mark_pending(self, chunk: list[Approved]) -> None:
         now = self.clock()
         for a in chunk:
@@ -588,12 +604,16 @@ class TxFlowExchange(Exchange):
                     filled = max(0.0, o.orig_size - o.size)
                     o._prev = (o.price, o.size)                       # type: ignore[attr-defined]
                     o._prev_orig = o.orig_size                        # type: ignore[attr-defined]
+                    # set BEFORE the send: until an orderUpdate shows the new price (which may arrive before
+                    # our HTTP answer) the venue holds the old or the new version; the gate counts both
+                    o.alt = (o.price, o.size)
                     o.price, o.size, o.modified = op.price, op.size, now
                     o.orig_size = filled + op.size
             elif isinstance(op, (Cancel, CancelAll)):
                 for o in self.orders.values():
                     if (isinstance(op, Cancel) and o.cid == op.cid) or \
                             (isinstance(op, CancelAll) and (op.symbol is None or o.symbol == op.symbol)):
+                        o._prev_tries = getattr(o, "_cancel_tries", 0)   # type: ignore[attr-defined]
                         if o.status != "cancelling":
                             o._prev_status = o.status                 # type: ignore[attr-defined]
                             o.status = "cancelling"
@@ -602,8 +622,9 @@ class TxFlowExchange(Exchange):
                             o._cancel_tries = getattr(o, "_cancel_tries", 0) + 1   # type: ignore[attr-defined]
                         o.cancel_at = now
 
-    def _unmark(self, chunk: list[Approved]) -> None:
-        """The venue refused the action: nothing executed, restore local state."""
+    def _unmark(self, chunk: list[Approved], rate: bool = False) -> None:
+        """The venue refused the action: nothing executed, restore local state. A rate-limited cancel does
+        not count as a try (the back-off is for a venue that ignores cancels, not for a busy one)."""
         for a in chunk:
             op = a.op
             if isinstance(op, Place):
@@ -619,10 +640,14 @@ class TxFlowExchange(Exchange):
                 o = self.orders.get(op.cid)
                 if o and o.status == "cancelling":
                     o.cancel_at = self.clock()
+                    if rate:
+                        o._cancel_tries = getattr(o, "_prev_tries", 0)   # type: ignore[attr-defined]
             elif isinstance(op, CancelAll):
                 for o in self.orders.values():                        # per-order cancels on the next tick
                     if o.status == "cancelling" and (op.symbol is None or o.symbol == op.symbol):
                         o.cancel_at = 0.0
+                        if rate:
+                            o._cancel_tries = getattr(o, "_prev_tries", 0)   # type: ignore[attr-defined]
 
     # ------------------------------------------------------------------ account state
     def _sym_of(self, *vals) -> str | None:
@@ -687,24 +712,29 @@ class TxFlowExchange(Exchange):
 
     def _adopt_position(self, sym: str, units: float, first: bool) -> None:
         """Our fills are applied as they stream in, so a read can predate or postdate a fill we have. The
-        venue wins once a disagreement has lasted 3 s with no fill of that market in between."""
+        venue wins once a disagreement has lasted 3 s with no fill of that market in between, and in any case
+        once every read for 60 s has disagreed (steady fills must not keep a wrong position forever)."""
         now = self.clock()
         if abs(self.positions.get(sym, 0.0) - units) <= self.specs[sym].step * 0.5:
             self._mismatch_since.pop(sym, None)
+            self._mismatch_first.pop(sym, None)
             return
         if first:
             self.positions[sym] = units
             self._mismatch_since.pop(sym, None)
+            self._mismatch_first.pop(sym, None)
             return
+        first_seen = self._mismatch_first.setdefault(sym, now)
         since = self._mismatch_since.get(sym)
-        if since is None or self._last_fill_at.get(sym, -1.0) >= since:
+        if (since is None or self._last_fill_at.get(sym, -1.0) >= since) and now - first_seen < 60.0:
             self._mismatch_since[sym] = now
             return
-        if now - since >= 3.0:
+        if now - (since if since is not None else now) >= 3.0 or now - first_seen >= 60.0:
             log.warning("position mismatch %s for %.1f s: ours %.6f, venue %.6f: adopting the venue's", sym,
-                        now - since, self.positions.get(sym, 0.0), units)
+                        now - first_seen, self.positions.get(sym, 0.0), units)
             self.positions[sym] = units
             self._mismatch_since.pop(sym, None)
+            self._mismatch_first.pop(sym, None)
 
     async def _open_orders(self) -> list[dict]:
         rows: list[dict] = []
@@ -750,7 +780,7 @@ class TxFlowExchange(Exchange):
                                      price=_f(row.get("limitPx")), size=sz,
                                      orig_size=(filled + sz) if filled is not None else _f(row.get("origSz"), sz),
                                      created=now, modified=now, status="open", exch_id=oid,
-                                     reduce_only=bool(row.get("reduceOnly")))
+                                     reduce_only=bool(row.get("reduceOnly")), tag="orphan")   # never quoted on
         self.by_oid[oid] = cid
         return cid
 
@@ -798,13 +828,15 @@ class TxFlowExchange(Exchange):
             now = self.clock()
             gap = self._gap_since is not None and self._ws_connected
             due = (now - last >= every
+                   or self._reconcile_soon
                    or (self.halt_check is not None and bool(self.halt_check()) and now - last >= 5.0)
-                   or (gap and (self._gap_refills == 0 or now - last >= 15.0))
+                   or (gap and (not self._gap_first_done or now - last >= 15.0))
                    or (now - last >= 10.0 and any(o.status == "pending" and now - o.created > 8.0
                                                   for o in self.orders.values())))
             if not due:
                 continue
             last = now
+            self._reconcile_soon = False
             try:
                 await self.reconcile()
             except asyncio.CancelledError:
@@ -866,6 +898,7 @@ class TxFlowExchange(Exchange):
             await self._send_group("cancel", ops, SubmitReport())
         if self._gap_since is not None and self._ws_connected:
             since = self._gap_since
+            self._gap_first_done = True
             await self._refill_fills(since)
             if self.clock() - self._reconnected_at >= 15.0:
                 self._gap_refills += 1                        # userFills can lag: two late refills close it
@@ -873,7 +906,7 @@ class TxFlowExchange(Exchange):
                 self._gap_since = None
 
     async def _refill_fills(self, since: float) -> None:
-        start = max(self._t0_ms, int((since - 10.0) * 1000))
+        start = max(self._t0_ms, int((since - self._clock_offset - 10.0) * 1000))   # in venue time
         rows: list[dict] = []
         for page in range(10):
             d = await self._info({"type": "userFills", "user": self.creds.account, "accountType": ["perp"],
@@ -1012,8 +1045,8 @@ class TxFlowExchange(Exchange):
                     self._ws_connected = True
                     self._ws_up.set()
                     if self._gap_since is not None:
-                        self._reconnected_at, self._gap_refills = self.clock(), 0
-                    backoff = 1.0
+                        self._reconnected_at, self._gap_refills, self._gap_first_done = self.clock(), 0, False
+                    t_conn = time.monotonic()
                     last_ping = last_rx = time.monotonic()
                     self._last_rx_wall = self.clock()
                     while not self._stop:
@@ -1030,7 +1063,16 @@ class TxFlowExchange(Exchange):
                             continue
                         last_rx = time.monotonic()
                         self._last_rx_wall = self.clock()
-                        msg = json.loads(raw)
+                        if time.monotonic() - t_conn > 30.0:
+                            backoff = 1.0                        # only a connection that held resets the back-off
+                        try:
+                            msg = json.loads(raw)
+                        except ValueError:
+                            self._warn_once(("badframe", str(raw)[:40]), "txflow account ws: unparseable frame %r",
+                                            str(raw)[:120])
+                            continue
+                        if not isinstance(msg, dict):
+                            continue
                         if msg.get("method") == "PONG" or msg.get("channel") == "pong":
                             continue
                         if msg.get("type") == "error":

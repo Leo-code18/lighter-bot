@@ -52,9 +52,10 @@ def held_elsewhere(name: str) -> bool:
     """True when some process holds `name` (for the supervisor, which never takes BOT)."""
     if sys.platform != "win32":
         return False
-    k, _ = _kernel32()
+    k, ctypes = _kernel32()
     h = k.OpenMutexW(_SYNCHRONIZE, False, name)
     if not h:
-        return False
+        # access denied means it exists but belongs to an elevated process: held (as in acquire())
+        return ctypes.get_last_error() == _ERROR_ACCESS_DENIED
     k.CloseHandle(h)
     return True

@@ -68,6 +68,7 @@ class TxRest:
                     ra = max(0.0, float(r.headers.get("Retry-After") or 1.0))
                 except ValueError:
                     ra = 1.0
+                ra = min(ra, 5.0)                     # a huge or broken header must not block cancels for long
                 if self.limiter is not None:
                     self.limiter.note_breach(ra)
                 exc = TxRest.RateLimited(f"429 on {path}")
