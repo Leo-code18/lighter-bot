@@ -107,6 +107,8 @@ class DnApp:
                            day_store=DayStore(None if mode == "paper" else
                                               self.root / "state" / f"{self.channel}-day-{cfg['env']}-{acct}.json"))
         for ex, r in ((tx_ex, tx_risk), (hl_ex, hl_risk)):
+            if mode != "paper" and not (hasattr(ex, "approver") and hasattr(ex, "halt_check")):
+                raise EnvError(f"{type(ex).__name__} has no approver/halt_check hooks: refusing to trade through it")
             if hasattr(ex, "approver"):
                 ex.approver = r.approve            # wired BEFORE start(): startup orphan cancels pass the gate too
                 ex.halt_check = r.halted
@@ -117,12 +119,17 @@ class DnApp:
         self.fb = FundingBook(cfg["dn"]["carry"]["tau_h"], time.time)
         tx_leg = Leg(TX, tx_ex, self.tx_feed, tx_specs, tx_risk, paper=(mode == "paper"))
         hl_leg = Leg(HEDGE, hl_ex, self.hl_feed, hl_specs, hl_risk, paper=(mode == "paper"))
-        # paper positions start flat every run, so a paper run keeps no plan state between runs
+        # paper positions start flat every run, so a paper run keeps no plan or tuning state between runs
         state = None if mode == "paper" else self.root / "state" / f"{self.channel}-{cfg['env']}-{acct}.json"
-        self.ctl = PairController(cfg, mode, tx_leg, hl_leg, self.journal, pair, self.fb, state_path=state)
+        tuning = None if mode == "paper" else self.root / "state" / f"{self.channel}-tuning-{acct}.json"
+        self.ctl = PairController(cfg, mode, tx_leg, hl_leg, self.journal, pair, self.fb, state_path=state,
+                                  tuning_path=tuning, account=None if mode == "paper" else tx_creds.account)
+        if mode != "paper":
+            self.tx_feed.on_trades.append(self.ctl.on_tape)       # loop 3: a self-trade on the tape pauses the bot
         self.journal.write("start", mode=mode, env=cfg["env"], hedge_env=hl_env.name, markets=cfg["markets"],
                            capital_per_leg=cap, notional=cfg["dn"]["notional_usd"], turnover=cfg["dn"]["turnover"],
-                           alloc=cfg["dn"]["alloc"]["mode"], config=cfg.get("_path"))
+                           alloc=cfg["dn"]["alloc"]["mode"], tuning=cfg["dn"]["tuning"]["enabled"],
+                           config=cfg.get("_path"))
 
     async def _txflow_exchange(self, env, creds, specs):
         """The TxFlow order adapter belongs to the market-maker build (lbot/txflow_exchange.py)."""
@@ -256,6 +263,9 @@ HELP = """pair bot commands (python -m lbot.ctl --to dn-<mode> <command>):
   resume        clear pause / exit / flatten (not the daily-loss halt, not STOP)
   market off|on <SYM>   stop / restart one market (off = exit it)
   rebase <USD>  after YOU moved collateral in (+) or out (-): today's pair start equity moves by that amount
+                (moving money BETWEEN the venues: `rebase -X` before sending, `rebase +X` once it arrived)
+  tuning        loop 1 (cost self-tuning): knobs, bounds, samples, last changes
+  revert-tuning put every tuned knob back to its config value
 The STOP file in the bot folder cancels every resting order on both venues and sends nothing else."""
 
 
@@ -287,6 +297,7 @@ async def handle(app: DnApp, line: str) -> str:
                 f"vetoes txflow: {c.tx.risk.vetoes}\nvetoes hedge: {c.hl.risk.vetoes}")
     if cmd in ("kill", "pause"):
         pr.paused, pr.flatten = "killed from console", False
+        c.save_state()
         return "paused: resting TxFlow orders are cancelled on the next tick; positions and hedging stay"
     if cmd == "exit":
         c.exit_all = True
@@ -294,20 +305,24 @@ async def handle(app: DnApp, line: str) -> str:
         return "exit: maker orders take every market to flat; hedges follow (`resume` to trade again)"
     if cmd == "flatten":
         pr.paused, pr.flatten = "flatten from console", True
+        c.save_state()
         return "flatten: reduce-only IOCs on TxFlow from the next tick, hedges follow (watch `pos`)"
     if cmd == "resume":
-        c.exit_all = False
-        c.urgent_flatten = False
-        c.save_state()
-        return pr.resume()
+        return c.resume()
+    if cmd == "tuning":
+        return c.tuner.text()
+    if cmd == "revert-tuning":
+        return c.tuner.revert()
     if cmd == "market" and len(args) == 2 and args[0].lower() in ("on", "off"):
         sym = args[1].upper()
         if sym not in c.plans:
             return f"unknown market {sym}; have {sorted(c.plans)}"
         if args[0].lower() == "off":
             c.disabled.add(sym)
+            c.save_state()
             return f"{sym} OFF: exits to flat with maker orders"
         c.disabled.discard(sym)
+        c.save_state()
         return f"{sym} ON"
     if cmd == "rebase":
         try:

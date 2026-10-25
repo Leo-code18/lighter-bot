@@ -117,9 +117,16 @@ def buy_through(feed, sym, price, size=10.0, tid=[10_000]):
         cb(sym, [Trade(sym, tid[0], price, size, 0, True, 1, 2)])
 
 
+async def tick_all(ctl):
+    """One pass of both loops: the safety loop (STOP, hedges, legging), then the main loop."""
+    a = await ctl.safety_tick()
+    b = await ctl.tick()
+    assert not (a or b), "a stage failed (see the log)"
+
+
 async def step(ctl, clock, txf, hlf, s=0.5, n=1):
     for _ in range(n):
         clock.advance(s)
         txf.touch()
         hlf.touch()
-        await ctl.tick()
+        await tick_all(ctl)

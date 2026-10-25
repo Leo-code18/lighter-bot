@@ -74,7 +74,8 @@ DN_DEFAULTS: dict = {
         },
         "entry": {
             "slice_usd": 500.0,    # one resting TxFlow order at a time per market, at most this big
-            "improve_tick": True,  # step one tick inside the spread when the spread is wider than a tick
+            "offset_ticks": -1,    # -1: one tick inside the spread when there is room; 0: join the touch;
+                                   # k > 0: k ticks behind it. Tuned by loop 1 within [-1, 3] when tuning is on
             "reprice_ticks": 2,    # follow the touch when it moved this many ticks away
             "min_rest_s": 3.0,     # least time between two modifies of the resting order
             "basis_tau_s": 3600.0,    # EMA of TxFlow mid / Hyperliquid mid (a steady ~-11 bps on 25 Oct)
@@ -86,6 +87,8 @@ DN_DEFAULTS: dict = {
             "slip_bps": 8.0,       # IOC limit this far through the Hyperliquid touch
             "retry_s": 1.0,
             "leverage_cap": 3.75,  # a hedge may take the hedge leg to this (entries stop at risk.leverage_cap)
+            "max_spread_bps": 6.0, # no TxFlow entries/exits while the hedge market is wider than this
+            "stale_s": 20.0,       # an IOC 'in flight' longer than this is a ghost: reported and ignored
         },
         "legging": {
             "tolerance_usd": 15.0,     # |net delta| below this is not a naked leg
@@ -102,9 +105,13 @@ DN_DEFAULTS: dict = {
         },
         "funding": {"poll_s": 60.0, "stale_s": 600.0},
         "plan_every_s": 60.0,
-        "tick_s": 0.5,
+        "tick_s": 0.5,             # main loop: planning and TxFlow orders
+        "safety_tick_s": 0.25,     # safety loop: STOP, hedges, legging guard (also woken by every fill)
         "exchange_leverage": 5,    # set on both venues at start: room for hedges; the bot's own cap binds
         "points": {"pool": 1_250_000, "platform_fee_bps": 3.0},
+        # Loop 1 (dn_tuning.py): cost self-tuning inside hard bounds. OFF until a paper A/B says it helps.
+        "tuning": {"enabled": False, "min_samples": 15, "max_samples": 60, "min_improve_bps": 0.3,
+                   "max_fill_wait_s": 900.0, "window_h": 72.0, "eval_s": 60.0},
     },
     "paper": {"latency_hedge_ms": 300},   # Hyperliquid IOC round trip in paper
     "supervisor": {"quiet_s": 300, "restart_s": 30},
@@ -163,6 +170,19 @@ def validate_dn(cfg: dict) -> None:
         raise core.ConfigError("dn.legging.max_s must be in (0, 60] s")
     if d["hedge"]["min_usd"] < 10.0:
         raise core.ConfigError("dn.hedge.min_usd must be >= 10 (Hyperliquid minimum order)")
+    if lg["tolerance_usd"] < d["hedge"]["min_usd"]:
+        raise core.ConfigError("dn.legging.tolerance_usd must be >= dn.hedge.min_usd (a smaller residual cannot "
+                               "be hedged, so it must not count as naked)")
+    if d["entry"]["slice_usd"] < d["hedge"]["min_usd"]:
+        raise core.ConfigError("dn.entry.slice_usd must be >= dn.hedge.min_usd")
+    w_max = 1.0 if a["mode"] == "best" else (a["max_weight"] if a["mode"] == "carry" else 1.0 / n)
+    if w_max * d["notional_usd"] > r["max_inventory_usd"] + 1e-9:
+        raise core.ConfigError(f"one market could get {w_max * d['notional_usd']:.0f} USD (weight x notional) "
+                               f"> risk.max_inventory_usd {r['max_inventory_usd']}")
+    if not -1 <= int(d["entry"]["offset_ticks"]) <= 3:
+        raise core.ConfigError("dn.entry.offset_ticks must be in [-1, 3]")
+    if not 0 < d["hedge"]["max_spread_bps"] <= 25:
+        raise core.ConfigError("dn.hedge.max_spread_bps must be in (0, 25]")
     if not 1 <= int(d["exchange_leverage"]) <= 10:
         raise core.ConfigError("dn.exchange_leverage must be 1..10")
     if d["outage"]["flatten_after_min"] < 0:

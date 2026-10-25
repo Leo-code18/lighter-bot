@@ -1,0 +1,41 @@
+# Pair bot: independent audit 1 (fresh-context Sonnet, read-only, commit a75a729, 25 Oct 2026)
+
+The auditor wrote nine throwaway repros (E1-E9) and checked signing against the official Hyperliquid SDK
+(400 random actions, 0 mismatches), funding units against a live read, and price rounding by fuzzing (60,000
+cases, 0 violations). Findings condensed; the "Fix" column is the build session's, with the regression test in
+`tests/test_dn_audit1.py`. Audit 2 re-verifies.
+
+| # | Sev | Finding (condensed) | Fix |
+|---|---|---|---|
+| H1 | HIGH | A TxFlow order stuck in `cancelling` was never re-cancelled, so it kept every forced unwind on that market vetoed as self-cross: the legging cap broke | The safety loop submits the adapter's `stuck_cancels()` every tick; an unwind vetoed for self-cross sends `CancelAll(market)` |
+| H2 | HIGH | An unknown-outcome hedge settled with any status other than three listed ones stayed "open" forever, so that market could never be hedged again | Only `open`/`triggered` keep an order (never an IOC); any IOC tracked 10 s past its expiry is dropped and the venue's position adopted; the controller ignores an "in-flight" hedge older than `hedge.stale_s` (20 s) and logs it |
+| M1 | MED | An exception early in `tick()` repeated every tick, so STOP, hedging and cancels never ran; the "5 errors: pause" flag was never read | Every stage runs on its own (`_stage`); STOP is read first and failing to read it counts as STOP; a loop that fails 5 ticks in a row cancels every resting order and stops the bot for the supervisor to restart |
+| M2 | MED | The hedge gate measured slippage from the mid, so every hedge was vetoed once the Hyperliquid spread passed ~4 bps while entries stayed allowed to 25 bps | Hedge slippage is measured from the touch it takes (plus a mid sanity bound); entries and exits stop while the hedge market is wider than `hedge.max_spread_bps` (6) |
+| M3 | MED | Hyperliquid bookkeeping: a settled fill was not adopted (double hedge); response fills the stream never confirmed blocked REST adoption forever and never reached the ledger | Positions are adopted from REST when nothing is being sent; WebSocket fills stamped at or before the adopted chain time count for the ledger only; response-only fills are booked to the ledger at adoption; the adapter is unhealthy after a reconnect until a read is adopted |
+| M4 | MED | One serial tick: a slow TxFlow send delayed hedges, the legging guard and STOP by up to 10 s per call | Two loops: a safety loop (STOP, hedges, legging, stuck cancels; every 0.25 s and on every fill) and the main loop (planning, TxFlow orders) |
+| M5 | MED | TxFlow orders have no expiry, so they outlive a hung or crashed bot; `request_stop` allowed one more tick of new orders | Once stopping, `send` refuses every place/modify; the supervisor kills a pair bot silent for 2 min (was 5) and restarts it after 5 s, and every start cancels orphans on both venues. Residual: up to ~2 min of unwatched resting orders after a hang (risk table) |
+| M6 | MED | The pair refused to start next to the market maker, but not the reverse | Asked the market-maker session to check `Global\lbot-dn-<mode>-bot` in its App.build (its file). Open until it lands |
+| L1 | LOW | Hedges were not sliced to `max_order_usd` | Sliced |
+| L2 | LOW | Unwinds were priced from the touch and vetoed by the unwind-slippage cap in a wide TxFlow spread | Priced from the mid, inside the cap |
+| L3 | LOW | The legging flatten used a net read before an await and could fire while a hedge was in flight | Re-read after the await; waits while a hedge is in flight |
+| L4 | LOW | `flatten_on_loss_halt` was ignored; after a loss halt the plan re-entered at 00:00 UTC | Honoured; a loss halt sets `exit` (flat until `resume`). Moving money between venues: `rebase -X` before sending, `rebase +X` on arrival (console help) |
+| L5 | LOW | `resume` did not clear a leg's rate halt; `kill` and the STOP pause did not survive a restart | `resume` clears both legs' rate halts; pause, exit and disabled markets are persisted in the state file |
+| L6 | LOW | With TxFlow down 60 min the bot said "hedge leg flattened" but could only unwind TxFlow | Flatten unwinds every reachable leg; while flattening, hedges may only reduce, so a flattened hedge leg is not re-opened |
+| L7 | LOW | `hasattr(ex, "approver")` could skip gate wiring; a failed Hyperliquid orphan cancel was ignored | Testnet/live refuse an adapter without approver/halt_check; an orphan that cannot be cancelled stops the start |
+| L8 | LOW | No clock-skew check for `expiresAfter` | Start refuses if the PC clock is > 2.5 s off Hyperliquid's |
+| L9 | LOW | Hyperliquid equity marked new fills against a stale mid; a zero perp account value would refuse every hedge silently | Equity marks the positions of the last read; start refuses a zero perp account value with a clear message |
+| L10 | LOW | Missing validations | `legging.tolerance_usd >= hedge.min_usd`, `slice_usd >= hedge.min_usd`, max weight x notional <= `max_inventory_usd`, offset and spread bounds |
+| L11 | LOW | Live ledger booked no funding; a misread TxFlow position could be mirrored up to the hedge leverage cap | Funding is booked hourly as an estimate in testnet/live (the venue's equity carries the real amount); an opening hedge cannot take the hedge leg past `max_inventory_usd` |
+
+## Invariant verdicts (auditor, on a75a729)
+
+| # | Invariant | Audit 1 | After the fixes |
+|---|---|---|---|
+| 1 | Nothing reaches a venue without `LegRisk.approve` | VERIFIED (Hyperliquid leverage setting and orphan cancels are not orders) | unchanged |
+| 2 | No self-cross | PLAUSIBLE-RISK (M6, H1, unseen Hyperliquid orders) | H1, L7 fixed; M6 waits on the market-maker session; plus a self-trade detector on the TxFlow tape that pauses the bot |
+| 3 | Legging cap enforced | VIOLATED (H1, H2, M2, L1, L2) | all five fixed, each with a test |
+| 4 | Both live flags + permission + env pairing | VERIFIED | unchanged |
+| 5 | STOP | PLAUSIBLE-RISK (M1, M4, L5) | fixed: own loop, read first, fails closed, pause persisted |
+| 6 | Secrets | VERIFIED | unchanged |
+
+Tests after the fixes: 68 pair tests (`tests/test_dn_*.py`), 316 in the whole suite, all passing.

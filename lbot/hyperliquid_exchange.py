@@ -182,12 +182,17 @@ class HlExchange(Exchange):
         self._poster = poster                              # tests inject the /exchange and /info transport
         self.orders: dict[int, LiveOrder] = {}
         self.pos: dict[str, float] = {s: 0.0 for s in specs}
-        self._resp_filled: dict[int, tuple[str, float, float]] = {}   # oid -> (sym, signed units, at)
+        # fills the /exchange response reported, oid -> (sym, signed units, local time, avg px); the WebSocket
+        # usually confirms them within a second (then they leave), a REST adoption absorbs the rest
+        self._resp_filled: dict[int, tuple[str, float, float, float]] = {}
         self._ws_by_oid: dict[int, float] = {}                        # oid -> |units| seen on the WebSocket
         self._oid_cid: dict[int, int] = {}
         self._tids: set[int] = set()
         self._unknown: dict[int, float] = {}               # cid -> expiresAfter (s) of an unknown-outcome send
-        self._equity_at: tuple[float, dict[str, float]] | None = None   # (accountValue, mids at read)
+        self._adopt_ms: int | None = None                  # chain time of the last adopted REST position
+        self._force_adopt = False                          # an unknown order settled as filled: adopt next read
+        self._need_adopt = True                            # after (re)connecting the account stream
+        self._equity_at: tuple[float, dict[str, float], dict[str, float]] | None = None  # value, mids, positions
         self._liq_px: dict[str, float | None] = {}
         self._state_at = 0.0
         self._last_fill_at = 0.0
@@ -198,6 +203,7 @@ class HlExchange(Exchange):
         self.halt_check: Callable[[], tuple | None] | None = None
         self.max_approval_age_s = 2.0
         self.send_timeout_s = 10.0
+        self.max_skew_ms = 2500
         self._tasks: list[asyncio.Task] = []
         self._lock = asyncio.Lock()
         self.on_fill = None
@@ -230,12 +236,21 @@ class HlExchange(Exchange):
     async def start(self) -> None:
         if self._poster is None:
             await self.rest.__aenter__()
-        await self._reconcile(force=True)
+        st = await self._reconcile(force=True)
+        t = st.get("time")
+        if t:                                                # expiresAfter and nonces need a sane clock (L8)
+            skew = self.clock() * 1000 - float(t)
+            if abs(skew) > self.max_skew_ms:
+                raise EnvError(f"local clock is {skew / 1000:+.1f} s off Hyperliquid's: fix the PC clock first")
+        if not self._equity_at or self._equity_at[0] <= 0:
+            raise EnvError("Hyperliquid perp account value is 0: deposit, or move USDC from spot to perps")
         await self._clear_orphans()
         await self._set_leverage()
         if self._poster is None:
             self._tasks = [asyncio.create_task(self._ws_loop(), name="hl-account-ws"),
                            asyncio.create_task(self._reconcile_loop(), name="hl-reconcile")]
+        else:
+            self._need_adopt = False
         log.info("hyperliquid %s ready: account %s, agent %s, positions %s", self.env.name, self.account,
                  self.agent, {s: u for s, u in self.pos.items() if u})
 
@@ -247,7 +262,8 @@ class HlExchange(Exchange):
             await self.rest.close()
 
     async def _clear_orphans(self) -> None:
-        """Resting orders left on our markets by an earlier run are cancelled through the gate."""
+        """Resting orders left on our markets by an earlier run are cancelled through the gate; if they cannot
+        be cancelled the adapter refuses to start (orders the gate cannot see must not exist, audit L7)."""
         rows = await self._info({"type": "frontendOpenOrders", "user": self.account})
         mine = [r for r in rows or [] if r.get("coin") in self.specs]
         if not mine:
@@ -257,7 +273,9 @@ class HlExchange(Exchange):
         self.approver(CancelAll(None))                       # the gate always approves cancels; this records it
         cancels = [{"a": self.specs[r["coin"]].market_id, "o": int(r["oid"])} for r in mine]
         resp, _ = await self._exchange({"type": "cancel", "cancels": cancels})
-        log.warning("cancelled %d orphan Hyperliquid order(s) at start: %s", len(cancels), str(resp)[:200])
+        if resp.get("status") != "ok":
+            raise EnvError(f"could not cancel {len(cancels)} orphan Hyperliquid order(s): {str(resp)[:160]}")
+        log.warning("cancelled %d orphan Hyperliquid order(s) at start", len(cancels))
 
     async def _set_leverage(self) -> None:
         if self.halt_check and self.halt_check():
@@ -274,10 +292,16 @@ class HlExchange(Exchange):
                 log.warning("hyperliquid leverage %s: %s", s, e)
 
     # ------------------------------------------------------------------ account state
-    async def _reconcile(self, force: bool = False) -> None:
+    async def _reconcile(self, force: bool = False) -> dict:
+        """Read the venue's position and margin. The bot adopts the venue's positions when it is safe to:
+        nothing being sent right now and no response fill that arrived after this read was requested (the read
+        might or might not contain it). A position adopted at chain time T makes every WebSocket fill stamped
+        <= T count for the ledger only, so nothing is counted twice (audit M3)."""
+        self._expire_iocs()
+        await self._settle_unknown()
+        t_req = self.clock()
+        sending = any(o.status == "pending" for o in self.orders.values())
         st = await self._info({"type": "clearinghouseState", "user": self.account}, 2)
-        quiet = (not any(o.status in ("pending", "unknown") for o in self.orders.values()) and not self._unknown
-                 and self._pending_units() == {} and self.clock() - self._last_fill_at > 3.0)
         rest_pos = {s: 0.0 for s in self.specs}
         liq: dict[str, float | None] = {}
         for ap in st.get("assetPositions", []):
@@ -287,18 +311,47 @@ class HlExchange(Exchange):
                 rest_pos[s] = float(p.get("szi") or 0.0)
                 lp = p.get("liquidationPx")
                 liq[s] = float(lp) if lp not in (None, "") else None
-        if force or quiet:
-            drift = {s: (self.pos[s], rest_pos[s]) for s in self.specs if abs(self.pos[s] - rest_pos[s]) > 1e-9}
+        late = any(at > t_req for (_, _, at, _) in self._resp_filled.values())
+        safe = not sending and not late and not self._unknown
+        has_time = st.get("time") is not None
+        adopt = force or (safe and (self._force_adopt or self._need_adopt or has_time
+                                    or self.clock() - self._last_fill_at > 3.0))
+        if adopt:
+            drift = {s: (round(self.pos_units(s), 8), rest_pos[s]) for s in self.specs
+                     if abs(self.pos_units(s) - rest_pos[s]) > 1e-9}
             if drift and not force:
                 log.warning("hyperliquid position drift (bot, venue): %s; adopting the venue's", drift)
+            for oid, (s, signed, at, px) in list(self._resp_filled.items()):
+                rest = abs(signed) - self._ws_by_oid.get(oid, 0.0)
+                if rest > 1e-12 and self.on_fill:            # never confirmed on the stream: book it for the ledger
+                    self.on_fill(Fill(s, signed < 0, px, rest, self.clock(), self._oid_cid.get(oid, 0),
+                                      fee_usd=rest * px * self.taker_fee_bps / 1e4, maker=False,
+                                      mid=self.feed.books[s].mid))
+                del self._resp_filled[oid]
             self.pos = rest_pos
+            self._adopt_ms = int(st["time"]) if has_time else int(self.clock() * 1000)
+            self._force_adopt = self._need_adopt = False
         self._liq_px = liq
         ms = st.get("marginSummary") or st.get("crossMarginSummary") or {}
-        self._equity_at = (float(ms.get("accountValue", 0.0)), {s: self.feed.books[s].mid or 0.0 for s in self.specs})
+        self._equity_at = (float(ms.get("accountValue", 0.0)), {s: self.feed.books[s].mid or 0.0 for s in self.specs},
+                           dict(rest_pos))
         self._state_at = self.clock()
-        await self._settle_unknown()
+        return st
+
+    def _expire_iocs(self) -> None:
+        """An IOC never rests: one still tracked well past its expiresAfter is a ghost (audit H2)."""
+        now = self.clock()
+        for cid, o in list(self.orders.items()):
+            if o.tif == "ioc" and now - o.created > EXPIRES_MS / 1000 + 10 and cid not in self._unknown:
+                log.warning("dropping ghost IOC %s on %s (%.0f s old); the next read adopts the venue's position",
+                            cid, o.symbol, now - o.created)
+                self.orders.pop(cid, None)
+                self._force_adopt = True
 
     async def _settle_unknown(self) -> None:
+        """After an unknown outcome, once its expiresAfter has passed, ask the venue what happened. Only `open`
+        (or `triggered`) keeps a resting order; every other answer is final. A fill makes the next read adopt
+        the venue's position (audit H2, M3)."""
         now = self.clock()
         for cid, exp_s in list(self._unknown.items()):
             if now < exp_s + 2.0:
@@ -308,21 +361,20 @@ class HlExchange(Exchange):
             except Exception as e:  # noqa: BLE001
                 log.warning("orderStatus %s: %s", cid, e)
                 continue
-            st = (d.get("order") or {}).get("status") if d.get("status") == "order" else None
+            st = (d.get("order") or {}).get("status") if d.get("status") == "order" else d.get("status")
             o = self.orders.get(cid)
-            if st in (None, "canceled", "rejected", "marginCanceled") or d.get("status") == "unknownOid":
-                self.orders.pop(cid, None)
-                log.warning("unknown-outcome order %s settled: never executed (%s)", cid, st or d.get("status"))
-            elif st == "filled":
-                self.orders.pop(cid, None)
-                log.warning("unknown-outcome order %s settled: FILLED (fills arrive on the stream / reconcile)", cid)
-            elif o is not None:
+            if st in ("open", "triggered") and o is not None and o.tif != "ioc":
                 o.status = "open"
+            else:
+                self.orders.pop(cid, None)
+                if st == "filled":
+                    self._force_adopt = True
+                log.warning("unknown-outcome order %s settled: %s", cid, st)
             self._unknown.pop(cid, None)
 
     async def _reconcile_loop(self) -> None:
         while True:
-            await asyncio.sleep(15.0)
+            await asyncio.sleep(2.0 if (self._need_adopt or self._force_adopt) else 15.0)
             try:
                 await self._reconcile()
             except asyncio.CancelledError:
@@ -358,21 +410,26 @@ class HlExchange(Exchange):
                 log.warning("hyperliquid account ws down (%s); reconnect in %.0fs", e, backoff)
             finally:
                 self._ws_connected = False
+                self._need_adopt = True                      # unhealthy until a fresh read is adopted
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 30.0)
 
     def handle_ws(self, msg: dict) -> None:
         ch, data = msg.get("channel"), msg.get("data")
         if ch == "userFills" and isinstance(data, dict):
-            snap = bool(data.get("isSnapshot"))
             for f in data.get("fills", []):
                 tid = int(f.get("tid", 0))
                 if tid in self._tids:
                     continue
                 self._tids.add(tid)
-                if snap:
-                    continue                                 # history at subscribe: already in the REST snapshot
-                self._apply_fill(f)
+                ft = f.get("time")
+                if self._adopt_ms is not None and ft is not None and int(ft) <= self._adopt_ms:
+                    if not data.get("isSnapshot"):
+                        self._apply_fill(f, position=False)  # already inside the adopted position: ledger only
+                    continue
+                self._apply_fill(f)                          # incl. snapshot fills newer than the last read
+            if len(self._tids) > 20000:
+                self._tids = set(sorted(self._tids)[-10000:])
         elif ch == "orderUpdates" and isinstance(data, list):
             for u in data:
                 o = u.get("order") or {}
@@ -381,18 +438,18 @@ class HlExchange(Exchange):
                 if not cl:
                     continue
                 cid = int(cl, 16)
-                lo = self.orders.get(cid)
-                if lo is not None and st in ("canceled", "filled", "rejected", "marginCanceled"):
+                if cid in self.orders and st not in ("open", "triggered"):
                     self.orders.pop(cid, None)
 
-    def _apply_fill(self, f: dict) -> None:
+    def _apply_fill(self, f: dict, position: bool = True) -> None:
         s = f.get("coin")
         if s not in self.specs:
             return
         sz, px = float(f["sz"]), float(f["px"])
         is_ask = f.get("side") == "A"
         oid = int(f.get("oid", 0))
-        self.pos[s] += -sz if is_ask else sz
+        if position:
+            self.pos[s] += -sz if is_ask else sz
         self._ws_by_oid[oid] = self._ws_by_oid.get(oid, 0.0) + sz
         self._last_fill_at = self.clock()
         cid = self._oid_cid.get(oid) or (int(f["cloid"], 16) if f.get("cloid") else 0)
@@ -403,7 +460,7 @@ class HlExchange(Exchange):
 
     def _pending_units(self) -> dict[str, float]:
         out: dict[str, float] = {}
-        for oid, (s, signed, _) in list(self._resp_filled.items()):
+        for oid, (s, signed, _, _) in list(self._resp_filled.items()):
             seen = self._ws_by_oid.get(oid, 0.0)
             rest = abs(signed) - seen
             if rest <= 1e-12:
@@ -423,14 +480,16 @@ class HlExchange(Exchange):
         return self.pos.get(sym, 0.0) + self._pending_units().get(sym, 0.0)
 
     def equity(self) -> float | None:
+        """accountValue at the last read, marked to market with the positions OF THAT READ (fills since then
+        change equity only by their fee and spread, a few cents; audit L9)."""
         if self._equity_at is None:
             return None
-        base, mids = self._equity_at
+        base, mids, pos = self._equity_at
         move = 0.0
         for s in self.specs:
             m = self.feed.books[s].mid
             if m and mids.get(s):
-                move += self.pos_units(s) * (m - mids[s])
+                move += pos.get(s, 0.0) * (m - mids[s])
         return base + move
 
     def liq_distance_pct(self, sym: str) -> float | None:
@@ -441,9 +500,13 @@ class HlExchange(Exchange):
 
     def healthy(self) -> bool:
         stale = self.clock() - self._state_at > float(self.cfg["dn"]["outage"]["account_stale_s"])
-        return (self._ws_connected or self._poster is not None) and not stale and self.fatal is None
+        return ((self._ws_connected or self._poster is not None) and not stale and self.fatal is None
+                and not self._need_adopt)
 
     def unsettled(self, sym: str) -> bool:
+        """True while a send's outcome is unknown in this market, or a settled fill awaits adoption."""
+        if self._force_adopt:
+            return True
         return any(self.orders.get(c) is not None and self.orders[c].symbol == sym for c in self._unknown)
 
     # ------------------------------------------------------------------ Exchange port (writes)
@@ -563,7 +626,8 @@ class HlExchange(Exchange):
             self._oid_cid[oid] = op.cid
             seen = self._ws_by_oid.get(oid, 0.0)
             if tot - seen > 1e-12:
-                self._resp_filled[oid] = (op.symbol, -tot if op.is_ask else tot, self.clock())
+                self._resp_filled[oid] = (op.symbol, -tot if op.is_ask else tot, self.clock(),
+                                          float(f.get("avgPx") or op.price))
             self.orders.pop(op.cid, None)                     # an IOC is done once answered
             return OpResult(True, f"filled {tot} @ {f.get('avgPx')}")
         if isinstance(st, dict) and "resting" in st:

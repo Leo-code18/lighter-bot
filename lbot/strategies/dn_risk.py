@@ -5,7 +5,8 @@ adapters accept nothing else). What this subclass adds:
 
   hedge   (Hyperliquid IOC that may OPEN a position) is the one non-reduce IOC the bot sends. It is approved
           only when it shrinks the pair's net delta and does not overshoot it, stays within dn.hedge.slip_bps
-          of the venue mid and the hedge leverage cap, and the hedge leg is not near liquidation. A STOP file
+          of the touch it takes, within risk.max_dev_bps of the mid, under the per-market inventory cap and
+          the hedge leverage cap, and the hedge leg is not near liquidation. A STOP file
           vetoes it like everything else; other halts (kill, loss halt) do not, because a hedge only removes risk.
   entry   (TxFlow post-only that opens risk) additionally needs the pair to be fit for it: both venues up, no
           naked leg, no hedge in flight, and room on the hedge leg to hedge the WHOLE order.
@@ -87,16 +88,23 @@ class LegRisk(RiskManager):
         if abs(signed) > abs(net) + spec.step * 1.01:
             raise self._veto("hedge-overshoot")
         mid = v.fair(op.symbol)
-        if mid is None:
+        touch = v.touch(op.symbol, op.is_ask) if hasattr(v, "touch") else mid
+        if mid is None or not touch:
             raise self._veto("no-fair")
-        slip = (op.price / mid - 1.0) * 1e4 * (1 if not op.is_ask else -1)
+        # slippage is measured from the side the IOC takes (the touch), not the mid: a wide spread must not veto
+        # every hedge while entries are still allowed (audit M2); a sanity bound vs the mid still applies
+        slip = (op.price / touch - 1.0) * 1e4 * (1 if not op.is_ask else -1)
         if slip > self.dn["hedge"]["slip_bps"] + 2.0:          # + rounding to Hyperliquid's 5 significant figures
             raise self._veto("hedge-slippage")
+        if abs(op.price / mid - 1.0) * 1e4 > self.p["max_dev_bps"]:
+            raise self._veto("price-dev")
         notional = op.price * op.size
         if notional > self.p["max_order_usd"] + 1e-9:
             raise self._veto("max-order-usd")
         pos = v.pos_units(op.symbol)
         reduces = pos != 0 and (signed > 0) != (pos > 0) and abs(signed) <= abs(pos) + 1e-12
+        if not reduces and abs(pos + signed) * op.price > self.p["max_inventory_usd"] * 1.05:
+            raise self._veto("hedge-max-inventory")         # never mirror a misread TxFlow position past the cap
         if op.reduce_only and not reduces:
             raise self._veto("reduce-only-wrong-way")
         for o_cid, o_ask, o_px, _ in self._orders(op.symbol, batch):   # never trade with our own order

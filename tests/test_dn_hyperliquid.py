@@ -180,7 +180,7 @@ async def test_timeout_is_an_unknown_outcome_settled_after_expiry(clock, tmp_pat
     clock.advance(8)
     await ex._reconcile()
     assert not ex.unsettled("BTC") and ex.order(7) is None
-    assert sc.sent[-1][1] == {"type": "orderStatus", "user": ex.account, "oid": cloid_hex(7)}
+    assert ("/info", {"type": "orderStatus", "user": ex.account, "oid": cloid_hex(7)}) in sc.sent
 
 
 async def test_reconcile_adopts_the_venue_only_when_quiet(clock, tmp_path):

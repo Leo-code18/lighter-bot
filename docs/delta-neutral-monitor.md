@@ -21,11 +21,24 @@ Paste as the scheduled task's prompt. Replace `<channel>` with `dn-live` (or `dn
 >    | Funding read | `funding-stale` vetoes or `funding poll failed` more than 5 times in the hour |
 >    | Holding time | dn_status reports TxFlow reductions within 1 h of opening that are not legging/liquidation events |
 >    | One account | more than one env/account in the journal `start` records |
->    | Forced events | any `LEGGING`, `LIQUIDATION DISTANCE`, `OUTAGE`, `HALT`, `STOP` line in the hour |
+>    | Cycling | dn_status `round_trips_26h` above 3 for any market (open-to-flat-to-open loops) |
+>    | Self-cross / self-trade | any dn_status alert about a self-cross refusal or a `SELF-TRADE` (the bot pauses itself on the latter) |
+>    | Ghost hedges | any "stuck 'in flight'" alert |
+>    | Tuning | list dn_status `tuning_changes_26h` from the last hour (information, not a failure) |
+>    | Forced events | any `LEGGING`, `LIQUIDATION DISTANCE`, `OUTAGE`, `HALT`, `STOP`, `FATAL` line in the hour |
 >    | Costs | fees + legging this epoch vs the plan in docs/delta-neutral.md (daily: about $4.50 a day per $3k leg) |
 > 4. Append ONE line to `logs\dn-monitor.md`: `<UTC time> <channel> PASS|FAIL <failed checks with numbers>`.
 > 5. If anything FAILS, send Jenson a short alert (push notification) with the failed checks. Do not suggest
 >    trades. If the bot looks dead, say so; restarting it is Jenson's call.
+
+## Weekly points review (Opus, Tuesday after the credit; loop 2)
+
+> Jenson records the week's points first: `.venv\Scripts\python.exe tools\dn_weekly.py --channel <channel> --points <N>`.
+> Read its table (cost per point per epoch, turnover used) and the week's `python -m lbot.dn report`.
+> Propose at most ONE change as a `config.dn.yaml` diff, with the expected effect on cost per point and why:
+> holding time (`dn.turnover_override.min_hold_h`, never below 1), rebalance cadence (`dn.turnover`), or the
+> OI/volume mix (`dn.notional_usd` lower only, `dn.alloc.*`). With so few weeks, prefer no change unless a week's
+> cost per point is clearly off the trend. Jenson approves and restarts the bot; nothing is applied automatically.
 
 ## Daily orchestrator (Opus, scheduled or on an alert)
 

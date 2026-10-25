@@ -9,8 +9,8 @@ my own API read today; **E** = my estimate; **U** = unknown.
 
 | Piece | As built |
 |---|---|
-| TxFlow leg | BTC, ETH, SOL perps. Opens and closes **only with post-only (ALO) maker orders** at the touch, one resting order per market, at most $500 each. Holds the position |
-| Hedge leg | Hyperliquid. Every TxFlow fill is hedged by an equal and opposite **IOC** on the next tick (0.5 s); paper shows the pair flat again within about 1 s |
+| TxFlow leg | BTC, ETH, SOL perps. Opens and closes **only with post-only (ALO) maker orders** near the touch (`entry.offset_ticks`: one tick inside the spread when there is room), one resting order per market, at most $500 each. Holds the position |
+| Hedge leg | Hyperliquid. Every TxFlow fill is hedged by an equal and opposite **IOC** from a separate safety loop (woken by the fill, else every 0.25 s); paper shows the pair flat again within about 0.5 s |
 | Direction | Per market, from the funding carry `hedge funding - TxFlow funding` (EMA, 2 h): long TxFlow where TxFlow funding is lower, short where it is higher. Net funding is >= 0 when chosen |
 | Flips | Only when the carry has held the other sign 2 h, the position is past its min hold, and the carry pays a close + reopen of both legs within 24 h |
 | Size | $3,000 per leg (summed over markets; capped at 95% of 3x each leg's equity). Weights follow the carry, 15-60% per market |
@@ -87,12 +87,13 @@ trades only. Testnet faucet needs a mainnet deposit from the same address.
 
 | Risk | Handling (config key) |
 |---|---|
-| Legging: TxFlow fills, the hedge fails or slips | Hedge IOC within 8 bps of the HL touch. Naked above $15 for 10 s, or a 25 bps adverse move: reduce-only IOC on the naked leg, then no entries for 5 min (`dn.legging`) |
-| A hedge send times out | Every Hyperliquid order carries `expiresAfter` = send + 5 s; the outcome is settled by `orderStatus` after that; no new hedge in that market until then |
+| Legging: TxFlow fills, the hedge fails or slips | Hedge IOC within 8 bps of the HL touch, sliced to $750. Naked above $15 for 10 s, or a 25 bps adverse move: reduce-only IOC on the naked leg (priced from the mid; our own blocking order is cancelled first), then no entries for 5 min (`dn.legging`). No entries while the HL spread is above 6 bps |
+| A hedge send times out | Every Hyperliquid order carries `expiresAfter` = send + 5 s; the outcome is settled by `orderStatus` after that and the venue's position adopted; no new hedge in that market until then; a hedge "in flight" over 20 s is reported and ignored |
+| The bot hangs or crashes with TxFlow orders resting | TxFlow orders have no expiry. A loop that fails 5 ticks in a row cancels everything and exits; the supervisor kills a bot silent for 2 min and restarts it in 5 s; every start cancels orphans on both venues. Residual: up to about 2 min of unwatched resting orders (at most $500 per market) after a hard hang; their fills are hedged after the restart |
 | Either leg liquidated on its own (separate margin) | Alert below 18% to liquidation; no entries below 12%; below 8% the market is halved on both legs (`dn.liq`). Moving collateral is Jenson's job |
 | Venue outage or stale data | Feed silent 5 s or account data 90 s old: that venue is down. No TxFlow orders at all while the hedge venue is down (a fill could not be hedged). One venue down 60 min: flatten the reachable leg and pause (`dn.outage.flatten_after_min`; 0 = never; see section 8) |
 | Funding flips | Re-read every 60 s; direction changes only when it pays after costs (section 1) |
-| Pair loss | Combined equity of both legs down $40 since 00:00 UTC (2% of $2k): cancel, flatten both legs pairwise, halt until 00:00 UTC (`risk.daily_loss_usd`; per-leg P&L is not a loss signal in a hedged pair) |
+| Pair loss | Combined equity of both legs down $40 since 00:00 UTC (2% of $2k): cancel, flatten both legs pairwise (`risk.flatten_on_loss_halt`), then stay flat until `resume` (`risk.daily_loss_usd`; per-leg P&L is not a loss signal in a hedged pair). Moving money between the venues: `rebase -X` before sending, `rebase +X` when it arrives, or the transfer in transit reads as a loss |
 | Basis jumps | Entries wait for the basis to return within 4 bps of its average |
 | Laptop sleeps / Claude app restarts | Idle sleep blocked while running (lbot/awake.py); start through Explorer (`dn-*.lnk`); supervisor restarts a dead or silent bot. A VPS is better for unattended live running |
 | Keys leak into logs | Keys read from `.env` only, never os.environ; both registered with the log/journal filter; the static key-touch test covers the new files |
@@ -112,7 +113,8 @@ trades only. Testnet faucet needs a mainnet deposit from the same address.
 |---|---|
 | Check config and gate | `.venv\Scripts\python.exe -m lbot.dn check` |
 | Paper run | `.venv\Scripts\python.exe tools\make_dn_shortcuts.py --paper-hours 24`, then `explorer.exe dn-paper.lnk` |
-| Status / positions / plan / ledger | `.venv\Scripts\python.exe -m lbot.ctl --to dn-paper status` (`pos`, `orders`, `plan`, `ledger`, `risk`) |
+| Status / positions / plan / ledger | `.venv\Scripts\python.exe -m lbot.ctl --to dn-paper status` (`pos`, `orders`, `plan`, `ledger`, `risk`, `tuning`) |
+| Undo the self-tuning | `.venv\Scripts\python.exe -m lbot.ctl --to dn-live revert-tuning` (every tuned knob back to its config value, journaled) |
 | Pause (keep hedged positions) / orderly exit / urgent exit | `kill`, `exit`, `flatten`; `resume` |
 | Hard stop | Create `STOP` in the bot folder: cancels every resting order on both venues, flattens nothing, logs what stays open |
 | Report | `.venv\Scripts\python.exe -m lbot.dn report logs\dn-paper` |
@@ -124,7 +126,39 @@ trades only. Testnet faucet needs a mainnet deposit from the same address.
 | Taker hedge (4.5 bps) | No leg risk beyond about 1 s | Maker hedge (1.5 bps) would cut 40% of the cost but leaves the pair naked until it fills |
 | Flatten the reachable leg after 60 min of outage | The handoff asks for it | It turns a hedged pair into a naked one; if the dead venue returns at a different price, that is a loss. Holding is better unless the venue is gone for good. Set 0 to never flatten |
 | `STOP` blocks hedges too | STOP means "send nothing" everywhere in lbot | A fill caught mid-hedge stays naked under STOP (logged loudly every 30 s); `kill` instead keeps hedging |
+| Self-tuning OFF by default | The orchestrator's rule: A/B on paper before trusting it | Turn on with `dn.tuning.enabled: true` once the A/B (section 10) shows lower cost per $ |
 
 ## 9. Paper results
 
-Filled in from the 24 h paper runs (`logs/dn-paper-daily`, `logs/dn-paper-active`): see `docs/delta-neutral-report.md`.
+Filled in from the 24 h paper runs: see `docs/delta-neutral-report.md`.
+
+## 10. Self-improvement: three loops
+
+| Loop | Who | Cadence | Objective | Can change | Never changes |
+|---|---|---|---|---|---|
+| 1. Cost self-tuning (`lbot/strategies/dn_tuning.py`) | The script | Evaluates every 60 s; moves only after enough hedged fills | Cost per $ of TxFlow volume (TxFlow fee + Hyperliquid fee + legging vs the basis EMA), from every hedged fill; trading cost per $ held per hour, per market | The four knobs below, inside their bounds | Risk limits, leverage, notional and size caps, allocation min/max weights, holding-time floors, rebalance cadence, carry/flip rules, market list, legging tolerance, live/permission flags, accounts |
+| 2. Points tuning (`tools/dn_weekly.py`) | Opus orchestrator proposes, Jenson approves | Weekly, after each Tuesday credit | Cost per point: the week's ledger cost / points credited (Jenson types the points from the dashboard) | A config diff on holding time, rebalance cadence (`turnover`), OI/volume mix (`notional_usd` vs turnover, `alloc`) | Anything without Jenson's approval. About 20 weekly samples are left in Season 1: too few to learn from automatically |
+| 3. Compliance guard (`tools/dn_status.py`, docs/delta-neutral-monitor.md) | Hourly Sonnet monitor (read-only) | Hourly | Holding times, cycling (open-to-flat round trips per market per day, reductions within the min hold), self-cross attempts, self-trades, ghost hedges, one account | Nothing: it writes a status line and alerts Jenson | Orders, config, code |
+
+The bot also guards loop 3's rules in code: one resting order per market, the self-cross gate, min hold >= 1 h
+(config refuses less), and a self-trade detector on the public TxFlow tape (both sides our account: pause).
+
+### Loop 1 knobs and bounds
+
+| Knob | Default | Min | Max | Step | Rule |
+|---|---|---|---|---|---|
+| `entry.offset_ticks` (resting distance from the touch) | -1 | -1 | 3 | 1 tick | Damped hill-climb: measure the best arm on >= 15 fresh hedged fills, try one step, keep it only if cheaper by more than max(0.3 bps, its standard error); after every failed try, 1.5x more fills next time (cap 60). A try whose median fill wait exceeds 15 min is rejected at once |
+| `hedge.slip_bps` (IOC limit past the touch) | 8 | 3 | 15 | 1 bps per evaluation | Calibrated: 2 x p95 adverse hedge slippage + 1 bps, from >= 20 hedges |
+| `legging.max_s` (naked time before a forced flatten) | 10 | 5 | 15 | 1 s per evaluation | Calibrated: 4 x p95 time from TxFlow fill to hedged, from >= 20 hedges |
+| Market cost rate (planner input, per market) | 0 | 0 | 0.01 %/h | measured | (fees + legging) / ($ held x hours) over 72 h, after >= 10 fills and 2,400 $-hours; subtracted from the carry when weighting BTC/ETH/SOL, so expensive markets get less (still >= 15% each) |
+
+Every change is journaled (`tune`) with its reason, shown by `tuning`, persisted per account, and undone in one
+command (`revert-tuning`). The allowlist is enforced in code: `Tuner.set` refuses any other key, and a state file
+naming another key is ignored (tests/test_dn_tuning.py).
+
+### A/B before trusting it
+
+Two paper bots on the same live feeds, same config except `dn.tuning.enabled` (`config.dn-ab-fixed.yaml`,
+`config.dn-ab-tuned.yaml`, turnover `active` for more fills per day). Compare cost per $ of volume, cost per $
+held, hedge delay and forced flattens after >= 24 h (`python -m lbot.dn report`, `tools/dn_points.py`). Tuning
+goes live only if the tuned bot is cheaper and no worse on safety.

@@ -46,7 +46,7 @@ def main(argv=None) -> int:
         return 2
     if a.cmd == "check":
         mode = cfg["mode"]
-        for m in (mode,) if mode == "paper" else (mode, "live"):
+        for m in dict.fromkeys((mode, "live")):          # the configured mode, and what live would say
             try:
                 dncfg.check_pair_gate(cfg, m, m == "live")
                 print(f"mode {m}: gate OPEN")
@@ -56,7 +56,8 @@ def main(argv=None) -> int:
         print(f"mode={mode} env={cfg['env']} hedge_env={d['hedge_env']} live_key1={cfg['live']} "
               f"permission={cfg['txflow']['bot_permission_confirmed']} markets={cfg['markets']} "
               f"collateral/leg={cfg['capital_usd']} notional/leg={d['notional_usd']} "
-              f"leverage_cap={cfg['risk']['leverage_cap']} turnover={d['turnover']} {dncfg.turnover(cfg)}")
+              f"leverage_cap={cfg['risk']['leverage_cap']} turnover={d['turnover']} {dncfg.turnover(cfg)} "
+              f"tuning={'on' if d['tuning']['enabled'] else 'off'}")
         return 0
 
     mode = a.mode or cfg["mode"]

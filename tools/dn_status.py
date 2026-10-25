@@ -71,6 +71,7 @@ def main(argv=None) -> int:
     ap.add_argument("--channel", default="dn-live")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--min-hold-h", type=float, default=1.0)
+    ap.add_argument("--max-round-trips", type=int, default=3, help="per market per 26 h before it alerts")
     a = ap.parse_args(argv)
     ch = a.channel
     alerts: list[str] = []
@@ -110,6 +111,24 @@ def main(argv=None) -> int:
                 last_open.pop(f["sym"], None)
     if quick:
         alerts.append(f"{quick} TxFlow reductions within {a.min_hold_h} h of opening (check: legging or liquidation guard?)")
+    # loop 3, compliance: self-trades, blocked self-cross attempts, ghost hedges, round trips per market
+    selftrades = [r for r in recs if r.get("kind") == "self_trade"]
+    if selftrades:
+        alerts.append(f"SELF-TRADE on TxFlow: {len(selftrades)} in 26 h (bot paused itself): {selftrades[-1]}")
+    xvetoes = [r for r in recs if r.get("kind") == "veto" and r.get("reason") == "self-cross"]
+    if xvetoes:
+        alerts.append(f"{len(xvetoes)} order(s) refused for self-cross in 26 h (the gate held; find out why they were tried)")
+    ghosts = [r for r in recs if r.get("kind") == "stale_hedge"]
+    if ghosts:
+        alerts.append(f"{len(ghosts)} hedge(s) stuck 'in flight' (ghost orders): check the hedge venue")
+    trips: dict[str, int] = {}
+    for f in fills:
+        if f.get("leg") == "txflow" and abs(f.get("pos", 1.0)) < 1e-12:
+            trips[f["sym"]] = trips.get(f["sym"], 0) + 1          # a market taken back to flat
+    for sym, n in trips.items():
+        if n > a.max_round_trips:
+            alerts.append(f"{sym}: {n} open-to-flat round trips in 26 h (> {a.max_round_trips}): possible cycling")
+    tunes = [r for r in recs if r.get("kind") in ("tune", "tune_revert")]
     flattens = [r for r in recs if r.get("kind") in ("leg_flatten", "outage_flatten", "liq_reduce")]
     if flattens:
         alerts.append(f"{len(flattens)} forced reductions in the last 26 h: {[r['kind'] for r in flattens][-5:]}")
@@ -124,13 +143,17 @@ def main(argv=None) -> int:
     accounts = sorted({str(r.get("env")) for r in starts})
     out = {"channel": ch, "log_age_s": None if age is None else round(age), "status": last,
            "fills_26h": len(fills), "txflow_volume_26h": round(vol, 2), "fees_26h": round(fees, 4),
-           "envs_seen": accounts, "market": sanity, "alerts": alerts}
+           "envs_seen": accounts, "round_trips_26h": trips,
+           "tuning_changes_26h": [{k: t.get(k) for k in ("knob", "from", "to", "reason")} for t in tunes][-10:],
+           "market": sanity, "alerts": alerts}
     if a.json:
         print(json.dumps(out, indent=1))
     else:
         print(f"{ch}: log {out['log_age_s']} s old | fills 26h {len(fills)} | TxFlow vol ${vol:,.0f} | fees ${fees:.2f}"
               f" | alerts {len(alerts)}")
         print(last)
+        for t in tunes[-5:]:
+            print(f"tuning: {t.get('knob')} {t.get('from')} -> {t.get('to')} ({t.get('reason')})")
         for x in alerts:
             print("ALERT:", x)
     return 1 if alerts else 0

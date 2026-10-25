@@ -30,3 +30,4 @@ dn:
   entry: {slice_usd: 150}
   legging: {tolerance_usd: 15, max_s: 10, max_gap_bps: 25}
   outage: {flatten_after_min: 60}   # 0 = never flatten the reachable leg in an outage
+  tuning: {enabled: false}          # loop 1 (cost self-tuning): on only after the paper A/B says it helps

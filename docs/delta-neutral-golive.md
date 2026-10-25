@@ -27,7 +27,8 @@ Pilot size: $250 USDC on each venue, $600 per leg (2.4x), pair loss stop $10 a d
 | # | Item | Pass mark |
 |---|---|---|
 | C1 | Offline tests | `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` all green |
-| C2 | Independent audit | docs/delta-neutral-audit.md: no open HIGH or MED |
+| C2 | Independent audit | docs/delta-neutral-audit.md: no open HIGH or MED (M6 needs the market maker's mutex check) |
+| C2b | Self-tuning decision | Paper A/B (design note section 10): turn `dn.tuning.enabled` on only if the tuned bot was cheaper and no less safe; otherwise leave it off |
 | C3 | Paper, 24 h on live data | docs/delta-neutral-report.md: naked max < 10 s, 0 unexplained forced flattens, measured cost per $ within 2 bps of the 7.5 bps model |
 | C4 | Testnet selftest | `python -m lbot.dn selftest` all PASS (docs/delta-neutral-testnet.md) |
 | C5 | Testnet pair run, 24 h | Same marks as C3; plus the TxFlow adapter's own selftest PASS |

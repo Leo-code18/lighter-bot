@@ -5,8 +5,10 @@
     pythonw.exe run_dn.py --mode live        (passes --live; the bot STILL refuses without `live: true` and
                                               TxFlow's written bot permission in the config)
 
-Same rules as run_bot.py, whose watchdog it reuses (restart 30 s after a crash, restart a bot whose log has
-been quiet 5 minutes, stop on a STOP file, on a clean exit 0, or on a config/key problem exit 2). Start it
+Same rules as run_bot.py, whose watchdog it reuses (restart 30 s after a crash, stop on a STOP file, on a clean
+exit 0, or on a config/key problem exit 2), with one change: a pair bot whose log has been quiet 2 minutes
+(it logs every 30 s) is killed and restarted after 5 s, because TxFlow orders have no expiry and a hung bot
+cannot hedge their fills. Every start cancels orphan orders on both venues before trading. Start it
 ONLY through Explorer (the dn-*.lnk shortcuts from tools/make_dn_shortcuts.py): the Claude app kills the
 processes its sessions started when it restarts. Notes go to logs/supervisor-<channel>.log.
 """
@@ -37,6 +39,7 @@ def main() -> int:
     except Exception:                                    # the bot itself will report the config problem
         channel = f"dn-{mode}"
     run_bot.BOT_LOG = ROOT / "logs" / f"bot-{channel}.log"
+    run_bot.QUIET_S = 120                                 # the pair bot logs a status line every 30 s
     if not singleton.acquire(DN_SUPERVISOR[mode] + channel[len(f"dn-{mode}"):]):
         run_bot.note(channel, "another supervisor is running; this one exits")
         return 0
@@ -67,7 +70,7 @@ def main() -> int:
         if code == 2:
             run_bot.note(channel, "bot reports a config/key problem (exit 2); supervisor exits")
             return 0
-        time.sleep(RESTART_S)
+        time.sleep(5 if code == "killed (quiet log)" else RESTART_S)   # a hung bot left orders unwatched
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ import pytest
 
 from lbot.orders import Place
 from lbot.strategies.delta_neutral import HEDGE, TX
-from dn_fixtures import Clock, build_pair, buy_through, sell_through, step, make_cfg
+from dn_fixtures import Clock, build_pair, buy_through, make_cfg, sell_through, step, tick_all
 
 
 @pytest.fixture
@@ -148,7 +148,7 @@ async def test_hedge_venue_outage_cancels_txflow_entries_then_flattens_after_the
     hlf.connected = False
     clock.advance(0.5)
     txf.touch()
-    await ctl.tick()
+    await tick_all(ctl)
     assert ctl.hl.down_since is not None
     await step(ctl, clock, txf, hlf, s=0.5, n=2)
     assert not [o for o in tx_ex.live_orders() if o.status != "cancelling"]   # nothing that could fill unhedged
@@ -157,7 +157,7 @@ async def test_hedge_venue_outage_cancels_txflow_entries_then_flattens_after_the
         clock.advance(1.0)
         txf.touch()
         refresh_funding(ctl)
-        await ctl.tick()
+        await tick_all(ctl)
     assert ctl.urgent_flatten and "unreachable" in ctl.pair_risk.paused
     assert tx_ex.pos_units("BTC") == pytest.approx(0.0)
     hlf.connected = True                                   # the hedge venue returns: its naked short is closed
