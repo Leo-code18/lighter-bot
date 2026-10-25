@@ -41,7 +41,7 @@ processes its sessions started when it restarts.
 | Pause + cancel all | `... -m lbot.ctl kill`, then `... resume` |
 | Exit every position (reduce-only) | `... -m lbot.ctl flatten` |
 | Hard stop | create a file named `STOP` in this folder |
-| Deposit / withdraw | `flatten`, wait until `pos` is flat, move the money, `rebase`, `resume` (rebase is refused unless paused, flat and with no orders, so it can never hide a trading loss) |
+| Deposit / withdraw | `flatten`, wait until `pos` is flat, move the money, `rebase <USD>` (+ for a deposit, - for a withdrawal: today's start equity moves by exactly that amount), `resume`. Refused unless paused, flat, with no orders, and never while the daily-loss halt is on, so it cannot hide a trading loss |
 
 Logs: `logs\bot-<channel>.log` (channel = `live`, `testnet`, `paper-rh`, `paper-testnet`), journals in `logs\<mode>\`.
 
