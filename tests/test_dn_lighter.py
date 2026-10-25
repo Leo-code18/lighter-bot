@@ -389,3 +389,18 @@ def test_a4_l9_the_carry_ema_survives_a_restart(clock):
     fb3 = FundingBook(12.0, clock)
     fb3.restore(saved)
     assert fb3.carry("SOL") is None                                  # too old: start fresh
+
+
+def test_pre_event_advice_trims_earlier_and_caps_new_risk(tmp_path, clock):
+    from types import SimpleNamespace
+    ctl, *_ = build_pair(tmp_path, clock)
+    t0 = ctl.threshold_pct("BTC")
+    assert "event-leverage" not in ctl.entry_blockers("BTC", 0.0125)            # $1,000 on $1,000 at 3x: fine
+    adv = SimpleNamespace(event=SimpleNamespace(name="CPI"), starts_in_s=1800.0, leverage_scale=0.5, adl_scale=0.75)
+    ctl.vg = SimpleNamespace(pair_advice=lambda now: adv)
+    assert ctl.threshold_pct("BTC") == pytest.approx(t0 / 0.75)
+    assert "event-leverage" in ctl.entry_blockers("BTC", 0.025)                  # $2,000 > 1.5x on $1,000
+    assert "event-leverage" not in ctl.entry_blockers("BTC", 0.0125)
+    assert "EVENT CPI in 30 min" in ctl.status_line()
+    ctl.vg = SimpleNamespace(pair_advice=lambda now: (_ for _ in ()).throw(RuntimeError("calendar")))
+    assert ctl.advice() is None and ctl.threshold_pct("BTC") == pytest.approx(t0)

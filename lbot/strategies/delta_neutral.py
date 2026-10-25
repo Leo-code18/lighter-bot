@@ -66,7 +66,7 @@ TX, HEDGE = "txflow", "hedge"
 # out of its band) only stop NEW orders and modifies: cancelling on every partial fill would churn.
 HARD_BLOCKERS = {"txflow-down", "hedge-down", "legging-cooldown", "exiting", "hold-only", "funding-stale",
                  "hedge-no-book",
-                 "hedge-book", "hedge-spread", "hedge-leverage", "liq-headroom", "delever"}
+                 "hedge-book", "hedge-spread", "hedge-leverage", "liq-headroom", "delever", "event-leverage"}
 
 
 def sgn(x: float) -> int:
@@ -581,7 +581,8 @@ class TxPiece:
 class PairController:
     def __init__(self, cfg: dict, mode: str, tx: Leg, hl: Leg, journal: Journal, pair_risk: RiskManager,
                  funding: FundingBook, clock: Callable[[], float] = time.time, state_path: Path | None = None,
-                 tuning_path: Path | None = None, account: str | None = None, hedge_account: str | None = None):
+                 tuning_path: Path | None = None, account: str | None = None, hedge_account: str | None = None,
+                 volguard=None):
         self.cfg, self.mode, self.tx, self.hl, self.journal = cfg, mode, tx, hl, journal
         self.d = cfg["dn"]
         self.markets = list(cfg["markets"])
@@ -594,6 +595,7 @@ class PairController:
         self.lev = {TX: leverage(cfg, TX), HEDGE: leverage(cfg, HEDGE)}
         self.hedge_lev_cap = leg_risk_params(cfg, HEDGE)["leverage_cap"]     # dn.leverage.hedge x headroom
         self.hedge_account = str(hedge_account) if hedge_account is not None else None
+        self.vg = volguard                           # lbot/volguard.py (shared core): pre-event pair advice
         self.why: dict[str, str] = {s: "" for s in self.markets}             # the reason behind each market's orders
         self.delever: dict | None = None             # an auto-deleverage in progress (see _delever_guard)
         self._delever_at = -1e18
@@ -820,13 +822,28 @@ class PairController:
         return leg.gross(self.markets)
 
     # ------------------------------------------------------------------ liquidation distance, deleverage threshold
+    def advice(self):
+        """The volatility guard's pre-event pair advice (None outside an event window, or with no guard)."""
+        if self.vg is None:
+            return None
+        try:
+            return self.vg.pair_advice(self.clock())
+        except Exception:  # noqa: BLE001 - advice is optional; a broken calendar must not stop the bot
+            log.exception("volguard pair_advice failed: ignoring it")
+            return None
+
     def threshold_pct(self, sym: str) -> float:
         """T: the liquidation distance below which both legs get trimmed. move_k x the market's realised 1 h move
-        (until warm_min of prices are in: default_move_pct), within [min_pct, max_pct]."""
+        (until warm_min of prices are in: default_move_pct), within [min_pct, max_pct]. Ahead of a scheduled event
+        (volguard pair advice) T / adl_scale: trims start earlier, before the realised move has caught up."""
         dl = self.d["deleverage"]
         mv = self.moves.range_pct(sym) if self.moves.warm_min(sym) >= dl["warm_min"] else None
         mv = max(mv or 0.0, 0.0) if mv is not None else float(dl["default_move_pct"])
-        return min(max(dl["move_k"] * mv, dl["min_pct"]), dl["max_pct"])
+        t = max(dl["move_k"] * mv, dl["min_pct"])
+        adv = self.advice()
+        if adv is not None and 0 < adv.adl_scale <= 1:
+            t /= adv.adl_scale
+        return min(t, dl["max_pct"])
 
     def proj_liq_pct(self, leg: Leg, sym: str, add_usd: float) -> float | None:
         """The leg's liquidation distance for `sym` after adding `add_usd` of notional there, cross margin:
@@ -914,6 +931,14 @@ class PairController:
                     break
         if self.delever:
             out.append("delever")
+        adv = self.advice()
+        if adv is not None:                              # ahead of an event: no new risk above lev x leverage_scale
+            for leg in (self.tx, self.hl):
+                eq, m = leg.equity(), leg.mid(sym) or mid
+                if not eq or eq <= 0 or not m or \
+                        (leg.gross(self.markets) + abs(units) * m) / eq > self.lev[leg.name] * adv.leverage_scale:
+                    out.append("event-leverage")
+                    break
         return out
 
     def exit_blockers(self, sym: str) -> list[str]:
@@ -2138,6 +2163,10 @@ class PairController:
             parts.append(f"HOLD-ONLY ({self.hold_only.get('reason')})")
         if self.delever:
             parts.append(f"DELEVER x{self.delever['r']:.2f}{' TAKER' if self.delever['urgent'] else ''}")
+        adv = self.advice()
+        if adv is not None:
+            parts.append(f"EVENT {getattr(adv.event, 'name', '?')} in {max(adv.starts_in_s, 0) / 60:.0f} min: new risk "
+                         f"<= x{adv.leverage_scale:g} leverage, trims at T/{adv.adl_scale:g}")
         if self.collateral:
             c = self.collateral
             parts.append(f"COLLATERAL: move ~${c['usd']:.0f} {c['from']} -> {c['to']} (free % {c['free_pct']})")

@@ -177,7 +177,7 @@ class DnApp:
                                                else h_creds.account)
         self.ctl = PairController(cfg, mode, tx_leg, hl_leg, self.journal, pair, self.fb, state_path=state,
                                   tuning_path=tuning, account=None if mode == "paper" else tx_creds.account,
-                                  hedge_account=h_acct)
+                                  hedge_account=h_acct, volguard=self._volguard())
         if mode != "paper":
             self.tx_feed.on_trades.append(self.ctl.on_tape)       # loop 3: a self-trade on the tape pauses the bot
             if self.venue == "lighter":
@@ -190,6 +190,16 @@ class DnApp:
                            activity_weekly_usd=cfg["dn"]["activity"]["weekly_usd"], config=cfg.get("_path"),
                            tx_account=None if mode == "paper" else tx_creds.account,      # one-account check
                            hl_account=h_acct)
+
+    def _volguard(self):
+        """The shared volatility guard (lbot/volguard.py, the market maker's build): only its pre-event pair advice
+        is used here. Optional: if it cannot be built, the pair runs on its own deleverage rule and says so."""
+        try:
+            from .volguard import VolGuard
+            return VolGuard.from_cfg(self.cfg, self.root)
+        except Exception as e:  # noqa: BLE001
+            log.warning("volatility guard unavailable (%r): no pre-event pair advice", e)
+            return None
 
     # hedge venue: Lighter-RH (default) or Hyperliquid ------------------------------------------------------------
     def _hedge_creds(self):
