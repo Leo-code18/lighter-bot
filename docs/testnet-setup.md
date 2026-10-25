@@ -100,10 +100,10 @@ double-click **`lbot-testnet.lnk`** in the folder (or run `explorer.exe lbot-tes
 
 | Do this | How |
 |---|---|
-| See status | `.venv\Scripts\python.exe -m lbot.ctl status` (also: `pos`, `quotes`, `risk`) |
+| See status | `.venv\Scripts\python.exe -m lbot.ctl status` (also: `pos`, `quotes`, `risk`; add `--to testnet` if a paper bot runs too) |
 | Pause and cancel everything | `.venv\Scripts\python.exe -m lbot.ctl kill`, then `... resume` |
 | Hard stop | create an empty file named `STOP` in the folder (PowerShell: `New-Item STOP`). The bot cancels every order and places nothing until you delete it |
-| Logs | `logs\bot.log`, `logs\testnet\main-YYYYMMDD.jsonl` |
+| Logs | `logs\bot-testnet.log`, `logs\testnet\main-YYYYMMDD.jsonl` |
 
 **What a good testnet day looks like** (testnet P&L means nothing; the books are thin and synthetic):
 
@@ -114,7 +114,13 @@ double-click **`lbot-testnet.lnk`** in the folder (or run `explorer.exe lbot-tes
 | `req60` in `ctl status` | stays under about 50 |
 | After `ctl kill` | no orders left in the app's open-orders list |
 | After a restart | the bot says it cancelled leftover orders; nothing duplicated |
-| No `rate-limit` or `Standard trading limit` lines in `logs\bot.log` | |
+| No `rate-limit` or `Standard trading limit` lines in `logs\bot-testnet.log` | |
+| Kill tests by hand: `ctl kill`, a `STOP` file, and killing the python process (the supervisor restarts it; leftovers are cancelled at start) | nothing left resting each time |
+
+**Request budget.** The bot counts every transaction in a batch against the 60/min Standard budget
+(`limits.count: tx`). If Lighter counts a whole `sendTxBatch` once, quotes could update several times more
+often. To check on testnet: after a day, `logs\bot-testnet.log` should show no `rate-limit` lines; then set
+`limits: {count: request}` in config.yaml for a few hours and see whether 429 answers appear. Tell me the result.
 
 Error code **52002** ("You've reached the limit of Standard trading ... can now only close or reduce positions")
 exists in Lighter's error list and is unexplained in the docs. If testnet shows it, the bot halts new quotes and

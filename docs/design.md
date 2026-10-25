@@ -35,7 +35,7 @@ Lighter-on-Robinhood are incidental: nothing in the bot targets volume or a poin
 | Size | $80 per side | Min order ~$16 (BTC 0.0002) |
 | Repricing | Asymmetric: follow fair at once when it moves 0.4 half-spreads (>= 0.8 bps) TOWARD the quote; only after a full half-spread (>= 3 bps) AWAY | Saves the request budget for moves that cost money |
 | Min rest | 2 s between modifies of one order (except an order that fair has run into) | No churn |
-| Batching | All markets' changes in one `sendTxBatch`, routine batches at most every 2 s | |
+| Batching | All markets' changes in one `sendTxBatch`, routine batches at most every 2 s | Every transaction in a batch spends one unit of the 60/min budget (`limits.count: tx`, conservative until testnet shows a batch counts once); 12 units held back for cancels |
 
 ## 4. Inventory and skew
 
@@ -74,7 +74,7 @@ $15 daily stop.
 | Gross exposure (worst case, all resting orders filled) | $400 (0.8x of $500) | `risk.max_gross_usd` |
 | Per-market net position | $200 | `risk.max_inventory_usd` |
 | Per order | $150 | `risk.max_order_usd` |
-| Daily loss | $15 (3%), from 00:00 UTC equity incl. open P&L, persisted across restarts | `risk.daily_loss_usd` |
+| Daily loss | $15 (3%), from the first equity seen that UTC day incl. open P&L; start equity AND the halt are persisted per account across restarts | `risk.daily_loss_usd` |
 | Liquidation distance | >= 20% or no new risk | `risk.min_liq_distance_pct` |
 | Price sanity | Post-only order >= 60 bps from fair is refused; IOC limit <= 10 bps through the mark | `risk.max_dev_bps`, `unwind.max_slippage_bps` |
 
@@ -86,7 +86,9 @@ way down.
 
 | Condition | Response |
 |---|---|
-| `STOP` file present | Hard stop: cancel everything (native cancel-all, then per-order cancels for anything still alive after 4 s), place nothing, not even exits |
+| `STOP` file present | Hard stop: cancel everything (native cancel-all; per-order cancels at once if it is rejected, or 4 s later for anything still alive), place nothing, not even exits |
+| Approval older than 2 s at send time, or a halt that began after approval | The create/modify is dropped at the adapter's last check (cancels always go) |
+| Day-state file unreadable | Pause until a human checks P&L and types `resume` |
 | Console `kill` | Same as STOP until `resume` |
 | Daily loss reached | Halt, cancel, flatten with reduce-only IOC; `resume` and restarts do not clear it; clears at 00:00 UTC |
 | Reference stale (> 3 s) / sources disagree (> 12 bps) / reference vs Lighter mid > 30 bps / basis not warm | Pull that market's quotes; resume 3 s after it clears |
@@ -94,7 +96,8 @@ way down.
 | Liquidation distance < 20% | No new risk on that market |
 | 3 rate-limit answers (429/405/23000) in 10 min | Halt until `resume`; every 429 backs off 60 s |
 | Error 52002 (Standard trading limit) | Halt new quotes; reduce-only exits allowed |
-| Account WebSocket down or REST reconcile > 2 min old | Pull all quotes |
+| Account WebSocket down (no answer to a ping within 60 s) or REST reconcile > 2 min old | Pull all quotes |
+| A send with no answer in 10 s, or HTTP 5xx | Outcome unknown: the order stays pending, the nonce is re-read, reconcile settles it |
 | Clock > 20 s off the exchange's | Refuse to start (order expiries would be wrong) |
 | 5 consecutive engine errors | Pause |
 
