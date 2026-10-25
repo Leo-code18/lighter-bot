@@ -251,3 +251,14 @@ async def test_txflow_selftest_refuses_real_money_and_lighter_envs(cfg):
     for env in ("txflow", "testnet"):
         cfg["env"] = env
         assert await run_txflow_selftest(cfg, factory=lambda c: None) == 2
+
+
+@pytest.mark.asyncio
+async def test_unsettled_while_an_outcome_is_unknown_until_reconcile(ex, clock):
+    import asyncio
+    assert not ex.unsettled("BTC")
+    ex.venue.script = [asyncio.TimeoutError()]
+    await ex.submit([place(7)])
+    assert ex.unsettled("BTC") and not ex.unsettled("ETH")
+    await ex.reconcile()
+    assert not ex.unsettled("BTC")

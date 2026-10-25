@@ -139,6 +139,7 @@ class TxFlowExchange(Exchange):
         self._reconnected_at = 0.0
         self._last_rx_wall = 0.0
         self._warned: set = set()
+        self._unsettled: dict[str, bool] = {}          # sym -> a send's outcome is unknown until reconcile
         self._ws_connected = False
         self._ws_up = asyncio.Event()
         self._ws_task: asyncio.Task | None = None
@@ -274,6 +275,12 @@ class TxFlowExchange(Exchange):
         """False (quotes pulled) when the account stream is down, equity is older than 2 minutes, or the
         venue refused the agent/account."""
         return self._ws_connected and self.clock() - self._rest_at < 120 and self.fatal is None
+
+    def unsettled(self, sym: str) -> bool:
+        """True while the venue's state for `sym` is not known: a send with an unknown outcome that no
+        reconcile has settled yet, or a modify the venue has not confirmed (both prices still counted)."""
+        return bool(self._unsettled.get(sym)) or any(o.alt is not None for o in self.orders.values()
+                                                     if o.symbol == sym)
 
     # ------------------------------------------------------------------ requests
     def _next_nonce(self) -> int:
@@ -525,6 +532,9 @@ class TxFlowExchange(Exchange):
                 r = OpResult(True, "accepted")
             elif res == "unknown":
                 self._keep_alt(part)
+                for a in part:
+                    syms = list(self.specs) if isinstance(a.op, CancelAll) and a.op.symbol is None else [a.op.symbol]
+                    self._unsettled.update({s: True for s in syms})
                 self.errors += 1
                 log.warning("txflow %s outcome unknown (%s): reconcile will settle it", kind, detail)
                 r = OpResult(True, "unknown-outcome")
@@ -805,6 +815,7 @@ class TxFlowExchange(Exchange):
     async def reconcile(self) -> None:
         """REST cross-check: equity and positions, ghost/orphan orders, and fills missed while the account
         WebSocket was down."""
+        settling = {s for s, v in self._unsettled.items() if v}       # unknown before these reads started
         st = await self._info({"type": "clearinghouseState", "user": self.creds.account, "accountType": "perp"})
         if st:
             self._ingest_state(st)
@@ -847,6 +858,8 @@ class TxFlowExchange(Exchange):
                 self._drop(cid)
             elif lo.status == "pending" and now - lo.created > 30:
                 self._drop(cid)
+        for s in settling:
+            self._unsettled.pop(s, None)                  # the venue's books and positions were read after it
         if orphans:
             log.warning("orphan order(s) %s on TxFlow: cancelling", orphans)
             ops = [self._approve(Cancel(self.orders[c].symbol, c)) for c in orphans]
