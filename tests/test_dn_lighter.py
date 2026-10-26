@@ -597,3 +597,25 @@ def test_a5_l5_the_activity_floor_respects_the_reentry_cooldown(tmp_path, clock)
     ctl._activity(clock())
     assert ctl.plans["SOL"].dir == 0                                 # SOL waits; a slice may go to ETH instead
     assert all(r["to"] != "SOL" for r in records(tmp_path, "activity"))
+
+
+async def test_a7_an_urgent_re_trim_needs_a_worse_reading_inside_recheck(tmp_path, clock):
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock)
+    await open_btc(ctl, clock, txf, hlf)
+    ld = [1.2]                                                       # T is 3% (cold): ratio 0.4, urgent
+    hl_ex.liq_distance_pct = lambda s: ld[0] if s == "BTC" and hl_ex.pos_units(s) else None
+    ctl._delever_at, ctl._delever_last_ratio = clock.t - 5, 0.4      # a trim finished 5 s ago at that reading
+    ctl._delever_guard(clock.t)
+    assert ctl.delever is None                                       # same (stale) reading: wait for recheck_s
+    ld[0] = 0.9                                                      # worse: act at once
+    ctl._delever_guard(clock.t)
+    assert ctl.delever and ctl.delever["urgent"]
+
+
+async def test_a7_nothing_tradable_under_t_starts_no_trim(tmp_path, clock):
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock)
+    tx_ex.pos_units = lambda s: 0.0001 if s == "BTC" else 0.0       # $8: under one minimum order
+    hl_ex.pos_units = lambda s: -0.0001 if s == "BTC" else 0.0
+    hl_ex.liq_distance_pct = lambda s: 0.5 if s == "BTC" else None
+    ctl._delever_guard(clock.t)
+    assert ctl.delever is None and ctl.ledger.delever_events == 0

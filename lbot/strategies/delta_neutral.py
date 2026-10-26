@@ -608,7 +608,7 @@ class PairController:
         self._depth_at = 0.0
         self._budget_skip_said = 0.0
         self.hedge_fail: dict[str, tuple[int, float]] = {}   # sym -> (venue refusals in a row, retry not before)
-        self._delever_last_ld = 1e9                      # worst distance when the last trim finished
+        self._delever_last_ratio = 1e9                   # worst distance / T when the last trim finished
         self._down_trim_said = 0.0
         self._calendar_said = 0.0
         self.planner = Planner(cfg)
@@ -835,6 +835,11 @@ class PairController:
         sp = leg.specs[sym]
         mid = mid or leg.mid(sym) or 0.0
         return max(float(self.d["hedge"]["min_usd"]), sp.min_quote, 1.05 * sp.min_base * mid)
+
+    def venue_min_usd(self, leg: Leg, sym: str) -> float:
+        """The venue's own minimum order, USD, without our padding: below it a position is dust no venue trades."""
+        sp = leg.specs[sym]
+        return max(sp.min_quote, sp.min_base * (leg.mid(sym) or 0.0))
 
     def tol(self, sym: str) -> float:
         """Net delta below this is not a naked leg: legging.tolerance_usd, or the hedge venue's minimum order when
@@ -1490,7 +1495,7 @@ class PairController:
                 await self.send(self.hl, [Cancel(s, mk.cid)])   # flattening hedges with IOCs, not resting orders
             for leg in (self.tx, self.hl):
                 u = leg.exchange.pos_units(s)
-                if u and abs(u) * (leg.mid(s) or 0.0) < self.min_usd(leg, s) * 0.95:
+                if u and abs(u) * (leg.mid(s) or 0.0) < self.venue_min_usd(leg, s) * 0.999:
                     continue                             # dust: no venue would take it (audit 6, N3)
                 if u and self.venue_up(leg) and not (leg is self.hl and self.hedge_busy(s)):
                     await self._unwind(leg, s, abs(u), why="risk: flatten (" + (self.pair_risk.paused or "loss halt or outage") + ")")
@@ -1822,8 +1827,8 @@ class PairController:
             return                                       # an unwind on either leg is in flight: wait for it (N2)
         if now - self.hedge_at[sym] < self.d["hedge"]["retry_s"] and self.hedge_cid[sym] is not None:
             return
-        if self.naked_since.get(sym) is None:
-            self.hedge_fail.pop(sym, None)               # hedged (or never naked): any old back-off is over
+        if self.naked_usd(sym) < self.venue_min_usd(self.hl, sym):
+            self.hedge_fail.pop(sym, None)               # nothing hedgeable left: any old back-off is over
         sp = self.hl.specs[sym]
         bk = self.hl.book(sym)
         mid = bk.mid
@@ -1971,7 +1976,7 @@ class PairController:
         mn = sp.floor_sz(self.min_usd(leg, sym, mid) / px) + sp.step       # the venue's minimum, rounded up
         if size < mn:
             size = min(sp.floor_sz(abs(pos)), mn)                            # never more than the position
-        if size <= 0 or size * px < self.min_usd(leg, sym, mid) * 0.95:
+        if size <= 0 or size * px < self.venue_min_usd(leg, sym) * 0.999:
             return             # dust under the venue's minimum: it would be refused on every tick (audit 6, N3)
         cid = self.next_cid()
         why = why or ("delever (taker)" if self.delever and self.delever["urgent"] else "risk: unwind")
@@ -2023,6 +2028,7 @@ class PairController:
                 self.journal.write("delever_stalled", after_s=round(now - dv["t"], 1))
                 self.delever = None
                 self._delever_at = now
+                self._delever_last_ratio = 1e9
                 return
             if done:
                 cost = self._cost_so_far() - dv["cost0"]
@@ -2033,7 +2039,7 @@ class PairController:
                 log.warning("deleverage done in %.0f s (cost $%.2f)", now - dv["t"], cost)
                 self.delever = None
                 self._delever_at = now
-                self._delever_last_ld = worst[3] if worst is not None else 1e9
+                self._delever_last_ratio = worst[0] if worst is not None else 1e9
                 self.save_state()
             else:
                 if worst is not None and worst[0] < 1.0:     # still under T: deepen when a bigger cut is needed (L2)
@@ -2054,9 +2060,10 @@ class PairController:
                                        threshold_pct=round(worst[4], 3))
                 return
         if worst is None or worst[0] >= 1.0:
+            self._delever_last_ratio = 1e9               # recovered: the next breach is judged afresh
             return
         if now - self._delever_at < dl["recheck_s"] and (
-                worst[0] >= dl["urgent_frac"] or worst[3] >= self._delever_last_ld - 1e-9):
+                worst[0] >= dl["urgent_frac"] or worst[0] >= self._delever_last_ratio - 1e-9):
             return     # let the venue re-price margin; urgent only on a reading that got worse since (audit 6)
         if not any(abs(self.tx.exchange.pos_units(s)) * (self.tx.mid(s) or 0.0) >= self._trim_min_usd(s)
                    for s in self.markets):

@@ -103,7 +103,8 @@ The 25 Oct cost-per-point table (Hyperliquid hedge, `daily` turnover about $0.66
 
 | Risk | Handling (config key) |
 |---|---|
-| Legging: TxFlow fills, the hedge fails or slips | Maker hedge first; IOC within 5 bps of the Lighter touch, sliced to $300. Naked above $15 for 30 s, or a 15 bps adverse move: reduce-only IOC on the naked leg (net of a younger hedge IOC in flight; a resting maker hedge is cancelled first, and one stuck 'cancelling' over 3 s is treated as gone), then no entries for 5 min (`dn.legging`). No entries while the Lighter spread is above 6 bps |
+| Legging: TxFlow fills, the hedge fails or slips | Maker hedge first; IOC within 5 bps of the Lighter touch, sliced to $300. Naked above max($15, the hedge venue's minimum order: about $17 on Lighter BTC at $80k) for 30 s, or a 15 bps
+adverse move: reduce-only IOC on the naked leg (net of a younger hedge IOC in flight; a resting maker hedge is cancelled first, and one stuck 'cancelling' over 3 s is treated as gone), then no entries for 5 min (`dn.legging`). No entries while the Lighter spread is above 6 bps |
 | A hedge send's outcome is unknown | Lighter: the order stays pending and the nonce is re-read; the account websocket and a REST reconcile settle it; a maker hedge the adapter still tracks counts as resting. Stuck cancels are re-sent on both venues |
 | Either leg near liquidation | Section 2 (auto-deleverage), collateral alert |
 | Out of Lighter request budget | Routine sends wait; urgent sends use the reserve; a 429 blocks the whole budget for the venue's cooldown and counts toward the rate halt |

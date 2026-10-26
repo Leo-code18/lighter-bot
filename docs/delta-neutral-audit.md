@@ -161,3 +161,20 @@ VERIFIED; 3 and 5 PLAUSIBLE-RISK (N1-N3). Fixes in 2ff3dc4; tests `test_a5_a6_*`
 Accepted: an alert stays up while a leg's equity reads <= 0 (it is the moment it matters); a 1 s budget wait plus the
 adapter's nonce read can still outlive the 2 s approval age, in which case the adapter refuses it as stale and the
 next tick re-sends.
+
+---
+
+# Audit 7 (fresh-context Sonnet, read-only, commit c49cd8c, 26 Oct 2026): PASS
+
+Audit 6's N1, N2, N3 FIXED (N1: IOC escalation at 15.25 s with a starved budget, no flatten; N2: lost cancels
+re-sent under STOP on the real adapter against a fake venue; N3: 0 dust submits). All six invariants VERIFIED. No
+HIGH or MED. LOW fixes after the audit (tests `test_a7_*`):
+
+| # | Finding | Fix / decision |
+|---|---|---|
+| N-A | The back-off was reset whenever the residual was under the naked tolerance, so a refused but hedgeable residual (ETH/SOL $11-15) retried every 0.25 s | Reset only when nothing hedgeable is left (net under the venue's own minimum) |
+| N-B | The urgent re-trigger compared absolute distances across markets and was never reset | Compares distance / T; forgotten on a stall or a recovery |
+| N-C | Dust skips used the padded minimum, so an exact-minimum lot was skipped | Dust = under the venue's own minimum (no padding) |
+| N-D | Lost cancels under STOP can take about 60 s to clear at a nearly spent budget | Accepted: bounded by the venue's 60 s cooldown |
+| N-E | A dirty-nonce urgent send at 59/60 leaves no budget for the adapter's nonce read; it is retried next tick | Accepted |
+| LOW-4 | The naked tolerance grows with price (max($15, venue minimum)) | Accepted; design note section 6 says so |
