@@ -1,0 +1,8 @@
+# Paper matrix (25 Oct 2026): TxFlow + Lighter-RH, $250 a leg, 20x on both legs. Everything else = defaults.
+mode: paper
+env: txflow
+capital_usd: 250
+dn:
+  hedge_env: rh
+  hedge_capital_usd: 250
+  leverage: {txflow: 20, hedge: 20}

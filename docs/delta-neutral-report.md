@@ -1,7 +1,7 @@
 # Pair bot report: TxFlow + Lighter-RH, $250 + $250
 
-Status 26 Oct 2026, 13:40 SGT. Sections 1-3 are final; section 4 has the interim (12.6 h) results and is completed when the paper matrix reaches 24 h and 72 h
-(about 00:55 SGT on 29 Oct). Tags: **C** = measured or read today; **E** = estimate.
+Status 27 Oct 2026, 01:50 SGT. Sections 1-3 are final; section 4 has the 24 h results (two paper bugs found and fixed; matrix restarted on 29e1ef1) and is completed after the clean 24 h and 72 h
+(28 Oct 01:45 and 30 Oct 01:45 SGT). Tags: **C** = measured or read today; **E** = estimate.
 
 ## 1. Is anything net-positive before points?
 
@@ -89,15 +89,38 @@ Lighter (2.4% maintenance) against T of about 2-3%.
 | Net P&L includes the basis mark | The pair is long TxFlow at a ~12 bps discount; equity moves with the basis around its average (a mark, not a cost) |
 | Points per $ | TxFlow points scale with held notional (OI is the main input at these volumes): 20x earns about 4x the 5x estimate for the same collateral, at about 4x the entry cost and 5.9% vs 32.5% distance to liquidation |
 
-### 24 h and 72 h (to fill in)
+### 24 h (26 Oct 00:54 to 27 Oct 01:31 SGT; LIT from 13:44, 11.8 h) - two bugs found, both fixed in 29e1ef1
 
-| Run | Avg notional per leg | OI per $ | TxFlow volume | Funding $/day | Fees + legging $/day | Net cost $/day | Net P&L | Trims (taker), cost | Worst liq % | Points/week (E) | $ per point (E) |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| 5x | | | | | | | | | | | |
-| 10x | | | | | | | | | | | |
-| 20x | | | | | | | | | | | |
-| 10x + floor | | | | | | | | | | | |
-| 10x, IOC hedges | | | | | | | | | | | |
+`tools\dn_matrix.py` on `backtest-data\dn-pair-2026-10-26\paper-*-24h` (journals, summaries and configs committed).
+
+| Run | Hours | Avg notional per leg | OI per $ | TxFlow volume | Funding $/day | Fees + legging $/day | Net P&L | Max inventory | Worst drawdown | Worst liq % (tx / hl) | TxFlow points/week (E) | $ per point (E) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 5x | 24.7 | $526 | 1.05 | $710 | +0.03 | 0.30 | -$0.43 | $709 | -$2.08 | 32.9 / 31.0 | 5 | $0.36 |
+| 10x | 24.7 | $916 | 1.83 | $2,857 | +0.06 | 1.24 | -$2.08 * | $1,422 | -$4.12 | 15.3 / 13.5 | 19 | $0.43 |
+| 20x | 24.7 | $1,368 | 2.74 | $5,672 | +0.10 | 10.21 * | -$12.80 * | $2,840 | -$12.80 | 6.3 / 5.8 | 36 | $1.96 * |
+| 10x + floor | 24.7 | $659 | 1.32 | $1,407 | +0.04 | 0.63 | -$0.80 | $1,409 | -$1.50 | 16.4 / 14.7 | 9 | $0.47 |
+| 10x, IOC hedges | 12.1 | $0 | 0 | $0 | 0 | 0 | $0 | $0 | $0 | - | 0 | - |
+| LIT 2x, guard off | 11.8 | $230 | 0.46 | $492 | +0.00 | 0.40 | **+$0.08** | $473 | -$0.47 | 47.7 / 39.8 | 5 | - |
+| LIT 3x, guard off | 11.8 | $136 | 0.27 | $1,413 | +0.00 | 1.57 * | -$0.77 * | $712 | -$1.18 | 33.1 / 21.8 | 16 | $0.69 * |
+| LIT 5x, guard off | 11.8 | $197 | 0.39 | $2,356 | +0.00 | 2.76 * | -$1.47 * | $1,185 | -$1.47 | 19.1 / 8.1 | 26 | $0.74 * |
+| LIT 3x / 5x, guard on | 11.8 | $11 ** | 0.02 | $22 | 0 | 0.03 | $0.00 | $22 | -$0.03 | - | 0 | - |
+
+\* includes a FALSE daily-loss halt and its taker flatten. \** blocked by the second bug. No auto-deleverage trim
+fired in any run.
+
+| What happened | |
+|---|---|
+| Bug 1: false loss halts (4 runs) | 10x at 23:21, 20x at 19:25, LIT 3x at 22:02 and LIT 5x at 21:50 halted on "daily loss -$10 to -21" in the very minute TxFlow's market-data feed reconnected: with TxFlow's book gone, the paper venue dropped that leg's unrealized P&L while the hedge leg kept its (opposite) one, and the hedged pair read as a loss. The halt flattened both legs with IOCs (20x: about $9 of fees and slippage) and kept them flat. Fix (29e1ef1): the loss check uses equity only while every held market has a fresh book on both legs, and a loss must hold 20 s (`dn.loss_confirm_s`) before halting. The same rule protects live, where a glitching mark must never flatten a hedged pair |
+| Bug 2: guard-on LIT runs barely entered | Their first fill was 7 LIT ($22); the paper venue reports a position that small as 100% from liquidation, the entry projection inferred an impossible maintenance from it and refused every further entry (`liq-headroom`). The guard itself never fired (0 trips). So there is no guard on/off comparison yet. Fix (29e1ef1): a venue distance of 50% or more is not used to infer maintenance |
+| BTC/ETH/SOL | Every run entered SOL only (long TxFlow / short Lighter) at 06:55 SGT, after the 6 h confirmation. Carry since then 0.0003-0.0006 %/h: +$0.03-0.10 a day against a one-off entry of $0.6-1.2 per $1,000 (taker share 58-75%, legging 2.5-3.4 bps). Net negative before points at every leverage; it would take about 10-20 days of holding at that carry to pay back an entry |
+| IOC-hedge A/B | Started 13:30 SGT, after which no market's carry cleared the entry bar: no data yet |
+| Activity floor ($20k/week, 10x) | 4 carry-backed moves (grew SOL), 3 shortfalls (nothing else paid): the floor cannot be met with carry-backed trades when only one market pays |
+| LIT | Entered short TxFlow / long Lighter at 19:44-19:47 on the carry EMA. Lighter's LIT funding had already turned from -0.0031 to +0.0012 %/h, so the carry actually paid since entry is about +0.00005 %/h; the 12 h EMA (slow on purpose, audit 4) still read -0.0019. LIT 2x's +$0.08 is the basis mark, not carry. LIT funding swings far more than the majors': a carry signal on it needs the realized hourly funding, not one snapshot |
+| Net positive before points? | No configuration, on the evidence so far (LIT 2x's +$0.08 is a mark) |
+| Cost per TxFlow point (E) | $0.36-0.47 on the clean BTC/ETH/SOL runs (5x, 10x-floor; 10x before its halt), dominated by the one-off entry; it falls with every day a position is held at a carry that covers its fees |
+
+The matrix restarted on 29e1ef1 at 01:41-01:45 SGT 27 Oct (all ten runs; earlier journals archived). Clean 24 h
+tables after 01:45 SGT 28 Oct; the runs end about 01:45 SGT 30 Oct.
 
 ## 5. LIT (Jenson's ask, 26 Oct): TxFlow LIT-USDC vs Lighter-RH LIT
 
