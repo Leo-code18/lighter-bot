@@ -1,0 +1,55 @@
+grid 4321 hours, 1486 venue-coin series
+390 coins on 2+ of ['hl', 'lighter', 'dydx', 'extended', 'aster', 'backpack', 'pacifica', 'grvt']
+2740 pair-coin rows -> C:\Users\JensonRadjawali\Downloads\lighter-bot\research\data\results\pair_stats.csv
+venue mean funding APR% on majors (BTC ETH SOL XRP DOGE BNB AVAX LINK):
+  pacifica     7.7  n=8
+  extended     7.2  n=8
+  hl           7.1  n=8
+  backpack     6.7  n=8
+  grvt         6.7  n=8
+  aster        5.7  n=8
+  lighter      5.7  n=8
+  dydx         0.7  n=8
+
+TOP 40 by net %/month on one leg's notional (while trading under the no-lookahead rule, fees+default slippage):
+coin | a | b | valid_days | mean_spread_apr_pct | cost_rt_bps | halflife_h | pct_hours_beats_cost_168h | trades | pct_time_in_mkt | net_pct_per_month | net_apr_on_inmarket_pct | top_trade_share_of_net
+PRL | extended | lighter | 27.1 | -300.82 | 44.1 | 1.2 | 96.2 | 1 | 81.0 | 16.439 | 243.82 | 1.0
+PRL | aster | lighter | 27.1 | -303.33 | 82.3 | 1.2 | 93.4 | 1 | 81.0 | 16.166 | 239.77 | 1.0
+UNITREE | hl | lighter | 82.0 | -49.12 | 39.3 | 3.7 | 72.2 | 7 | 74.8 | 4.53 | 72.68 | 0.47
+ALGO | dydx | extended | 97.1 | 62.29 | 62.5 | 1.3 | 64.6 | 6 | 90.9 | 3.631 | 47.94 | 0.99
+LA | aster | grvt | 180.0 | -46.33 | 53.1 | 1.0 | 46.7 | 13 | 85.1 | 3.462 | 48.86 | 0.46
+SAGA | extended | hl | 97.2 | -53.31 | 50.3 | 4.4 | 30.9 | 6 | 44.0 | 2.967 | 81.06 | 0.83
+ANSEM | aster | hl | 62.1 | -153.31 | 770.8 | 1.1 | 6.9 | 2 | 70.0 | 2.688 | 46.11 | 0.69
+PIPPIN | aster | lighter | 41.9 | 41.1 | 32.9 | 0.5 | 84.9 | 1 | 89.7 | 2.664 | 35.67 | 1.0
+B | aster | extended | 97.2 | 19.22 | 81.0 | 2.3 | 45.1 | 2 | 91.5 | 2.65 | 34.78 | 0.82
+SKR | backpack | hl | 180.0 | 18.34 | 34.4 | 4.1 | 78.4 | 18 | 87.3 | 2.339 | 32.15 | 0.43
+ONDO | dydx | grvt | 180.0 | 48.55 | 89.7 | 4.2 | 28.0 | 10 | 65.5 | 2.263 | 41.5 | 0.78
+ONDO | dydx | lighter | 179.8 | 43.32 | 79.9 | 4.0 | 29.5 | 9 | 54.7 | 2.148 | 47.12 | 0.8
+SKR | backpack | lighter | 179.8 | 15.27 | 55.2 | 1.9 | 64.4 | 20 | 85.8 | 2.099 | 29.37 | 0.41
+SKR | aster | backpack | 180.0 | -17.75 | 43.0 | 4.3 | 72.0 | 23 | 85.0 | 2.017 | 28.49 | 0.45
+AAOI | aster | lighter | 123.8 | -34.41 | 120.0 | 32.9 | 1.9 | 3 | 9.1 | 1.868 | 246.02 | 1.31
+OP | aster | backpack | 180.0 | 28.54 | 71.3 | 2.3 | 37.5 | 4 | 87.0 | 1.768 | 24.4 | 0.8
+TTWO | hl | lighter | 53.1 | 46.82 | 54.3 | 0.8 | 64.8 | 6 | 84.6 | 1.764 | 25.03 | 1.61
+ANSEM | hl | lighter | 62.0 | 122.28 | 617.0 | 0.9 | 8.8 | 2 | 61.4 | 1.729 | 33.8 | 0.9
+STABLE | backpack | extended | 52.0 | 43.64 | 28.9 | 1.5 | 86.5 | 12 | 85.1 | 1.717 | 24.23 | 1.16
+TTWO | extended | hl | 53.2 | -48.7 | 55.1 | 0.8 | 67.4 | 7 | 86.4 | 1.597 | 22.2 | 1.78
+UNITREE | extended | hl | 67.4 | 12.59 | 26.8 | 2.2 | 86.6 | 12 | 81.0 | 1.564 | 23.19 | 0.59
+SEI | aster | dydx | 180.0 | -17.21 | 86.9 | 6.3 | 15.5 | 8 | 82.7 | 1.481 | 21.51 | 1.27
+ONDO | aster | dydx | 180.0 | -43.59 | 91.8 | 4.2 | 26.5 | 12 | 50.4 | 1.476 | 35.15 | 1.19
+OP | backpack | extended | 180.0 | -23.19 | 42.2 | 2.7 | 58.4 | 8 | 89.3 | 1.474 | 19.8 | 0.65
+MAGMA | aster | extended | 48.2 | 24.94 | 50.1 | 3.1 | 41.5 | 1 | 89.2 | 1.473 | 19.83 | 1.0
+ONDO | dydx | hl | 180.0 | 42.03 | 85.5 | 3.9 | 26.4 | 12 | 55.6 | 1.457 | 31.47 | 1.16
+MORPHO | grvt | lighter | 97.2 | -25.27 | 48.9 | 6.5 | 37.0 | 3 | 63.3 | 1.445 | 27.39 | 0.57
+XMR | dydx | grvt | 180.0 | 47.62 | 75.6 | 2.1 | 50.9 | 25 | 84.5 | 1.367 | 19.42 | 0.75
+ENA | dydx | extended | 180.0 | 21.73 | 99.0 | 6.6 | 13.4 | 4 | 25.1 | 1.344 | 64.34 | 0.98
+BTW | aster | extended | 67.4 | -31.86 | 116.8 | 0.6 | 14.3 | 2 | 90.5 | 1.316 | 17.46 | 1.19
+EWZ | extended | grvt | 22.4 | 20.99 | 48.7 | 3.4 | 38.1 | 2 | 59.7 | 1.309 | 26.34 | 1.4
+POL | extended | hl | 97.1 | -22.73 | 24.3 | 0.8 | 48.9 | 3 | 87.4 | 1.308 | 17.96 | 0.57
+SEI | dydx | extended | 180.0 | 27.3 | 74.7 | 5.8 | 18.9 | 9 | 44.6 | 1.297 | 34.9 | 1.61
+AAOI | grvt | lighter | 123.8 | -22.9 | 114.7 | 32.1 | 5.7 | 6 | 37.0 | 1.289 | 41.82 | 1.8
+SEI | aster | backpack | 180.0 | 21.91 | 35.6 | 4.4 | 40.7 | 8 | 86.3 | 1.287 | 17.9 | 0.56
+POL | dydx | extended | 97.1 | 33.53 | 75.9 | 1.6 | 25.2 | 5 | 48.0 | 1.272 | 31.8 | 0.94
+OP | backpack | grvt | 180.0 | -24.67 | 30.3 | 2.4 | 63.7 | 15 | 91.4 | 1.24 | 16.29 | 0.79
+HEMI | aster | extended | 56.0 | 19.67 | 58.9 | 2.7 | 18.7 | 1 | 33.3 | 1.201 | 43.34 | 1.0
+BONK | backpack | extended | 180.0 | -17.76 | 40.5 | 3.9 | 46.0 | 14 | 82.9 | 1.184 | 17.15 | 0.69
+AITO | backpack | extended | 180.0 | -28.91 | 37.4 | 2.6 | 50.3 | 28 | 66.6 | 1.177 | 21.2 | 1.63

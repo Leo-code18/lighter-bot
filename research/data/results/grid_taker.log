@@ -1,0 +1,22 @@
+198 engine runs
+0 aster+backpack:cost168 OOS|cost168 0.97
+10 aster+lighter:cost168 OOS|cost168 0.31
+20 backpack+hl:cost168 OOS|cost168 -0.34
+30 dydx+hl:cost168 OOS|cost168 0.27
+40 extended+lighter:cost168 OOS|cost168 0.06
+50 hl+lighter:cost168 OOS|cost168 -0.6
+60 aster+extended:lvl168_20 OOS|lvl168_20 -0.15
+70 backpack+dydx:lvl168_20 OOS|lvl168_20 2.31
+80 backpack+pacifica:lvl168_20 OOS|lvl168_20 -1.54
+90 dydx+pacifica:lvl168_20 OOS|lvl168_20 4.57
+100 grvt+hl:lvl168_20 OOS|lvl168_20 -1.53
+110 lighter+pacifica:lvl168_20 OOS|lvl168_20 -0.56
+120 aster+hl:lvl336_40 OOS|lvl336_40 0.81
+130 backpack+grvt:lvl336_40 OOS|lvl336_40 0.24
+140 dydx+grvt:lvl336_40 OOS|lvl336_40 4.46
+150 extended+hl:lvl336_40 OOS|lvl336_40 0.0
+160 grvt+pacifica:lvl336_40 OOS|lvl336_40 -0.02
+170 aster+grvt:lvl336_80 OOS|lvl336_80 2.64
+180 backpack+pacifica:lvl336_80 OOS|lvl336_80 0.0
+190 dydx+pacifica:lvl336_80 OOS|lvl336_80 1.47
+saved C:\Users\JensonRadjawali\Downloads\lighter-bot\research\data\results\grid_taker.csv

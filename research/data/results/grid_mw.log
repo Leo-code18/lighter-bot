@@ -1,0 +1,23 @@
+204 engine runs
+0 aster+backpack:cost168 OOS|cost168 1.61
+10 aster+lighter:cost168 OOS|cost168 0.9
+20 backpack+hl:cost168 OOS|cost168 -0.34
+30 dydx+hl:cost168 OOS|cost168 0.57
+40 extended+lighter:cost168 OOS|cost168 0.71
+50 hl+lighter:cost168 OOS|cost168 -0.04
+60 aster+extended:lvl168_20 OOS|lvl168_20 0.74
+70 backpack+dydx:lvl168_20 OOS|lvl168_20 6.14
+80 backpack+pacifica:lvl168_20 OOS|lvl168_20 0.3
+90 dydx+pacifica:lvl168_20 OOS|lvl168_20 5.82
+100 grvt+hl:lvl168_20 OOS|lvl168_20 -0.31
+110 lighter+pacifica:lvl168_20 OOS|lvl168_20 -0.06
+120 aster+hl:lvl336_40 OOS|lvl336_40 0.89
+130 backpack+grvt:lvl336_40 OOS|lvl336_40 0.47
+140 dydx+grvt:lvl336_40 OOS|lvl336_40 5.65
+150 extended+hl:lvl336_40 OOS|lvl336_40 0.0
+160 grvt+pacifica:lvl336_40 OOS|lvl336_40 0.05
+170 aster+dydx:lvl336_80 OOS|lvl336_80 4.16
+180 backpack+hl:lvl336_80 OOS|lvl336_80 0.3
+190 dydx+hl:lvl336_80 OOS|lvl336_80 3.57
+200 hl+lighter:lvl336_80 OOS|lvl336_80 0.0
+saved C:\Users\JensonRadjawali\Downloads\lighter-bot\research\data\results\grid_mw.csv

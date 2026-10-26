@@ -1,0 +1,1858 @@
+[
+ {
+  "week": "Oct 26th - Nov 2nd",
+  "pool_lit": 22000.0,
+  "weight_points": 540.0,
+  "n_assets": 33,
+  "lit_per_weight": 40.74074074074074,
+  "assets": {
+   "US100": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1018.52
+   },
+   "US500": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1018.52
+   },
+   "WTI": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1018.52
+   },
+   "SKHYNIX": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1018.52
+   },
+   "BRENT": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1018.52
+   },
+   "XAG": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "ANTHROPIC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "OPENAI": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "MU": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "SNDK": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "SPCX": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "ZEC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "HYPE": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "SOL": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "STABLECOINX": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 814.81
+   },
+   "LIT_USDC": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 814.81
+   },
+   "CBRS": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 611.11
+   },
+   "SOXL": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 611.11
+   },
+   "PRL": {
+    "weight": 15.0,
+    "type": "Short Term",
+    "lit": 611.11
+   },
+   "DRV": {
+    "weight": 15.0,
+    "type": "Short Term",
+    "lit": 611.11
+   },
+   "SAMSUNG": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 611.11
+   },
+   "CRCL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "DRAM": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "INTC": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "NVDA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "TSLA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "GOOGL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "AAPL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "META": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "HOOD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "AMD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "COIN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "AMZN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   }
+  },
+  "lit_usd_at_week_end": 3.1700976403203756,
+  "pool_usd": 69742.14808704826
+ },
+ {
+  "week": "Oct 19th - Oct 26th",
+  "pool_lit": 22000.0,
+  "weight_points": 540.0,
+  "n_assets": 33,
+  "lit_per_weight": 40.74074074074074,
+  "assets": {
+   "US100": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1018.52
+   },
+   "US500": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1018.52
+   },
+   "WTI": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1018.52
+   },
+   "SKHYNIX": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1018.52
+   },
+   "BRENT": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1018.52
+   },
+   "XAG": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "ANTHROPIC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "OPENAI": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "MU": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "SNDK": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "SPCX": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "ZEC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "HYPE": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "SOL": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 814.81
+   },
+   "STABLECOINX": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 814.81
+   },
+   "LIT_USDC": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 814.81
+   },
+   "CBRS": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 611.11
+   },
+   "SOXL": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 611.11
+   },
+   "PRL": {
+    "weight": 15.0,
+    "type": "Short Term",
+    "lit": 611.11
+   },
+   "DRV": {
+    "weight": 15.0,
+    "type": "Short Term",
+    "lit": 611.11
+   },
+   "SAMSUNG": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 611.11
+   },
+   "CRCL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "DRAM": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "INTC": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "NVDA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "TSLA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "GOOGL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "AAPL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "META": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "HOOD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "AMD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "COIN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   },
+   "AMZN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 407.41
+   }
+  },
+  "lit_usd_at_week_end": 3.1700976403203756,
+  "pool_usd": 69742.14808704826
+ },
+ {
+  "week": "Oct 12th - Oct 19th",
+  "pool_lit": 25000.0,
+  "weight_points": 540.0,
+  "n_assets": 33,
+  "lit_per_weight": 46.2962962962963,
+  "assets": {
+   "US100": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1157.41
+   },
+   "US500": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1157.41
+   },
+   "WTI": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1157.41
+   },
+   "SKHYNIX": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1157.41
+   },
+   "BRENT": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1157.41
+   },
+   "XAG": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 925.93
+   },
+   "ANTHROPIC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 925.93
+   },
+   "OPENAI": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 925.93
+   },
+   "MU": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 925.93
+   },
+   "SNDK": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 925.93
+   },
+   "SPCX": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 925.93
+   },
+   "ZEC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 925.93
+   },
+   "HYPE": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 925.93
+   },
+   "SOL": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 925.93
+   },
+   "STABLECOINX": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 925.93
+   },
+   "LIT_USDC": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 925.93
+   },
+   "CBRS": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 694.44
+   },
+   "SOXL": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 694.44
+   },
+   "PRL": {
+    "weight": 15.0,
+    "type": "Short Term",
+    "lit": 694.44
+   },
+   "DRV": {
+    "weight": 15.0,
+    "type": "Short Term",
+    "lit": 694.44
+   },
+   "SAMSUNG": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 694.44
+   },
+   "CRCL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 462.96
+   },
+   "DRAM": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 462.96
+   },
+   "INTC": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 462.96
+   },
+   "NVDA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 462.96
+   },
+   "TSLA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 462.96
+   },
+   "GOOGL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 462.96
+   },
+   "AAPL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 462.96
+   },
+   "META": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 462.96
+   },
+   "HOOD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 462.96
+   },
+   "AMD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 462.96
+   },
+   "COIN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 462.96
+   },
+   "AMZN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 462.96
+   }
+  },
+  "paid": {
+   "wallets": 105,
+   "total_lit": 23112.3,
+   "top1": 11122.0,
+   "top1_share": 0.4812154215653909,
+   "top5_share": 0.7527590275485228,
+   "top10_share": 0.8751180647888506,
+   "median": 11.3,
+   "mean": 220.11723809523812,
+   "p25": 2.69,
+   "min": 1.06,
+   "n_under_10": 52,
+   "n_over_100": 23,
+   "per_asset": {
+    "SOL": {
+     "wallets": 43,
+     "total": 915.1,
+     "median": 6.59
+    },
+    "HYPE": {
+     "wallets": 41,
+     "total": 923.4,
+     "median": 3.52
+    },
+    "ZEC": {
+     "wallets": 37,
+     "total": 919.9,
+     "median": 7.19
+    },
+    "LIT_USDC": {
+     "wallets": 15,
+     "total": 919.5,
+     "median": 5.05
+    }
+   },
+   "median_usd": 34.986465215616185,
+   "mean_usd": 681.5154065465977
+  },
+  "lit_usd_at_week_end": 3.0961473642138215,
+  "pool_usd": 77403.68410534554
+ },
+ {
+  "week": "Oct 5th - Oct 12th",
+  "pool_lit": 26000.0,
+  "weight_points": 520.0,
+  "n_assets": 32,
+  "lit_per_weight": 50.0,
+  "assets": {
+   "US100": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1250.0
+   },
+   "US500": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1250.0
+   },
+   "WTI": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1250.0
+   },
+   "SKHYNIX": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1250.0
+   },
+   "BRENT": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1000.0
+   },
+   "XAG": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1000.0
+   },
+   "ANTHROPIC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1000.0
+   },
+   "OPENAI": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1000.0
+   },
+   "MU": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1000.0
+   },
+   "SNDK": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1000.0
+   },
+   "SPCX": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1000.0
+   },
+   "ZEC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1000.0
+   },
+   "HYPE": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1000.0
+   },
+   "SOL": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1000.0
+   },
+   "STABLECOINX": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 1000.0
+   },
+   "LIT_USDC": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 1000.0
+   },
+   "CBRS": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 750.0
+   },
+   "SOXL": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 750.0
+   },
+   "PRL": {
+    "weight": 15.0,
+    "type": "Short Term",
+    "lit": 750.0
+   },
+   "SAMSUNG": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 750.0
+   },
+   "CRCL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 500.0
+   },
+   "DRAM": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 500.0
+   },
+   "INTC": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 500.0
+   },
+   "NVDA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 500.0
+   },
+   "TSLA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 500.0
+   },
+   "GOOGL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 500.0
+   },
+   "AAPL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 500.0
+   },
+   "META": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 500.0
+   },
+   "HOOD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 500.0
+   },
+   "AMD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 500.0
+   },
+   "COIN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 500.0
+   },
+   "AMZN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 500.0
+   }
+  },
+  "paid": {
+   "wallets": 96,
+   "total_lit": 24649.8,
+   "top1": 11437.0,
+   "top1_share": 0.46397867085547007,
+   "top5_share": 0.743250260447938,
+   "top10_share": 0.8830483281027381,
+   "median": 13.74,
+   "mean": 256.76916666666665,
+   "p25": 2.77,
+   "min": 1.06,
+   "n_under_10": 41,
+   "n_over_100": 22,
+   "per_asset": {
+    "SOL": {
+     "wallets": 40,
+     "total": 989.1,
+     "median": 7.32
+    },
+    "HYPE": {
+     "wallets": 39,
+     "total": 999.0,
+     "median": 3.55
+    },
+    "ZEC": {
+     "wallets": 31,
+     "total": 998.5,
+     "median": 6.99
+    },
+    "LIT_USDC": {
+     "wallets": 13,
+     "total": 993.9,
+     "median": 15.02
+    }
+   },
+   "median_usd": 52.715879808061985,
+   "mean_usd": 985.1391942078773
+  },
+  "lit_usd_at_week_end": 3.8366724751136814,
+  "pool_usd": 99753.48435295571
+ },
+ {
+  "week": "Sep 28th - Oct 5th",
+  "pool_lit": 26000.0,
+  "weight_points": 536.0,
+  "n_assets": 33,
+  "lit_per_weight": 48.507462686567166,
+  "assets": {
+   "US100": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1213.59
+   },
+   "US500": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1213.59
+   },
+   "WTI": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1213.59
+   },
+   "SKHYNIX": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1213.59
+   },
+   "PRL": {
+    "weight": 20.6,
+    "type": "Short Term",
+    "lit": 1000.0
+   },
+   "BRENT": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 970.87
+   },
+   "XAG": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 970.87
+   },
+   "ANTHROPIC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 970.87
+   },
+   "OPENAI": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 970.87
+   },
+   "MU": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 970.87
+   },
+   "SNDK": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 970.87
+   },
+   "SPCX": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 970.87
+   },
+   "PONS": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 970.87
+   },
+   "ZEC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 970.87
+   },
+   "HYPE": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 970.87
+   },
+   "SOL": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 970.87
+   },
+   "STABLECOINX": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 970.87
+   },
+   "SOXL": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 728.16
+   },
+   "SAMSUNG": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 728.16
+   },
+   "CASHCAT": {
+    "weight": 15.0,
+    "type": "Short Term",
+    "lit": 728.16
+   },
+   "AI": {
+    "weight": 10.0,
+    "type": "Short Term",
+    "lit": 485.44
+   },
+   "CRCL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 485.44
+   },
+   "DRAM": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 485.44
+   },
+   "INTC": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 485.44
+   },
+   "NVDA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 485.44
+   },
+   "TSLA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 485.44
+   },
+   "GOOGL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 485.44
+   },
+   "AAPL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 485.44
+   },
+   "META": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 485.44
+   },
+   "HOOD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 485.44
+   },
+   "AMD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 485.44
+   },
+   "COIN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 485.44
+   },
+   "AMZN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 485.44
+   }
+  },
+  "paid": {
+   "wallets": 99,
+   "total_lit": 24635.8,
+   "top1": 10587.0,
+   "top1_share": 0.4297406334442695,
+   "top5_share": 0.7699692195785075,
+   "top10_share": 0.8664548609969479,
+   "median": 16.66,
+   "mean": 248.84636363636363,
+   "p25": 2.86,
+   "min": 1.1,
+   "n_under_10": 42,
+   "n_over_100": 21,
+   "per_asset": {
+    "SOL": {
+     "wallets": 41,
+     "total": 968.6,
+     "median": 7.9
+    },
+    "HYPE": {
+     "wallets": 38,
+     "total": 969.3,
+     "median": 3.92
+    },
+    "ZEC": {
+     "wallets": 30,
+     "total": 967.9,
+     "median": 10.62
+    }
+   },
+   "median_usd": 61.03754240069407,
+   "mean_usd": 911.7029094665714
+  },
+  "lit_usd_at_week_end": 3.6637180312541457,
+  "pool_usd": 95256.6688126078
+ },
+ {
+  "week": "Sep 21st - Sep 28th",
+  "pool_lit": 25000.0,
+  "weight_points": 510.0,
+  "n_assets": 32,
+  "lit_per_weight": 49.01960784313726,
+  "assets": {
+   "US100": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1225.49
+   },
+   "US500": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1225.49
+   },
+   "WTI": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1225.49
+   },
+   "SKHYNIX": {
+    "weight": 25.0,
+    "type": "Long Term",
+    "lit": 1225.49
+   },
+   "BRENT": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 980.39
+   },
+   "XAG": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 980.39
+   },
+   "ANTHROPIC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 980.39
+   },
+   "OPENAI": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 980.39
+   },
+   "MU": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 980.39
+   },
+   "SNDK": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 980.39
+   },
+   "SPCX": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 980.39
+   },
+   "PONS": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 980.39
+   },
+   "ZEC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 980.39
+   },
+   "HYPE": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 980.39
+   },
+   "SOL": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 980.39
+   },
+   "SOXL": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 735.29
+   },
+   "SAMSUNG": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 735.29
+   },
+   "CASHCAT": {
+    "weight": 15.0,
+    "type": "Short Term",
+    "lit": 735.29
+   },
+   "STABLECOINX": {
+    "weight": 15.0,
+    "type": "Short Term",
+    "lit": 735.29
+   },
+   "AI": {
+    "weight": 10.0,
+    "type": "Short Term",
+    "lit": 490.2
+   },
+   "CRCL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 490.2
+   },
+   "DRAM": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 490.2
+   },
+   "INTC": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 490.2
+   },
+   "NVDA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 490.2
+   },
+   "TSLA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 490.2
+   },
+   "GOOGL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 490.2
+   },
+   "AAPL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 490.2
+   },
+   "META": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 490.2
+   },
+   "HOOD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 490.2
+   },
+   "AMD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 490.2
+   },
+   "COIN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 490.2
+   },
+   "AMZN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 490.2
+   }
+  },
+  "paid": {
+   "wallets": 95,
+   "total_lit": 23285.2,
+   "top1": 8802.75,
+   "top1_share": 0.37804072030333447,
+   "top5_share": 0.7672469067248325,
+   "top10_share": 0.8797347154994227,
+   "median": 15.38,
+   "mean": 245.10726315789472,
+   "p25": 4.06,
+   "min": 1.02,
+   "n_under_10": 34,
+   "n_over_100": 19,
+   "per_asset": {
+    "SOL": {
+     "wallets": 39,
+     "total": 976.8,
+     "median": 11.45
+    },
+    "HYPE": {
+     "wallets": 39,
+     "total": 977.8,
+     "median": 5.49
+    },
+    "ZEC": {
+     "wallets": 31,
+     "total": 977.8,
+     "median": 6.75
+    }
+   },
+   "median_usd": 71.6326452129449,
+   "mean_usd": 1141.5917828937183
+  },
+  "lit_usd_at_week_end": 4.657519194599797,
+  "pool_usd": 116437.97986499494
+ },
+ {
+  "week": "Sep 14th - Sep 21st",
+  "pool_lit": 25000.0,
+  "weight_points": 505.0,
+  "n_assets": 30,
+  "lit_per_weight": 49.504950495049506,
+  "assets": {
+   "US100": {
+    "weight": 30.0,
+    "type": "Long Term",
+    "lit": 1485.15
+   },
+   "US500": {
+    "weight": 30.0,
+    "type": "Long Term",
+    "lit": 1485.15
+   },
+   "XAG": {
+    "weight": 30.0,
+    "type": "Long Term",
+    "lit": 1485.15
+   },
+   "SKHYNIX": {
+    "weight": 30.0,
+    "type": "Long Term",
+    "lit": 1485.15
+   },
+   "ANTHROPIC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 990.1
+   },
+   "OPENAI": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 990.1
+   },
+   "MU": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 990.1
+   },
+   "SNDK": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 990.1
+   },
+   "SPCX": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 990.1
+   },
+   "WTI": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 990.1
+   },
+   "BRENT": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 990.1
+   },
+   "PONS": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 990.1
+   },
+   "ZEC": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 990.1
+   },
+   "HYPE": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 990.1
+   },
+   "SOL": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 990.1
+   },
+   "SOXL": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 742.57
+   },
+   "SAMSUNG": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 742.57
+   },
+   "CASHCAT": {
+    "weight": 15.0,
+    "type": "Short Term",
+    "lit": 742.57
+   },
+   "AI": {
+    "weight": 10.0,
+    "type": "Short Term",
+    "lit": 495.05
+   },
+   "DRAM": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 495.05
+   },
+   "INTC": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 495.05
+   },
+   "NVDA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 495.05
+   },
+   "TSLA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 495.05
+   },
+   "GOOGL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 495.05
+   },
+   "AAPL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 495.05
+   },
+   "META": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 495.05
+   },
+   "HOOD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 495.05
+   },
+   "AMD": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 495.05
+   },
+   "COIN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 495.05
+   },
+   "AMZN": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 495.05
+   }
+  },
+  "paid": {
+   "wallets": 93,
+   "total_lit": 23231.2,
+   "top1": 7396.23,
+   "top1_share": 0.3183741727199354,
+   "top5_share": 0.7672553134248049,
+   "top10_share": 0.8767440408931935,
+   "median": 18.59,
+   "mean": 249.7983870967742,
+   "p25": 3.94,
+   "min": 1.02,
+   "n_under_10": 42,
+   "n_over_100": 19,
+   "per_asset": {
+    "SOL": {
+     "wallets": 35,
+     "total": 986.0,
+     "median": 12.6
+    },
+    "HYPE": {
+     "wallets": 35,
+     "total": 986.6,
+     "median": 8.95
+    },
+    "ZEC": {
+     "wallets": 29,
+     "total": 976.0,
+     "median": 5.33
+    }
+   },
+   "median_usd": 88.80440960309102,
+   "mean_usd": 1193.2866210830243
+  },
+  "lit_usd_at_week_end": 4.776998902802099,
+  "pool_usd": 119424.97257005247
+ },
+ {
+  "week": "Sep 7th - Sep 14th",
+  "pool_lit": 25000.0,
+  "weight_points": 420.0,
+  "n_assets": 27,
+  "lit_per_weight": 59.523809523809526,
+  "assets": {
+   "US100": {
+    "weight": 30.0,
+    "type": "Long Term",
+    "lit": 1785.71
+   },
+   "US500": {
+    "weight": 30.0,
+    "type": "Long Term",
+    "lit": 1785.71
+   },
+   "XAG": {
+    "weight": 30.0,
+    "type": "Long Term",
+    "lit": 1785.71
+   },
+   "SKHYNIX": {
+    "weight": 30.0,
+    "type": "Long Term",
+    "lit": 1785.71
+   },
+   "SOXL": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1190.48
+   },
+   "MU": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1190.48
+   },
+   "SNDK": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1190.48
+   },
+   "SPCX": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1190.48
+   },
+   "WTI": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1190.48
+   },
+   "BRENT": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1190.48
+   },
+   "PONS": {
+    "weight": 20.0,
+    "type": "Short Term",
+    "lit": 1190.48
+   },
+   "SAMSUNG": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 892.86
+   },
+   "CASHCAT": {
+    "weight": 15.0,
+    "type": "Short Term",
+    "lit": 892.86
+   },
+   "AI": {
+    "weight": 10.0,
+    "type": "Short Term",
+    "lit": 595.24
+   },
+   "DRAM": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 595.24
+   },
+   "INTC": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 595.24
+   },
+   "NVDA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 595.24
+   },
+   "TSLA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 595.24
+   },
+   "GOOGL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 595.24
+   },
+   "AAPL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 595.24
+   },
+   "OPENAI": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 595.24
+   },
+   "ANTHROPIC": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 595.24
+   },
+   "META": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 476.19
+   },
+   "HOOD": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 476.19
+   },
+   "AMD": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 476.19
+   },
+   "COIN": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 476.19
+   },
+   "AMZN": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 476.19
+   }
+  },
+  "paid": {
+   "wallets": 73,
+   "total_lit": 22123.2,
+   "top1": 8530.0,
+   "top1_share": 0.385567394287636,
+   "top5_share": 0.7385898268065617,
+   "top10_share": 0.8853585641162867,
+   "median": 12.51,
+   "mean": 303.05808219178084,
+   "p25": 3.2,
+   "min": 1.01,
+   "n_under_10": 34,
+   "n_over_100": 16,
+   "per_asset": {},
+   "median_usd": 51.54846010384107,
+   "mean_usd": 1248.7751765795047
+  },
+  "lit_usd_at_week_end": 4.12058034403206,
+  "pool_usd": 103014.5086008015
+ },
+ {
+  "week": "Aug 31st - Sep 7th",
+  "pool_lit": 27800.0,
+  "weight_points": 398.0,
+  "n_assets": 26,
+  "lit_per_weight": 69.84924623115577,
+  "assets": {
+   "US100": {
+    "weight": 35.0,
+    "type": "Long Term",
+    "lit": 2444.72
+   },
+   "US500": {
+    "weight": 35.0,
+    "type": "Long Term",
+    "lit": 2444.72
+   },
+   "XAG": {
+    "weight": 30.0,
+    "type": "Long Term",
+    "lit": 2095.48
+   },
+   "SKHYNIX": {
+    "weight": 30.0,
+    "type": "Long Term",
+    "lit": 2095.48
+   },
+   "SOXL": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1396.98
+   },
+   "MU": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1396.98
+   },
+   "SNDK": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1396.98
+   },
+   "SPCX": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1396.98
+   },
+   "WTI": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1396.98
+   },
+   "BRENT": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1396.98
+   },
+   "SAMSUNG": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 1047.74
+   },
+   "DRAM": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 698.49
+   },
+   "INTC": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 698.49
+   },
+   "NVDA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 698.49
+   },
+   "TSLA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 698.49
+   },
+   "GOOGL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 698.49
+   },
+   "AAPL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 698.49
+   },
+   "UNITREE": {
+    "weight": 10.0,
+    "type": "Short Term",
+    "lit": 698.49
+   },
+   "CXMT": {
+    "weight": 10.0,
+    "type": "Short Term",
+    "lit": 698.49
+   },
+   "META": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 558.79
+   },
+   "HOOD": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 558.79
+   },
+   "AMD": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 558.79
+   },
+   "COIN": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 558.79
+   },
+   "AMZN": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 558.79
+   },
+   "SHEIN": {
+    "weight": 8.0,
+    "type": "Short Term",
+    "lit": 558.79
+   },
+   "STABLECOINX": {
+    "weight": 5.0,
+    "type": "Short Term",
+    "lit": 349.25
+   }
+  },
+  "paid": {
+   "wallets": 55,
+   "total_lit": 26009.8,
+   "top1": 9409.0,
+   "top1_share": 0.3617475687095466,
+   "top5_share": 0.8058485535287594,
+   "top10_share": 0.9323390946122335,
+   "median": 24.65,
+   "mean": 472.9063636363636,
+   "p25": 4.11,
+   "min": 1.01,
+   "n_under_10": 21,
+   "n_over_100": 15,
+   "per_asset": {},
+   "median_usd": 111.27482487810637,
+   "mean_usd": 2134.7899714960836
+  },
+  "lit_usd_at_week_end": 4.514191678625005,
+  "pool_usd": 125494.52866577514
+ },
+ {
+  "week": "Aug 24th - Aug 31st",
+  "pool_lit": 30300.0,
+  "weight_points": 391.0,
+  "n_assets": 25,
+  "lit_per_weight": 77.49360613810742,
+  "assets": {
+   "US100": {
+    "weight": 35.0,
+    "type": "Long Term",
+    "lit": 2712.28
+   },
+   "US500": {
+    "weight": 35.0,
+    "type": "Long Term",
+    "lit": 2712.28
+   },
+   "XAG": {
+    "weight": 30.0,
+    "type": "Long Term",
+    "lit": 2324.81
+   },
+   "SKHYNIX": {
+    "weight": 30.0,
+    "type": "Long Term",
+    "lit": 2324.81
+   },
+   "SOXL": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1549.87
+   },
+   "MU": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1549.87
+   },
+   "SNDK": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1549.87
+   },
+   "SPCX": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1549.87
+   },
+   "WTI": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1549.87
+   },
+   "BRENT": {
+    "weight": 20.0,
+    "type": "Long Term",
+    "lit": 1549.87
+   },
+   "SAMSUNG": {
+    "weight": 15.0,
+    "type": "Long Term",
+    "lit": 1162.4
+   },
+   "DRAM": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 774.94
+   },
+   "INTC": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 774.94
+   },
+   "NVDA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 774.94
+   },
+   "TSLA": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 774.94
+   },
+   "GOOGL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 774.94
+   },
+   "AAPL": {
+    "weight": 10.0,
+    "type": "Long Term",
+    "lit": 774.94
+   },
+   "MRNA": {
+    "weight": 10.0,
+    "type": "Short Term",
+    "lit": 774.94
+   },
+   "META": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 619.95
+   },
+   "HOOD": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 619.95
+   },
+   "AMD": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 619.95
+   },
+   "COIN": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 619.95
+   },
+   "AMZN": {
+    "weight": 8.0,
+    "type": "Long Term",
+    "lit": 619.95
+   },
+   "UNITREE": {
+    "weight": 8.0,
+    "type": "Short Term",
+    "lit": 619.95
+   },
+   "CXMT": {
+    "weight": 8.0,
+    "type": "Short Term",
+    "lit": 619.95
+   }
+  },
+  "paid": {
+   "wallets": 59,
+   "total_lit": 27633.4,
+   "top1": 7828.0,
+   "top1_share": 0.2832801730658022,
+   "top5_share": 0.8021084614209896,
+   "top10_share": 0.9035074196389734,
+   "median": 21.73,
+   "mean": 468.3630508474576,
+   "p25": 4.14,
+   "min": 1.02,
+   "n_under_10": 22,
+   "n_over_100": 19,
+   "per_asset": {},
+   "median_usd": 76.40169410108682,
+   "mean_usd": 1646.743236958087
+  },
+  "lit_usd_at_week_end": 3.5159546295944235,
+  "pool_usd": 106533.42527671103
+ }
+]

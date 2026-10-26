@@ -1,0 +1,60 @@
+{
+ "cost168": {
+  "rule": "cost168",
+  "n_pairs": 2195,
+  "spearman": 0.189,
+  "top20_IS": 2.46,
+  "top20_OOS": -0.78,
+  "top20_OOS_pos": 0.2,
+  "top50_IS": 1.84,
+  "top50_OOS": -0.61,
+  "top50_OOS_pos": 0.22,
+  "top100_IS": 1.43,
+  "top100_OOS": -0.43,
+  "top100_OOS_pos": 0.23,
+  "sign_persist_|IS|>20": 0.8,
+  "n_|IS|>20": 127,
+  "OOS_mean_spread_in_IS_direction_|IS|>20": 12.9,
+  "sign_persist_|IS|>40": 1.0,
+  "n_|IS|>40": 9,
+  "OOS_mean_spread_in_IS_direction_|IS|>40": 19.8,
+  "sign_persist_|IS|>80": null,
+  "n_|IS|>80": 0,
+  "OOS_mean_spread_in_IS_direction_|IS|>80": null
+ },
+ "level": {
+  "lvl168_20": {
+   "n_all": 2740,
+   "n_sel": 541,
+   "IS_mean": 0.65,
+   "OOS_mean": 0.19,
+   "OOS_pos_share": 0.36,
+   "OOS_active_share": 0.65,
+   "OOS_mean_when_active": 0.3,
+   "OOS_time_in_mkt": 0.198,
+   "all_pairs_OOS_mean": -0.05
+  },
+  "lvl336_40": {
+   "n_all": 2740,
+   "n_sel": 117,
+   "IS_mean": 0.74,
+   "OOS_mean": 0.36,
+   "OOS_pos_share": 0.32,
+   "OOS_active_share": 0.44,
+   "OOS_mean_when_active": 0.83,
+   "OOS_time_in_mkt": 0.158,
+   "all_pairs_OOS_mean": 0.02
+  },
+  "lvl336_80": {
+   "n_all": 2740,
+   "n_sel": 28,
+   "IS_mean": 0.76,
+   "OOS_mean": 0.54,
+   "OOS_pos_share": 0.46,
+   "OOS_active_share": 0.5,
+   "OOS_mean_when_active": 1.08,
+   "OOS_time_in_mkt": 0.16,
+   "all_pairs_OOS_mean": 0.01
+  }
+ }
+}
