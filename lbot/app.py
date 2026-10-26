@@ -88,7 +88,8 @@ class App:
         else:
             install_secret_filter(None)
         # paper bots send nothing, so one per data source may run side by side; testnet/live: one per machine
-        mutex = singleton.BOT[mode] + (f"-{cfg['env']}" if mode == "paper" else "")
+        tag = cfg["paper"].get("tag")
+        mutex = singleton.BOT[mode] + ((f"-{cfg['env']}" + (f"-{tag}" if tag else "")) if mode == "paper" else "")
         if not singleton.acquire(mutex, fail_closed=(mode != "paper")):
             raise EnvError(f"another {mode} bot is already running on this machine (named mutex held)")
         # the delta-neutral pair bot also trades TxFlow (its mutex: dn_app.DN_BOT); two bots on one TxFlow
@@ -116,7 +117,9 @@ class App:
 
     @property
     def paper_dir(self) -> Path:
-        env = self.cfg["env"]
+        env, tag = self.cfg["env"], self.cfg["paper"].get("tag")
+        if tag:
+            return self.root / "logs" / f"paper-{env}-{tag}"
         return self.root / "logs" / ("paper" if env == "rh" else f"paper-{env}")
 
     def _build_paper(self, env: Env) -> None:
@@ -223,6 +226,8 @@ class App:
         self.tasks.append(asyncio.create_task(self._heartbeat(), name="heartbeat"))
         if self.mode == "paper":
             self.tasks.append(asyncio.create_task(self._paper_report_loop(), name="report"))
+            if self.cfg["paper"].get("lpp_markets"):
+                self.tasks.append(asyncio.create_task(self._lpp_loop(), name="lpp"))
         deadline = time.time() + hours * 3600 if hours else None
         try:
             while not self.stop_event.is_set():
@@ -245,6 +250,35 @@ class App:
             await asyncio.sleep(30)
             for e in self.engines.values():
                 log.info(e.status_line())
+
+    async def _lpp_loop(self) -> None:
+        """Lighter's Liquidity Partner Program pays for resting orders seen at random snapshots, about once a
+        minute, weighted by an exponential distance-from-touch multiplier it does not publish. Journal, at
+        random 40-80 s intervals, the real book (top 25 levels a side) and each variant's resting orders, so
+        tools/lit_report.py can estimate the share under several decay constants."""
+        import random
+        rnd = random.Random()
+        while True:
+            await asyncio.sleep(rnd.uniform(40.0, 80.0))
+            self.lpp_snapshot()
+
+    def lpp_snapshot(self) -> int:
+        """One LPP snapshot per configured market into every engine's journal; returns how many were written."""
+        n = 0
+        for sym in self.cfg["paper"]["lpp_markets"]:
+            bk = self.feed.books.get(sym)
+            if bk is None or not bk.ready:
+                continue
+            sp = bk.spec
+            bids = [[sp.px_f(p), sp.sz_f(s)] for p, s in sorted(bk.bids.items(), reverse=True)[:25]]
+            asks = [[sp.px_f(p), sp.sz_f(s)] for p, s in sorted(bk.asks.items())[:25]]
+            now = self.feed.clock()
+            for e in self.engines.values():
+                ours = [[o.is_ask, o.price, o.size] for o in e.live_orders(sym)
+                        if o.status == "open" and getattr(o, "active_at", 0.0) <= now]
+                e.journal.write("lpp_snap", sym=sym, bids=bids, asks=asks, ours=ours, engine=e.name)
+                n += 1
+        return n
 
     async def _paper_report_loop(self) -> None:
         from .report import write_paper_summary

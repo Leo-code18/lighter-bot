@@ -58,7 +58,10 @@ DEFAULTS = {
     "live": {"enabled": False, "shadow": True, "calm_min": 5,
              "by_market": {"BTC": {"max_range_bps": 51.0, "max_jump_bps": 37.0},
                            "ETH": {"max_range_bps": 74.0, "max_jump_bps": 53.0},
-                           "SOL": {"max_range_bps": 83.0, "max_jump_bps": 58.0}}},
+                           "SOL": {"max_range_bps": 83.0, "max_jump_bps": 58.0},
+                           # LIT (Binance LITUSDT, 26 Apr - 26 Oct 2026): 4x BTC's 1-min vol
+                           "LIT": {"max_range_bps": 207.0, "max_jump_bps": 143.0},
+                           "LIT/USDC": {"max_range_bps": 207.0, "max_jump_bps": 143.0}}},
     "pair": {"enabled": True, "lead_min": 120, "leverage_scale": 0.5, "adl_scale": 0.75},
 }
 

@@ -38,6 +38,8 @@ DEFAULTS: dict = {
             "BTC": {"binance": "BTCUSDT", "hyperliquid": "BTC"},
             "ETH": {"binance": "ETHUSDT", "hyperliquid": "ETH"},
             "SOL": {"binance": "SOLUSDT", "hyperliquid": "SOL"},
+            "LIT": {"binance": "LITUSDT", "hyperliquid": "LIT"},           # Lighter's own token
+            "LIT/USDC": {"binance": "LITUSDT", "hyperliquid": "LIT"},      # Lighter spot, same reference
         },
     },
     "quote": {
@@ -87,6 +89,8 @@ DEFAULTS: dict = {
         "unwind": {"enabled": True, "trigger_frac": 0.9, "target_frac": 0.5, "max_slippage_bps": 10.0},
     },
     "limits": {
+        "tier": "standard",        # Lighter account tier: standard (60 req/min, 0/0 fees) | premium (4,000 sendTx/min,
+                                   # 0.4/2.8 bps, no maker delay; needed for the Liquidity Partner Program)
         "count": "tx",             # tx: every transaction in a sendTxBatch spends one unit (conservative until
                                    # testnet shows a batch counts once); request: one unit per HTTP request
         "requests_per_min": 60,    # Standard tier: ONE budget for every REST call incl. sendTx
@@ -95,6 +99,8 @@ DEFAULTS: dict = {
         "min_batch_gap_s": 2.0,    # routine order batches at most this often (urgent ones bypass)
     },
     "paper": {
+        "tag": None,               # set to run several paper bots on one env: logs/paper-<env>-<tag>, own mutex
+        "lpp_markets": [],         # journal LPP book snapshots (about once a minute) for these markets
         "latency_place_ms": None,  # None = the env's Standard-tier delay + 100 ms network
         "latency_cancel_ms": None,
         "fee_bps": None,           # maker fee; None = the env's (Lighter Standard 0, TxFlow VIP0 1.5)
@@ -162,7 +168,10 @@ def validate(cfg: dict) -> None:
         raise ConfigError("markets is empty")
     lim = cfg["limits"]
     venue = get_env(cfg["env"]).venue
-    cap = 60 if venue == "lighter" else 480           # Lighter Standard 60/min; TxFlow /exchange 10/s per IP
+    if lim.get("tier", "standard") not in ("standard", "premium"):
+        raise ConfigError("limits.tier must be standard or premium")
+    # Lighter Standard 60/min, Premium 4,000 sendTx/min (we stay far below); TxFlow /exchange 10/s per IP
+    cap = (4000 if lim.get("tier") == "premium" else 60) if venue == "lighter" else 480
     if not 1 <= lim["requests_per_min"] <= cap:
         raise ConfigError(f"limits.requests_per_min must be 1..{cap} on {venue}")
     if not 0 <= lim["reserve"] < lim["requests_per_min"]:
@@ -194,7 +203,10 @@ def validate_volguard(vg: dict, where: str = "volguard") -> None:
 
 def channel_name(cfg: dict, mode: str) -> str:
     """Log file and console channel of a bot: one per mode, and per data source for paper bots."""
-    return mode if mode != "paper" else f"paper-{cfg['env']}"
+    if mode != "paper":
+        return mode
+    tag = (cfg.get("paper") or {}).get("tag")
+    return f"paper-{cfg['env']}" + (f"-{tag}" if tag else "")
 
 
 def quote_params(cfg: dict, symbol: str, variant: dict | None = None) -> dict:

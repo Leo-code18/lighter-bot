@@ -102,6 +102,8 @@ async def load_specs(rest: Rest, env: Env, symbols: list[str]) -> dict[str, Mark
     details = data.get("order_book_details", [])
     check_sentinels(env, details)
     by_sym = {d["symbol"]: d for d in details if d.get("market_type", "perp") == "perp"}
+    # spot markets ("LIT/USDC") come in their own list; paper mode can quote them (no shorting: see report)
+    by_sym.update({d["symbol"]: d for d in data.get("spot_order_book_details") or [] if d.get("symbol") not in by_sym})
     out: dict[str, MarketSpec] = {}
     for s in symbols:
         d = by_sym.get(s)
