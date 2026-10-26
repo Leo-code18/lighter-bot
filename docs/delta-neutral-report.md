@@ -98,3 +98,30 @@ Lighter (2.4% maintenance) against T of about 2-3%.
 | 20x | | | | | | | | | | | |
 | 10x + floor | | | | | | | | | | | |
 | 10x, IOC hedges | | | | | | | | | | | |
+
+## 5. LIT (Jenson's ask, 26 Oct): TxFlow LIT-USDC vs Lighter-RH LIT
+
+| Item (C, 26 Oct) | TxFlow | Lighter-RH |
+|---|---|---|
+| Market | LIT-USDC, index 150, max 50x, step 1 LIT | LIT, market 5, max 5x (min IMF 20%), **maintenance 12%**, min 5 LIT |
+| 24 h volume | $0.65M | $2.5M |
+| Funding | +0.00125 %/h | -0.0031 %/h (shorts pay longs) |
+| Carry | short TxFlow / long Lighter earns about **0.004 %/h**: 5x the BTC/ETH entry bar (about $1 a day per $1,000 held) | |
+
+Liquidation distance is the binding number: at full size a Lighter LIT leg sits 38% (2x), 21% (3x), 8% (5x) from
+liquidation, and LIT's daily moves over 183 days ranged from -19.7% to +23.8% (1 h range: median 1.9%, max 20.7%).
+
+183-day backtest of the auto-deleverage rule (`levbt-lit.md`; LIT went from $0.93 to $3.07 in the window):
+
+| Leverage | Transfers | Open interest per $ | Trims/day | Cost $/day | Worst liquidation distance | Liquidations |
+|---|---|---|---|---|---|---|
+| 2x | daily | 1.03 | 0.11 | $0.01 | 13.3% | 0 |
+| 3x | daily | 1.35 | 0.76 | $0.04 | 4.8% | 0 |
+| 5x | daily | 1.68 | 3.12 | $0.19 | **-0.2% (liquidated)** | **1** |
+| 2x / 3x / 5x | never | 0.17 / 0.20 / 0.26 | | | 6.0 / 5.2 / -0.2% | 0 / 0 / 1 |
+
+Reading: 5x LIT is not safe even with auto-deleverage (one liquidation in 183 days); 3x is the most this pair
+should run on LIT, and only with collateral moved back daily (LIT's 3.3x rally stranded equity on the long venue:
+without transfers the pair shrinks to 0.2 $ of open interest per $). Paper on live data (2x guard off, 3x and 5x
+guard on/off, from 13:44 SGT 26 Oct, 72 h) measures fills, volume, fees, P&L, inventory, drawdown and liquidation
+distance; tables at 24 h and 72 h.
