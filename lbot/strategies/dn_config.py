@@ -184,6 +184,7 @@ DN_DEFAULTS: dict = {
             "flatten_after_min": 60.0, # one venue down this long: flatten the reachable leg (0 = never)
         },
         "funding": {"poll_s": 60.0, "stale_s": 600.0},
+        "loss_confirm_s": 20.0,    # the pair daily loss must hold this long (on trusted marks) before the halt
         "plan_every_s": 60.0,
         "tick_s": 0.5,             # main loop: planning and TxFlow orders
         "safety_tick_s": 0.25,     # safety loop: STOP, hedges, legging guard (also woken by every fill)
@@ -335,6 +336,8 @@ def validate_dn(cfg: dict) -> None:
         raise core.ConfigError("dn.hedge.max_spread_bps must be in (0, 25]")
     if d.get("exchange_leverage") is not None and not 1 <= int(d["exchange_leverage"]) <= 50:
         raise core.ConfigError("dn.exchange_leverage must be 1..50 (or null)")
+    if not 0 <= float(d["loss_confirm_s"]) <= 120:
+        raise core.ConfigError("dn.loss_confirm_s must be in [0, 120] s")
     if d["outage"]["flatten_after_min"] < 0:
         raise core.ConfigError("dn.outage.flatten_after_min must be >= 0 (0 = never)")
     dl = d["deleverage"]

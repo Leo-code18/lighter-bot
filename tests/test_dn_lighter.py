@@ -662,3 +662,40 @@ async def test_basis_exit_on_revert_leaves_after_the_min_hold_only(tmp_path, clo
     ctl.plans["BTC"] = MarketPlan(p.dir, p.usd, p.units, clock.t - 5 * H)
     ctl._plan(clock.t)
     assert ctl.plans["BTC"].dir == 0 and "basis back at its mean" in ctl.why["BTC"]
+
+
+# ---------------------------------------------------------------- paper-run bugs (26 Oct)
+
+async def test_a_missing_book_never_reads_as_a_pair_loss(tmp_path, clock):
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock)
+    await open_btc(ctl, clock, txf, hlf)
+    await step(ctl, clock, txf, hlf, s=0.5, n=2)
+    ctl.pair_risk.start_equity += 100.0                              # what a dropped leg's P&L looks like
+    txf.books["BTC"].reset()                                         # TxFlow's feed reconnects: no BTC book
+    for _ in range(60):
+        clock.advance(0.5)
+        hlf.touch()
+        await ctl.safety_tick()
+        await ctl.tick()
+    assert ctl.trusted_equity() is None and not ctl.pair_risk.loss_halt
+    assert tx_ex.pos_units("BTC") > 0                                # nothing flattened
+
+
+async def test_a_loss_that_does_not_last_does_not_halt(tmp_path, clock):
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock)
+    await open_btc(ctl, clock, txf, hlf)
+    await step(ctl, clock, txf, hlf, s=0.5, n=2)
+    ctl.pair_risk.start_equity += 100.0
+    await step(ctl, clock, txf, hlf, s=0.5, n=20)                    # 10 s under the limit
+    ctl.pair_risk.start_equity -= 100.0                              # and back
+    await step(ctl, clock, txf, hlf, s=0.5, n=60)
+    assert not ctl.pair_risk.loss_halt and tx_ex.pos_units("BTC") > 0
+
+
+def test_a_tiny_position_does_not_block_entries_by_its_capped_distance(tmp_path, clock):
+    cfg = make_cfg(tmp_path, profile="default")
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, cfg)
+    tx_ex.pos_units = lambda s: 0.0003 if s == "BTC" else 0.0       # $24, as after a first small fill
+    hl_ex.pos_units = lambda s: -0.0003 if s == "BTC" else 0.0
+    tx_ex.liq_distance_pct = hl_ex.liq_distance_pct = lambda s: 100.0 if s == "BTC" else None
+    assert "liq-headroom" not in ctl.entry_blockers("BTC", 0.0025)

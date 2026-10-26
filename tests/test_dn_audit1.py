@@ -203,7 +203,7 @@ async def test_l4_loss_halt_without_flatten_keeps_positions_and_stays_flat_after
     await step(ctl, clock, txf, hlf, s=0.5, n=2)
     pos = tx_ex.pos_units("BTC")
     ctl.pair_risk.start_equity += 100.0
-    await step(ctl, clock, txf, hlf, s=0.5, n=4)
+    await step(ctl, clock, txf, hlf, s=0.5, n=46)          # past dn.loss_confirm_s
     assert ctl.pair_risk.loss_halt and ctl.exit_all
     assert tx_ex.pos_units("BTC") == pytest.approx(pos)      # held, not flattened
 

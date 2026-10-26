@@ -614,6 +614,7 @@ class PairController:
         self._act_last: dict[str, tuple[str, float]] = {}   # sym -> ("in"|"out", when): no cycling
         self._depth_at = 0.0
         self._budget_skip_said = 0.0
+        self._loss_seen: float | None = None             # pair loss past the limit since (dn.loss_confirm_s)
         self._basis_wait: dict[tuple[str, int], float] = {}   # (sym, order sign) -> waiting for a timed basis since
         self.hedge_fail: dict[str, tuple[int, float]] = {}   # sym -> (venue refusals in a row, retry not before)
         self._delever_last_ratio = 1e9                   # worst distance / T when the last trim finished
@@ -906,8 +907,8 @@ class PairController:
             return None
         n_sym = abs(leg.exchange.pos_units(sym)) * mid
         ld = leg.exchange.liq_distance_pct(sym)
-        if ld is not None and n_sym > 0:
-            mm = max(0.0, eq - ld / 100.0 * n_sym)
+        if ld is not None and n_sym > 0 and ld < 50.0:   # a far (or capped: paper says 100%) distance tells nothing
+            mm = max(0.0, eq - ld / 100.0 * n_sym)           # about maintenance: use the configured rates then
         else:
             mm = sum(abs(leg.exchange.pos_units(s)) * (leg.mid(s) or 0.0) * leg.mmr.get(s, 0.012) for s in self.markets)
         mm += add_usd * leg.mmr.get(sym, 0.012)
@@ -1423,7 +1424,7 @@ class PairController:
         if now - self._last_status >= 30:
             self._last_status = now
             log.info(self.status_line())
-        eq = self.pair_equity()
+        eq = self.trusted_equity()
         if eq is not None:
             if self.ledger.start_equity is None:
                 self.ledger.start_equity = eq
@@ -1441,9 +1442,36 @@ class PairController:
             if adv is not None:
                 adv(now)
 
+    def trusted_equity(self) -> float | None:
+        """Pair equity, or None while any held market lacks a fresh, sane book on either leg: during a feed
+        reconnect a missing mark drops one leg's unrealized P&L and a hedged pair reads as a loss (paper, 26 Oct:
+        four false $10-21 loss halts, each in the minute TxFlow's feed reconnected)."""
+        stale = self.d["outage"]["book_stale_s"]
+        now = self.clock()
+        for leg in (self.tx, self.hl):
+            if not self.venue_up(leg):
+                return None
+            for s in self.markets:
+                if not leg.exchange.pos_units(s):
+                    continue
+                bk = leg.book(s)
+                if not bk.ready or bk.mid is None or bk.crossed or now - bk.updated > stale:
+                    return None
+        return self.pair_equity()
+
     def _day(self, now: float) -> None:
         self._sync_halts()
-        self.pair_risk.tick_day(self.pair_equity())
+        eq = self.trusted_equity()
+        pr = self.pair_risk
+        if eq is not None and pr.start_equity is not None and pr.day_key == pr.utc_day() and \
+                eq - pr.start_equity <= -float(pr.p["daily_loss_usd"]):
+            # a real pair loss persists; a mark glitch does not: the halt waits dn.loss_confirm_s
+            self._loss_seen = self._loss_seen or now
+            if now - self._loss_seen < float(self.d["loss_confirm_s"]):
+                eq = None
+        else:
+            self._loss_seen = None
+        pr.tick_day(eq)
         self._sync_halts()
         if self.pair_risk.loss_halt and not self._was_loss_halted:
             # the day is over for this bot: after the flatten it stays flat until a human says `resume` (audit L4)

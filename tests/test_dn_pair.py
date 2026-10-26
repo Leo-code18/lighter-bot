@@ -132,7 +132,9 @@ async def test_pair_daily_loss_flattens_both_legs(tmp_path, clock):
     await step(ctl, clock, txf, hlf, s=0.5, n=2)
     ctl.pair_risk.start_equity += 100.0                    # as if the pair had lost $100 today
     ctl.pair_risk.day.save(ctl.pair_risk.utc_day(), ctl.pair_risk.start_equity)
-    for _ in range(12):
+    await step(ctl, clock, txf, hlf, s=0.5, n=10)
+    assert not ctl.pair_risk.loss_halt                     # a loss must hold dn.loss_confirm_s (20 s) first
+    for _ in range(50):
         await step(ctl, clock, txf, hlf, s=0.5)
     assert ctl.pair_risk.loss_halt
     assert tx_ex.pos_units("BTC") == pytest.approx(0.0)
