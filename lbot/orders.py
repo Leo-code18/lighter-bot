@@ -106,6 +106,7 @@ class Fill:
     maker: bool = True
     fair: float | None = None        # fair price when it happened, for mark-out analysis
     mid: float | None = None
+    counterparty: object = None      # paper: the taker's account (concentration analysis); live: None
 
 
 class Veto(Exception):

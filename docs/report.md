@@ -135,7 +135,7 @@ The six required invariants, as the audits verified them:
 
 | Market | Best paper P&L/day ($500) | Verdict |
 |---|---|---|
-| Lighter LIT/USDC spot, Premium fees | +$21 to +$70 (3-8 bps), positive mark-outs | Net positive on paper; one calm 6 h window, needs a $200 LIT holding: verify over 3-7 days |
+| Lighter LIT/USDC spot, Premium fees | +$21 to +$70 (3-8 bps) over 6 h, but nearly all in one 3.5 h regime with two sell-only counterparties; the last 2.5 h about flat | Partly believable, unproven (audited); about $400 LIT exposure; 12-day paper run with a capped fill model running to 7 Nov |
 | Lighter LIT perp (mainnet, RH) | negative except noise-sized samples | No |
 | LPP rewards on LIT/USDC | +$0.3-0.8/day at $80 quotes | Too small to matter at this size |
 

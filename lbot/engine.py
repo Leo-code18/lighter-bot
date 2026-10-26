@@ -200,7 +200,7 @@ class Engine:
         self.journal.write("fill", sym=f.symbol, side="sell" if f.is_ask else "buy", px=f.price,
                            size=f.size, usd=round(f.price * f.size, 4), fee=f.fee_usd, cid=f.cid,
                            maker=f.maker, fair=fair, edge_bps=edge_bps,
-                           pos=self.pos_units(f.symbol), engine=self.name,
+                           pos=self.pos_units(f.symbol), engine=self.name, cp=f.counterparty,
                            refmv250=round(self.ref.move_bps(f.symbol, 0.25), 3),
                            refmv1s=round(self.ref.move_bps(f.symbol, 1.0), 3),
                            flow1s=round(self.flow(f.symbol, 1.0), 1) if f.symbol in self._tape else None,

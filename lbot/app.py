@@ -80,6 +80,9 @@ class App:
         cfg, mode = self.cfg, self.mode
         env = get_env(cfg["env"])
         check_live_gate(cfg, mode, self.live_flag)          # raises unless the right keys are present
+        if mode != "paper" and cfg["limits"].get("tier") == "premium" and not cfg["limits"].get("premium_confirmed"):
+            raise EnvError("limits.tier premium raises the request budget past Standard's 60/min: only on an "
+                           "account that IS Premium. Set limits.premium_confirmed: true after checking it")
         if mode != "paper":
             self.creds = (cfgmod.load_txflow_creds(self.root) if env.venue == "txflow"
                           else cfgmod.load_creds(self.root))
@@ -105,7 +108,7 @@ class App:
             self.feed = TxFlowFeed(env, specs)
         else:
             async with Rest(env.rest) as rest:
-                specs = await load_specs(rest, env, cfg["markets"])
+                specs = await load_specs(rest, env, cfg["markets"], allow_spot=(mode == "paper"))
             self.specs = specs
             self.feed = LighterFeed(env, specs, readonly=readonly)
         self.ref = self._reference()
@@ -260,7 +263,10 @@ class App:
         rnd = random.Random()
         while True:
             await asyncio.sleep(rnd.uniform(40.0, 80.0))
-            self.lpp_snapshot()
+            try:
+                self.lpp_snapshot()
+            except Exception:  # noqa: BLE001 - a bad snapshot must not end the snapshots
+                log.exception("lpp snapshot failed")
 
     def lpp_snapshot(self) -> int:
         """One LPP snapshot per configured market into every engine's journal; returns how many were written."""

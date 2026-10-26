@@ -96,14 +96,20 @@ class Rest:
             return await r.json(content_type=None)
 
 
-async def load_specs(rest: Rest, env: Env, symbols: list[str]) -> dict[str, MarketSpec]:
-    """Market ids and decimals come from orderBookDetails, never from code (production checklist)."""
+async def load_specs(rest: Rest, env: Env, symbols: list[str], *, allow_spot: bool = False) -> dict[str, MarketSpec]:
+    """Market ids and decimals come from orderBookDetails, never from code (production checklist). Spot markets
+    only with allow_spot (paper): the live adapter tracks perp positions only, a spot balance would be invisible
+    to the risk caps."""
     data = await rest.get("/api/v1/orderBookDetails")
     details = data.get("order_book_details", [])
     check_sentinels(env, details)
     by_sym = {d["symbol"]: d for d in details if d.get("market_type", "perp") == "perp"}
-    # spot markets ("LIT/USDC") come in their own list; paper mode can quote them (no shorting: see report)
-    by_sym.update({d["symbol"]: d for d in data.get("spot_order_book_details") or [] if d.get("symbol") not in by_sym})
+    spot = {d["symbol"]: d for d in data.get("spot_order_book_details") or [] if d.get("symbol") not in by_sym}
+    for s in symbols:
+        if s in spot and not allow_spot:
+            raise EnvError(f"{env.name}: {s} is a spot market: paper mode only (the live adapter cannot see "
+                           "spot balances, so inventory caps would not hold)")
+    by_sym.update(spot)
     out: dict[str, MarketSpec] = {}
     for s in symbols:
         d = by_sym.get(s)

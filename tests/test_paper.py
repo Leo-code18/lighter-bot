@@ -34,12 +34,23 @@ async def test_order_rests_after_latency_not_before(px, clock):
 
 
 @pytest.mark.asyncio
-async def test_trade_through_fills_whole_order(px, clock):
+async def test_trade_through_fills_at_most_the_taker_orders_size(px, clock):
     await place(px, clock, True, 80050.0, 0.001)
-    px.on_trades("BTC", [T(80060.0, 0.0001, True)])      # buyer paid above our ask: swept us
-    assert px.pos_units("BTC") == pytest.approx(-0.001)
-    assert px.order(1) is None
-    assert px.fills[0].price == 80050.0 and px.fills[0].maker
+    px.on_trades("BTC", [T(80060.0, 0.0004, True)])      # buyer paid above our ask, but only bought 0.0004
+    assert px.pos_units("BTC") == pytest.approx(-0.0004)
+    assert px.order(1).size == pytest.approx(0.0006)
+    assert px.fills[0].price == 80050.0 and px.fills[0].maker and px.fills[0].counterparty == 2
+    # one taker sweeping two levels in one message: its whole size counts
+    px.on_trades("BTC", [T(80055.0, 0.0003, True, tid=2), T(80070.0, 0.0005, True, tid=3)])
+    assert px.pos_units("BTC") == pytest.approx(-0.001) and px.order(1) is None
+
+
+@pytest.mark.asyncio
+async def test_one_taker_order_cannot_fill_more_than_its_size_across_our_orders(px, clock):
+    await place(px, clock, True, 80050.0, 0.001)
+    await place(px, clock, True, 80052.0, 0.001, cid=2)
+    px.on_trades("BTC", [T(80060.0, 0.0012, True)])      # 0.0012 bought: fills 0.001 + 0.0002, not 0.002
+    assert px.pos_units("BTC") == pytest.approx(-0.0012)
 
 
 @pytest.mark.asyncio

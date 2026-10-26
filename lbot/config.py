@@ -6,6 +6,7 @@ Live trading sits behind TWO deliberately separate keys: `live: true` in config.
 from __future__ import annotations
 
 import copy
+import re
 import logging
 import os
 from pathlib import Path
@@ -89,8 +90,10 @@ DEFAULTS: dict = {
         "unwind": {"enabled": True, "trigger_frac": 0.9, "target_frac": 0.5, "max_slippage_bps": 10.0},
     },
     "limits": {
-        "tier": "standard",        # Lighter account tier: standard (60 req/min, 0/0 fees) | premium (4,000 sendTx/min,
-                                   # 0.4/2.8 bps, no maker delay; needed for the Liquidity Partner Program)
+        "tier": "standard",        # Lighter account tier: standard (60 req/min, 0/0 fees) | premium (0.4/2.8 bps, no
+                                   # maker delay, needed for the Liquidity Partner Program; the docs give Plus/Premium
+                                   # 4,000 sendTx/min). Outside paper, premium needs premium_confirmed: true
+        "premium_confirmed": False,
         "count": "tx",             # tx: every transaction in a sendTxBatch spends one unit (conservative until
                                    # testnet shows a batch counts once); request: one unit per HTTP request
         "requests_per_min": 60,    # Standard tier: ONE budget for every REST call incl. sendTx
@@ -168,6 +171,9 @@ def validate(cfg: dict) -> None:
         raise ConfigError("markets is empty")
     lim = cfg["limits"]
     venue = get_env(cfg["env"]).venue
+    tag = cfg["paper"].get("tag")
+    if tag is not None and not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", str(tag)):
+        raise ConfigError("paper.tag must be 1-32 letters, digits, _ or - (it names a folder and a mutex)")
     if lim.get("tier", "standard") not in ("standard", "premium"):
         raise ConfigError("limits.tier must be standard or premium")
     # Lighter Standard 60/min, Premium 4,000 sendTx/min (we stay far below); TxFlow /exchange 10/s per IP

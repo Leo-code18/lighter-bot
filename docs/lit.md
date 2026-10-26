@@ -1,12 +1,11 @@
 # LIT backtest (paper, public data, 26 Oct 2026 13:44-19:44 SGT)
 
-**Bottom line.**
-- **LIT perps:** the market maker loses on both, like BTC/ETH. Lighter mainnet market 120 and Lighter-RH market 5 both show negative 5 s mark-outs (−1 to −2.5 bps). The few positive rows at 8-20 bps have 3-40 fills, which is noise.
-- **LIT/USDC spot** (mainnet market 2049, Premium fees 0.4/2.8 bps) was **net positive in every variant except the 20 bps one: +$21 to +$70/day on $500**, with positive mark-outs (+2 to +4 bps).
-- **LPP rewards add only $0.3-0.8/day** at our $80 quotes: the book is deep ($17k in the top 10 levels).
-- **Do not trust the spot result yet.** It is one calm 6-hour window, LIT moved only +0.5%, and the paper fill model is generous inside a 7.8 bps spread. Identical settings run side by side differ by up to about $6/day. The spot run also needs a ~$200 LIT holding whose price risk sits outside these P&L numbers. Next step: a 3-7 day spot paper run, then testnet.
-
-All runs: $500 capital, $80 quotes, caps of $200 per market and $400 gross, fills only from real trades through our price. "_vg" variants have the volatility guard on (events + live filter at LIT's 99.9th percentile: 207 bps 1-min range, 143 bps 1-min move).
+**Bottom line** (after an independent Sonnet audit, §7).
+- **LIT perps:** the market maker loses on both, like BTC/ETH. Lighter mainnet market 120 and Lighter-RH market 5 both show negative 5 s mark-outs (−1 to −2.5 bps). The positive rows at 8-20 bps have 3-40 fills, which is noise.
+- **LIT/USDC spot** (mainnet market 2049, Premium fees 0.4/2.8 bps) made +$21 to +$70/day on $500 at 3-8 bps half-spreads. Its mark-outs were positive (+2 to +4 bps), and the audit confirmed the fills and the arithmetic against the real tape.
+- **But spot was one regime, not a rate.** Nearly all of the profit came in the first 3.5 h, when two sell-only accounts supplied about half the edge (one dumped about $300k). The last 2.5 h earned about nothing: w3 −$11/day, w5 −$3, w5_all_g1 $0. Only w8_all_g1 held up, at +$18. The honest error bar is ±$15-45/day. **Verdict: partly believable, unproven.**
+- **LPP rewards add only $0.3-0.8/day** at $80 quotes, because the book is deep.
+- **A real test is now running:** a 12-day LIT/USDC spot paper run (26 Oct 23:15 to 7 Nov). It uses the fill model capped at each taker order's size, logs counterparties, and adds a +200 ms latency stress copy. It covers election night and NFP.
 
 ## 1. Results, next to the earlier BTC/ETH run
 
@@ -30,7 +29,26 @@ All runs: $500 capital, $80 quotes, caps of $200 per market and $400 gross, fill
 | BTC/ETH/SOL, Lighter-RH (25 Oct, 3 h) | w3 | 188 | 129,595 | 0 | −16.23 | - | −16.23 | 163 | 2.10 | −0.20 |
 | BTC/ETH/SOL, RH | w5_all_g1 | 29 | 20,097 | 0 | −2.94 | - | −2.94 | 174 | 1.19 | +0.50 |
 
-All 42 rows are in `backtest-data/lit-2026-10-26/` and come out of `tools/lit_report.py`.
+All 42 rows are in `backtest-data/lit-2026-10-26/` and come out of `tools/lit_report.py`. Notes:
+- The spot table above omits w2_all_g1, w3_all_g1, w3_fast_g1, w3_flow_g1, w3_pf_g1 and w12_all_g1_vg. All were positive (+$12 to +$64/day), but they share the same tape, so they are not independent evidence.
+- These are the 6 h figures scaled ×4 to a day.
+
+**Regime check** (the audit's main finding; reproduced by `tools/lit_report.py`):
+
+| LIT/USDC spot variant | First 3.5 h, $/day | Last 2.5 h, $/day | 95% interval, 20-min blocks, $/day |
+|---|---|---|---|
+| w3 | +117 | −11 | +26 to +110 |
+| w5 | +121 | −3 | +31 to +117 |
+| w5_all_g1 | +84 | 0 | +26 to +80 |
+| w8_all_g1 | +24 | +18 | +7 to +40 |
+| w12_all_g1 | +15 | +3 | −7 to +26 |
+
+What changed between the two parts:
+- Two sell-only accounts supplied 48-65% of the 5 s mark-out dollars, and one sold about $300k in the first 3.39 h, then stopped.
+- Market volume fell from about $252k/h to $92k/h.
+- The spread tightened to 5.5 bps, and the share of our orders improving the touch fell to 25-35%.
+
+All variants trade the same tape, so the best variant (w5) is also a winner's-curse pick.
 
 **Why spot and perp differ.**
 - Our fair price follows Binance's LIT perp, which leads Lighter's LIT/USDC spot. On spot, the takers who hit us were, on average, behind the next move (+2 to +4 bps at 5 s).
@@ -56,7 +74,8 @@ Book context: median spread 7.8 bps, median touch size $240, median top-10 bid d
 | Item | Value |
 |---|---|
 | Spot cannot go short | The run must start holding the LIT it may sell: about 65 LIT (about $200) for the 3-5 bps variants |
-| That holding's price risk | Not in the P&L above. Over this window +$1 (LIT +0.5%). On a −18% day (LIT's worst in 6 months) −$36. Hedging it with a LIT perp short is the delta-neutral pair's job |
+| That holding's price risk | Not in the P&L above. Over this window it was +$1 (LIT +0.5%) |
+| Largest LIT exposure | Holding about $200 + long inventory up to $200 = **about $400**. On a −18% day (LIT's worst in 6 months) that is **about −$72**, more than any day's paper P&L. Hedging it with a LIT perp short is the delta-neutral pair's job |
 | Premium volume quota | Uses 19-30k tx/day (creates + modifies; single cancels are free) and earns 28-171k/day (1 per $2 volume + 1 per 15 s): inside the quota |
 | Premium fees in the P&L | 0.4 bps maker, 2.8 bps taker: $0.3-17/day at these volumes |
 
@@ -80,10 +99,46 @@ The P&L of the 72-hour LIT pair runs is reported by that session when they end (
 
 | Question | Answer |
 |---|---|
-| Any LIT config net positive? | **On paper, LIT/USDC spot: yes**, +$21 to +$70/day for the 3-8 bps variants, after Premium fees. **No** on both LIT perps (except noise-sized samples at 8-20 bps) |
+| Any LIT config net positive? | **LIT/USDC spot: on paper over this window yes, but it rests on one 3.5 h regime.** The last 2.5 h were about flat, except w8_all_g1 (+$18/day). **LIT perps: no** |
 | Does LPP change the picture? | No: +$0.3-0.8/day at $80 quotes (up to about $4/day if the distance decay is steep) |
-| Why not believe it yet | One calm 6 h window; a fill model that is generous inside a wide spread; a $200 LIT holding with LIT's price risk (−18% worst day); paper noise of ±$6/day |
-| Next | Paper LIT/USDC spot for 3-7 days, including a volatile day (the 3-10 Nov events). If it holds, run on testnet (the brief's testnet lists LIT/USDC), and only then Premium live at $500, after Lighter confirms LPP eligibility for Singapore |
+| What would make it real | Multi-day paper with block intervals, results with the top counterparties excluded, the fill model capped at each taker order's size, and a +200 ms latency stress. All of it is running now (§8). Then testnet, for true queue position and competition: makers with large LIT stakes pay 0.28-0.34 bps |
+| Before any live use | Lighter must confirm LPP eligibility for Singapore. The account must actually be Premium (the bot now refuses `tier: premium` outside paper without `premium_confirmed`). The LIT exposure (about $400 worst case) needs a hedge or a smaller cap |
+
+## 7. Independent audit (fresh-context Sonnet, read-only, commit 388c846)
+
+The auditor pulled all 6,027 real LIT/USDC trades of the window from Lighter's public API ($1.1118M, matching the candle volume) and checked every journal fill against them.
+
+| Check | Result |
+|---|---|
+| Do our fills exist in the tape? | Yes: about 95% match a real taker trade at or through our price; the rest match one 1-3 s away (a constant ~0.7 s clock offset) |
+| Fill size | Slightly generous: 2-4% of fill dollars exceeded the taker order behind them |
+| Double counting | None that matters: 2 of 874 taker orders filled two of our orders |
+| Mark-out | Independent of our book mirror (tape-only proxy: +2.7 bps at 5 s against +2.1 journaled). It is spread capture, not lag: +1.8 / +2.2 / +2.25 bps at 1 / 5 / 30 s |
+| P&L arithmetic | Reproduced exactly: cash + position × mid − fees |
+| Latency | Mildly optimistic: about 5% of the edge |
+
+| # | Sev | Finding | Fix |
+|---|---|---|---|
+| F1 | HIGH | $/day extrapolated one 3.5 h regime; the "$6/day noise" was the wrong error bar | Regime split, 20-min block intervals and a counterparty table in `tools/lit_report.py`; this doc rewritten; 12-day run started |
+| F2 | HIGH | Spot markets could load in a live/testnet run, where the adapter cannot see spot balances, so caps would not hold | `load_specs(..., allow_spot=False)`: spot loads in paper only; test |
+| F3 | MED | `limits.tier: premium` was self-declared: a Standard account could be driven 10× past 60/min | Outside paper, premium needs `limits.premium_confirmed: true`; test; comment fixed (the docs give Plus/Premium 4,000 sendTx/min) |
+| F4 | MED | Crash risk understated about 2× | Exposure (holding + long inventory) about $400, −$72 on an −18% day, now in §3 and the report tool |
+| F5 | MED | The paper "through" rule filled our whole order regardless of trade size | Fills are capped at the taker order's size (summed per taker per message, shared across our orders); fills journal the counterparty (`cp`); tests |
+| F6 | LOW | One bad LPP snapshot ended the snapshot task silently | Logged and continued |
+| F7 | LOW | `paper.tag` unvalidated (it names a folder and a mutex) | Validated `[A-Za-z0-9_-]{1,32}`; tests |
+| F8 | LOW | Report functions untested | `tests/test_lit_report.py` |
+| F9 | LOW | "Net positive in every variant except 20 bps" was wrong (w20: +$1.25 on one fill), and some variants were omitted | Text corrected; omitted variants listed |
+
+Could not verify: the LPP pool weights and wallets (sheet), Singapore eligibility, Premium's exact quota rules, and the LPP decay shape (unpublished). The median touch size is $240 here and $306 pooled in the audit's count.
+
+## 8. Running now
+
+| Run | Window | What it adds |
+|---|---|---|
+| `paper-mainnet-litspot12d` | 26 Oct 23:15 to 7 Nov 23:15 SGT, 5 variants | Capped fill model, counterparty logging, guard on/off, election night (3-4 Nov) and NFP (6 Nov) |
+| `paper-mainnet-litspot12dlat` | same | The same with +200 ms latency (300 ms) |
+
+Afterwards: `tools/lit_report.py --runs ...` on both folders, with the split at regime changes and counterparty concentration. Copy them to `backtest-data/` and update this doc.
 
 Reproduce with `tools/lit_report.py` (it prints §1-3 from `backtest-data/lit-2026-10-26/`):
 

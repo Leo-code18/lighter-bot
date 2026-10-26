@@ -32,9 +32,30 @@ def detail(sym, mid, mtype="perp"):
 async def test_load_specs_reads_spot_markets_too():
     data = {"order_book_details": [detail("ETH", 0), detail("BTC", 1), detail("SOL", 2), detail("LIT", 120)],
             "spot_order_book_details": [detail("LIT/USDC", 2049, "spot"), detail("LIT", 9999, "spot")]}
-    specs = await load_specs(FakeRest(data), ENVS["mainnet"], ["LIT", "LIT/USDC"])
+    specs = await load_specs(FakeRest(data), ENVS["mainnet"], ["LIT", "LIT/USDC"], allow_spot=True)
     assert specs["LIT"].market_id == 120                     # the perp wins a name clash
     assert specs["LIT/USDC"].market_id == 2049
+    from lbot.envs import EnvError
+    with pytest.raises(EnvError, match="paper mode only"):    # testnet/live: a spot balance would be invisible
+        await load_specs(FakeRest(data), ENVS["mainnet"], ["LIT/USDC"])
+    assert (await load_specs(FakeRest(data), ENVS["mainnet"], ["LIT"]))["LIT"].market_id == 120
+
+
+@pytest.mark.parametrize("tag", ["a b", "x" + chr(92) + "y", "../up", "z" * 40])
+def test_paper_tag_must_be_a_safe_name(cfg, tag):
+    cfg["paper"]["tag"] = tag
+    with pytest.raises(cfgmod.ConfigError):
+        cfgmod.validate(cfg)
+
+
+@pytest.mark.asyncio
+async def test_premium_tier_outside_paper_needs_confirmation(cfg, monkeypatch):
+    from lbot.envs import EnvError
+    cfg.update(env="testnet")
+    cfg["limits"].update(tier="premium", requests_per_min=600)
+    app = App(cfg, "testnet", False)
+    with pytest.raises(EnvError, match="premium_confirmed"):
+        await app.build()
 
 
 def test_tagged_paper_runs_get_their_own_channel_folder_and_lock(cfg):

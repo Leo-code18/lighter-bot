@@ -226,9 +226,24 @@ class PaperExchange(Exchange):
                 if lvl < o.queue_ahead:
                     o.queue_ahead = lvl
 
+    @staticmethod
+    def _taker_key(tr: Trade):
+        """One taker order = the trades of one taker account at one timestamp on one side (it may sweep several
+        levels). Unknown accounts: each trade on its own."""
+        acct = tr.bid_account if tr.taker_is_buy else tr.ask_account
+        if acct in (None, -1, ""):
+            return ("trade", tr.trade_id, tr.ts_ms)
+        return (acct, tr.ts_ms, tr.taker_is_buy)
+
     def on_trades(self, sym: str, trades: list[Trade]) -> None:
         now = self.clock()
         self.advance(now)
+        # how much each real taker order can still fill of OUR orders in this batch: a trade through our price
+        # would have hit us first, but never for more than the taker order's own size
+        self._taker_left: dict = {}
+        for tr in trades:
+            k = self._taker_key(tr)
+            self._taker_left[k] = self._taker_left.get(k, 0.0) + tr.size
         for tr in trades:
             for o in sorted(self.orders.values(), key=lambda x: (x.created, x.cid)):
                 if o.symbol != sym or o.status not in ("open", "cancelling") or o.size <= 1e-12:
@@ -257,13 +272,20 @@ class PaperExchange(Exchange):
             avail -= take
             if avail <= 1e-12:
                 return
-        qty = min(o.size, avail if at else o.size)
+        key = self._taker_key(tr)
+        left = getattr(self, "_taker_left", {}).get(key, tr.size)
+        qty = min(o.size, avail if at else o.size, left)
         if qty <= 1e-12:
             return
         qty = self.specs[o.symbol].floor_sz(qty) or qty
+        if qty <= 1e-12:
+            return
+        if hasattr(self, "_taker_left"):
+            self._taker_left[key] = left - qty
         fee = qty * o.price * self.fee_bps / 1e4
         f = Fill(o.symbol, o.is_ask, o.price, qty, now, o.cid, fee_usd=fee, maker=True,
-                 mid=self.feed.books[o.symbol].mid)
+                 mid=self.feed.books[o.symbol].mid,
+                 counterparty=tr.bid_account if tr.taker_is_buy else tr.ask_account)
         o.size -= qty
         self.book.apply(f)
         self.fills.append(f)
