@@ -140,6 +140,7 @@ class AlphaProvider:
         self.models_a, self.models_b, self.t_mid = models_a, models_b, t_mid   # A quotes before t_mid, B after
         self.hist = {s: deque() for s in rp.bn_syms}
         self.cache: dict[str, tuple] = {}
+        self.last: dict[str, tuple] = {}              # sym -> (time, alpha bps) of the latest computation
         rp.on_bn.append(self._bn)
 
     def _bn(self, sym):
@@ -189,6 +190,7 @@ class AlphaProvider:
         x = self.feats(sym) if m else None
         a = 0.0 if x is None else sum(b * (v - mu) / sd for b, v, mu, sd in zip(m["beta"], x, m["mu"], m["sd"]))
         self.cache[sym] = (key, a)
+        self.last[sym] = (self.rp.t, a)
         return a
 
 
@@ -196,8 +198,9 @@ class AlphaProvider:
 class FakeJournal:
     """In-memory journal: counts, and (time, ...) rows for fills and mark-outs so CIs can use time blocks."""
 
-    def __init__(self, clock):
+    def __init__(self, clock, alpha_last=None):
         self.clock = clock
+        self.alpha_last = alpha_last if alpha_last is not None else {}
         self.fills = []
         self.markouts = []
         self.counts = {}
@@ -205,8 +208,11 @@ class FakeJournal:
     def write(self, kind, **d):
         self.counts[kind] = self.counts.get(kind, 0) + 1
         if kind == "fill":
-            self.fills.append((self.clock(), d.get("sym"), d.get("side"), d.get("px"), d.get("usd"),
-                               d.get("edge_bps"), d.get("imb"), d.get("flow1s"), d.get("refmv250")))
+            t = self.clock()
+            la = self.alpha_last.get(d.get("sym"))
+            alpha = la[1] if la and t - la[0] < 1.0 else None
+            self.fills.append((t, d.get("sym"), d.get("side"), d.get("px"), d.get("usd"),
+                               d.get("edge_bps"), d.get("imb"), d.get("flow1s"), d.get("refmv250"), alpha))
         elif kind == "markout":
             self.markouts.append((self.clock(), d["sym"], d["h"], d["bps"]))
 
@@ -256,7 +262,7 @@ def run_sync(coro):
 class FoldSet:
     """One set of engines that quote during [t_lo, t_hi) with one alpha model set."""
 
-    def __init__(self, rp, ref, variants, cfg, tag, t_lo, t_hi, models, alpha_models_holder, tmpdir):
+    def __init__(self, rp, ref, variants, cfg, tag, t_lo, t_hi, models, alpha_last, tmpdir):
         self.tag, self.t_lo, self.t_hi = tag, t_lo, t_hi
         self.models = models
         self.engines = {}
@@ -270,7 +276,7 @@ class FoldSet:
             ex = PaperExchange(rp.rh, specs, cfg["capital_usd"], lat_p, lat_c, 0.0, clock=vc,
                                latency_taker_s=0.4, taker_fee_bps=0.0)
             risk = FastRisk(cfgmod.risk_params(cfg, v), cfg["capital_usd"], specs, Path(tmpdir), clock=vc)
-            j = FakeJournal(vc)
+            j = FakeJournal(vc, alpha_last)
             eng = Engine(name=f"{v['name']}@{tag}", cfg=cfg, mode="paper", specs=specs, feed=rp.rh, ref=ref,
                          exchange=ex, risk=risk, journal=j, limiter=SlidingWindow(60, clock=vc),
                          variant={"name": v["name"], "quote": v["quote"], "limits": v["limits"]}, clock=vc,
@@ -285,8 +291,9 @@ class FoldSet:
 class Driver:
     """Replay consumer: ticks every engine every tick_ms of virtual time inside each fold's window."""
 
-    def __init__(self, rp, folds, tick_s, ref_obs):
+    def __init__(self, rp, folds, tick_s, ref_obs, alpha=None):
         self.rp, self.folds, self.tick = rp, folds, tick_s
+        self.alpha = alpha
         self.next_tick = None
         self.next_eq = {}
         self.ref_obs = ref_obs
@@ -303,6 +310,9 @@ class Driver:
             rp.t = tt
             for fs in self.folds:
                 if fs.t_lo <= tt < fs.t_hi:
+                    if self.alpha is not None:
+                        for sym in MARKETS:
+                            self.alpha.alpha_bps(sym)
                     for name, eng in fs.engines.items():
                         run_sync(eng.tick())
                         self.n_ticks += 1
@@ -348,6 +358,36 @@ def install_wrapper(alpha: AlphaProvider):
     return orig
 
 
+def join_fill_rows(j: "FakeJournal"):
+    """[t, sym, side(+1 buy / -1 sell), usd, alpha_bps_before_fill, mo1, mo5, mo30] with the mark-outs matched to
+    their fills: per (sym, horizon) they come out in fill order, a stalled one leaves a gap, so match on time."""
+    by_sym = {}
+    for fl in j.fills:
+        by_sym.setdefault(fl[1], []).append(fl)
+    mos = {}
+    for t, sym, h, bps in j.markouts:
+        mos.setdefault((sym, h), []).append((t, bps))
+    rows = []
+    for sym, fl in by_sym.items():
+        fl.sort(key=lambda r: r[0])
+        got = {1: {}, 5: {}, 30: {}}
+        for h in (1, 5, 30):
+            ml = sorted(mos.get((sym, h), []))
+            k = 0
+            for i, f in enumerate(fl):
+                due = f[0] + h
+                while k < len(ml) and ml[k][0] < due - 0.05:
+                    k += 1
+                if k < len(ml) and ml[k][0] - due < 1.5:
+                    got[h][i] = ml[k][1]
+                    k += 1
+        for i, f in enumerate(fl):
+            rows.append([round(f[0], 2), sym, 1 if f[2] == "buy" else -1, round(f[4] or 0.0, 2),
+                         None if f[9] is None else round(f[9], 3), got[1].get(i), got[5].get(i), got[30].get(i)])
+    rows.sort(key=lambda r: r[0])
+    return rows
+
+
 def summarize(fs_list, variants, t_len_s):
     out = {}
     for v in variants:
@@ -363,6 +403,7 @@ def summarize(fs_list, variants, t_len_s):
         pulls = {"slow": 0, "fast": 0, "flow": 0}
         eq_inc = []
         by_sym = {}
+        rows = []
         for fs in fs_list:
             eng = fs.engines[name]
             j = fs.journals[name]
@@ -370,7 +411,7 @@ def summarize(fs_list, variants, t_len_s):
             pnl += eng.ex.book.net_pnl({s: m for s, m in marks.items() if s in MARKETS})
             vol += eng.ex.book.volume()
             nf += eng.fills_n
-            for t, sym, side, px, usd, edge, imb, flow, rm in j.fills:
+            for t, sym, side, px, usd, edge, imb, flow, rm, alpha_f in j.fills:
                 k = int(t // 600)
                 b = fill_blocks.setdefault(k, [0, 0.0])
                 b[0] += 1
@@ -384,6 +425,7 @@ def summarize(fs_list, variants, t_len_s):
                     b = mo_blocks[h].setdefault(int(t // 600), [0, 0.0])
                     b[0] += 1
                     b[1] += bps
+            rows.extend(join_fill_rows(j))
             edge_sum += eng.edge_sum
             edge_n += eng.edge_n
             max_inv = max(max_inv, max(eng.max_abs_inv.values()))
@@ -404,7 +446,7 @@ def summarize(fs_list, variants, t_len_s):
                                    for h, b in mo_blocks.items()},
                      "fill_blocks": [[k, n, u] for k, (n, u) in sorted(fill_blocks.items())],
                      "by_market": {s: {"fills": n, "volume_usd": u} for s, (n, u) in by_sym.items()},
-                     "max_abs_inv": max_inv, "sent": sent, "pulls": pulls, "eq_inc": eq_inc,
+                     "fill_rows": rows, "max_abs_inv": max_inv, "sent": sent, "pulls": pulls, "eq_inc": eq_inc,
                      "volume_per_day": vol / t_len_s * 86400}
     return out
 
@@ -436,9 +478,9 @@ def main(rec: Path, outp: Path, max_min: float | None, bases: dict, fold_sel: st
     folds = []
     for tag, lo, hi, models in (("A", t_a, t_mid, models_for_A), ("B", t_mid, t_b, models_for_B)):
         if tag in fold_sel:
-            folds.append(FoldSet(rp, ref, variants, cfg, tag, lo, hi, models, None, tmp))
+            folds.append(FoldSet(rp, ref, variants, cfg, tag, lo, hi, models, alpha.last, tmp))
     orig = install_wrapper(alpha)
-    drv = Driver(rp, folds, cfg["tick_ms"] / 1000.0, None)
+    drv = Driver(rp, folds, cfg["tick_ms"] / 1000.0, None, alpha)
     try:
         rp.run(drv, t_end=t_b)
     finally:

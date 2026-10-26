@@ -243,6 +243,57 @@ def table_mm(files):
     return "\n".join(out)
 
 
+def fill_rows(files, bases=("w2_all_g1", "w3_all_g1", "w5_all_g1")):
+    rows, hours = [], 0.0
+    for fpath in files:
+        r = json.loads(Path(fpath).read_text())
+        hours += r["hours"]
+        for b in bases:
+            v = r["variants"].get(b)
+            if v:
+                rows += [dict(zip(("t", "sym", "side", "usd", "alpha", "mo1", "mo5", "mo30"), x), base=b)
+                         for x in v.get("fill_rows", []) if x[4] is not None]
+    return rows, hours
+
+
+def table_fill_alpha(files):
+    """Baseline fills only (no alpha used in the quoting): does the alpha computed BEFORE the fill, signed to our side,
+    tell good fills from toxic ones, out of sample? Then: what if the worst q of fills had not happened."""
+    rows, hours = fill_rows(files)
+    if len(rows) < 30:
+        return "(no per-fill alpha in these runs)"
+    out = []
+    for h in ("5", "30"):
+        xs = [r["side"] * r["alpha"] for r in rows if r.get("mo" + h) is not None]
+        ys = [r["mo" + h] for r in rows if r.get("mo" + h) is not None]
+        bl = [int(r["t"] // 600) for r in rows if r.get("mo" + h) is not None]
+        ic, lo, hi, n, nb = S.ic_with_ci(xs, ys, bl, reps=400)
+        out.append(f"IC(side x alpha, {h} s mark-out) = {ic:+.3f} [{lo:+.3f}, {hi:+.3f}], n = {n} fills over {nb} ten-minute blocks")
+    out += ["", "| worst share of fills cut (by side x alpha) | fills cut | 5 s mark-out cut / kept (bps) | 30 s mark-out cut / kept (bps) | P&L of the cut fills ($/day, 30 s) [95% CI] | volume cut |",
+            "|---|---|---|---|---|---|"]
+    ok = [r for r in rows if r.get("mo30") is not None and r.get("mo5") is not None]
+    sig = sorted(r["side"] * r["alpha"] for r in ok)
+    day = hours / 24.0
+    tot_usd = sum(r["usd"] for r in ok)
+    for q in (0.05, 0.10, 0.20, 0.30):
+        thr = S.quantile(sig, q)
+        cut = [r for r in ok if r["side"] * r["alpha"] <= thr]
+        kept = [r for r in ok if r["side"] * r["alpha"] > thr]
+        pn = {}
+        for r in cut:
+            k = int(r["t"] // 600)
+            pn[k] = pn.get(k, 0.0) + r["mo30"] * r["usd"] / 1e4
+        allk = sorted({int(r["t"] // 600) for r in ok})
+        vals = [pn.get(k, 0.0) for k in allk]
+        rng = random.Random(5)
+        est = sorted(sum(vals[rng.randrange(len(vals))] for _ in vals) for _ in range(1000)) if vals else [float("nan")] * 1000
+        tot = sum(vals)
+        out.append(f"| {q:.0%} | {len(cut)} of {len(ok)} | {S.mean([r['mo5'] for r in cut]):+.2f} / {S.mean([r['mo5'] for r in kept]):+.2f} | "
+                   f"{S.mean([r['mo30'] for r in cut]):+.2f} / {S.mean([r['mo30'] for r in kept]):+.2f} | "
+                   f"{tot / day:+.2f} [{est[25] / day:+.2f}, {est[974] / day:+.2f}] | {sum(r['usd'] for r in cut) / tot_usd:.0%} |")
+    return "\n".join(out)
+
+
 def table_journal(path):
     res = json.loads(Path(path).read_text())
     out = ["| journal set | fills | IC at fill vs 1 s mark-out: imb / flow1s / refmv250 / refmv1s | vs 30 s mark-out |", "|---|---|---|---|"]
@@ -269,7 +320,7 @@ def main():
                   "## leadlag", table_leadlag(st), "## taker", table_taker(st),
                   "## taker tx", table_taker_tx(st)]
     if a.mm:
-        parts += ["## mm", table_mm(a.mm)]
+        parts += ["## mm", table_mm(a.mm), "## fill-level alpha", table_fill_alpha(a.mm)]
     if a.journal:
         parts += ["## journal", table_journal(a.journal)]
     Path(a.out).write_text("\n\n".join(parts) + "\n", encoding="utf-8")
