@@ -1,6 +1,6 @@
 # Pair bot report: TxFlow + Lighter-RH, $250 + $250
 
-Status 25 Oct 2026, 23:59 SGT. Sections 1-3 are final; section 4 is filled in when the 72 h paper matrix ends
+Status 26 Oct 2026, 13:40 SGT. Sections 1-3 are final; section 4 has the interim (12.6 h) results and is completed when the paper matrix reaches 24 h and 72 h
 (about 00:55 SGT on 29 Oct). Tags: **C** = measured or read today; **E** = estimate.
 
 ## 1. Is anything net-positive before points?
@@ -63,17 +63,38 @@ Whether any paced floor is "genuine trading" under TxFlow's terms and not "activ
 points" under Lighter's is Jenson's call (design note section 3). The paper run `dn-paper-rh-10x-floor` ($20k a
 week, no budget) measures the real cost.
 
-## 4. Paper matrix, 72 h on live data (to fill in after 29 Oct ~00:55 SGT)
+## 4. Paper matrix on live data (interim: 12.6 h; the 24 h table follows after 00:55 SGT 27 Oct)
 
-Runs: `dn-paper-rh-5x`, `-10x`, `-20x` (defaults, carry first, no floor) and `-10x-floor`. Same live feeds,
-$250 a venue, restarted 00:54 SGT 26 Oct on 2ff3dc4 (audit-5 and audit-6 fixes; earlier starts were flat when stopped).
+Runs: `dn-paper-rh-5x`, `-10x`, `-20x` (defaults: carry first, no floor), `-10x-floor` ($20k/week floor, no
+budget), all from 00:54 SGT 26 Oct on 2ff3dc4; `-10x-taker` (IOC hedges at once) from 13:30 SGT. $250 a venue.
+Table: `tools\dn_matrix.py logs\dn-paper-rh-5x logs\dn-paper-rh-10x ...` (ledgers summed over the points epochs
+a run crossed; averages and per-day rates include the first ~6 h before any entry).
 
-| Run | Notional per leg (max / avg) | OI per $ (TxFlow / Lighter) | Volume per leg | Funding net | Fees + legging | Trims (taker) | Trim cost | Worst liquidation distance (tx / hl) | Hours held | Activity-floor trades / shortfalls |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 5x | | | | | | | | | | |
-| 10x | | | | | | | | | | |
-| 20x | | | | | | | | | | |
-| 10x + floor | | | | | | | | | | |
+| Run | Avg notional per leg | OI per $ collateral | TxFlow volume | Funding $/day | Fees + legging $/day | Net P&L | Trims | Worst liq % (tx / hl) | Hedge delay med / max s | Floor trades / shortfalls | TxFlow points/week (E) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 5x | $350 | 0.70 | $710 | +0.03 | 0.59 | -$0.38 | 0 | 32.9 / 32.5 | 16.0 / 16.1 | - | 8 |
+| 10x | $686 | 1.37 | $1,419 | +0.07 | 1.13 | -$0.73 | 0 | 15.3 / 14.7 | 7.0 / 16.0 | - | 17 |
+| 20x | $1,351 | 2.70 | $2,838 | +0.14 | 2.63 | -$1.65 | 0 | 6.3 / 5.9 | 4.9 / 16.1 | - | 34 |
+| 10x + floor | $499 | 1.00 | $796 | +0.06 | 0.60 | -$0.39 | 0 | 29.0 / 28.9 | 16.1 / 16.2 | 4 / 1 | 10 |
 
-Commands: `python -m lbot.dn report logs\dn-paper-rh-10x`, `tools\dn_carry.py logs\bot-dn-paper-rh-10x.log
---config config.dn-rh-10x.yaml`, `tools\dn_points.py logs\dn-paper-rh-10x`.
+What happened: about 6 h after start (the 6 h entry confirmation) every run entered SOL, long TxFlow / short
+Lighter, at its full single-market size ($712 / $1,425 / $2,850; 60% of the pair notional), and has held it since.
+SOL's carry was 0.00063-0.00078 %/h; BTC and ETH never qualified. No trims: at 20x SOL sits 5.9% from liquidation on
+Lighter (2.4% maintenance) against T of about 2-3%.
+
+| Finding (12.6 h, 8-14 hedges per run: small) | |
+|---|---|
+| Maker-first hedging on Lighter-RH does not pay | 58-75% of hedge notional ended as IOCs after the 15 s wait, and legging cost 2.5-3.4 bps of volume against 1.0 assumed. With Lighter's 0 taker fee the wait saves at most half a spread (0.35-0.55 bps) and costs drift. Realised one-way cost about 4.4 bps (1.5 TxFlow maker + ~2.9 legging) vs the 2.65 modelled, so the entry bar is too low by about 60%. The A/B `-10x-taker` (IOC hedges at once) answers it |
+| The entry cost dominates early | Fees + legging per day here are the one-off entry spread over 12.6 h; carry so far +$0.03-0.14/day. A held position pays back its entry only if the carry persists (SOL: about 3-4 days at today's 0.0006-0.0008 %/h) |
+| Net P&L includes the basis mark | The pair is long TxFlow at a ~12 bps discount; equity moves with the basis around its average (a mark, not a cost) |
+| Points per $ | TxFlow points scale with held notional (OI is the main input at these volumes): 20x earns about 4x the 5x estimate for the same collateral, at about 4x the entry cost and 5.9% vs 32.5% distance to liquidation |
+
+### 24 h and 72 h (to fill in)
+
+| Run | Avg notional per leg | OI per $ | TxFlow volume | Funding $/day | Fees + legging $/day | Net cost $/day | Net P&L | Trims (taker), cost | Worst liq % | Points/week (E) | $ per point (E) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 5x | | | | | | | | | | | |
+| 10x | | | | | | | | | | | |
+| 20x | | | | | | | | | | | |
+| 10x + floor | | | | | | | | | | | |
+| 10x, IOC hedges | | | | | | | | | | | |
