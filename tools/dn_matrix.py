@@ -31,6 +31,8 @@ def run_stats(folder: Path) -> dict:
     start = None
     delays, naked = [], []
     kinds: dict[str, int] = {}
+    max_inv = 0.0                                        # largest |TxFlow notional| after any fill
+    eq_series: list[float] = []                          # pair equity at every ledger record (start + epoch P&L)
     for f in sorted(folder.glob("dn-*.jsonl")):
         for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
@@ -44,6 +46,10 @@ def run_stats(folder: Path) -> dict:
             elif k in ("ledger", "epoch") and r.get("epoch") is not None:
                 if k == "epoch" or per_epoch.get(r["epoch"], {}).get("kind") != "epoch":
                     per_epoch[r["epoch"]] = {**r, "kind": k}
+                if r.get("start_equity") is not None:
+                    eq_series.append(float(r["start_equity"]) + float(r.get("pnl_usd") or 0.0))
+            elif k == "fill" and r.get("leg") == "txflow":
+                max_inv = max(max_inv, abs(float(r.get("pos") or 0.0)) * float(r.get("px") or 0.0))
             elif k == "hedged":
                 delays.append(float(r.get("after_s") or 0.0))
     tot = {key: sum(float(e.get(key) or 0.0) for e in per_epoch.values()) for key in SUM}
@@ -55,8 +61,12 @@ def run_stats(folder: Path) -> dict:
         m = re.search(r"Pair equity ([\d,.\-]+)", summ.read_text(encoding="utf-8"))
         eq = float(m.group(1).replace(",", "")) if m else None
     cap = (start or {}).get("capital_txflow", 0) + (start or {}).get("capital_hedge", 0)
+    peak, dd = None, 0.0
+    for e in ([cap] if cap else []) + eq_series + ([eq] if eq is not None else []):
+        peak = e if peak is None else max(peak, e)
+        dd = min(dd, e - peak)
     return {"tot": tot, "worst": worst, "delays": sorted(delays), "kinds": kinds, "start": start or {},
-            "equity": eq, "capital": cap}
+            "equity": eq, "capital": cap, "max_inv": max_inv, "drawdown": dd}
 
 
 def main(argv=None) -> int:
@@ -96,7 +106,10 @@ def main(argv=None) -> int:
             "trim_cost": t["delever_cost_usd"], "worst": st["worst"], "fills": int(t["tx_fills"]),
             "hedge_med": d[len(d) // 2] if d else None, "hedge_max": d[-1] if d else None,
             "flattens": int(t["forced_flattens"]), "activity": int(t["activity_trades"]),
-            "short": st["kinds"].get("activity_short", 0), "pts_wk": pts, "cost_wk": cost * k})
+            "short": st["kinds"].get("activity_short", 0), "pts_wk": pts, "cost_wk": cost * k,
+            "fills_all": int(t["tx_fills"] + t["hl_fills"]), "vol_day": t["tx_volume"] / h * 24,
+            "fees_day": (t["tx_fees"] + t["hl_fees"]) / h * 24, "max_inv": st["max_inv"], "dd": st["drawdown"],
+            "pnl_day": None if st["equity"] is None else (st["equity"] - st["capital"]) / h * 24})
     f1 = lambda x: "-" if x is None else f"{x:.1f}"          # noqa: E731
     print(f"Platform: ${vol24 / 1e6:.0f}M/24h TxFlow volume, ${oi_plat / 1e6:.0f}M OI.\n")
     print("| Run | Hours | Avg notional per leg (TxFlow / Lighter) | OI per $ collateral | TxFlow volume | Funding $/day | "
@@ -112,6 +125,15 @@ def main(argv=None) -> int:
               f"${r['trim_cost']:.2f} | {f1(r['worst']['tx'])} / {f1(r['worst']['hl'])} | "
               f"{f1(r['hedge_med'])} / {f1(r['hedge_max'])} | {r['flattens']} | {r['activity']} / {r['short']} | "
               f"{r['pts_wk']:,.0f} | {cpp} |")
+    print()
+    print("| Run | Fills (both legs) | TxFlow $ volume/day | Fees $/day | Net P&L $/day | Max inventory (TxFlow $) | "
+          "Worst drawdown $ | Worst liq % (tx / hl) | Net positive? |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for r in rows:
+        pos = "-" if r["pnl"] is None else ("yes" if r["pnl"] > 0 else "no")
+        print(f"| {r['run']} | {r['fills_all']} | ${r['vol_day']:,.0f} | {r['fees_day']:.3f} | "
+              f"{'-' if r['pnl_day'] is None else format(r['pnl_day'], '+.3f')} | ${r['max_inv']:,.0f} | "
+              f"{r['dd']:+.2f} | {f1(r['worst']['tx'])} / {f1(r['worst']['hl'])} | {pos} |")
     return 0
 
 

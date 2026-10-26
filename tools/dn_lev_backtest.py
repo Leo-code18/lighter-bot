@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 KL = ROOT / "data" / "cache" / "klines"
 DEF_OUT = Path(r"C:\Users\JENSON~1\AppData\Local\Temp\claude\C--Users-JensonRadjawali-Downloads\f5ff2fae-2752-453c-81e7-4b86830aef4b\scratchpad\levbt\levbt.md")
 DAY_MS, C0, MMR_A = 86_400_000, 250.0, 0.012
-MMR_B = {"BTC": 0.012, "ETH": 0.012, "SOL": 0.024}
+MMR_B = {"BTC": 0.012, "ETH": 0.012, "SOL": 0.024, "LIT": 0.12}   # Lighter-RH maintenance (orderBookDetails)
 MAKER, TAKER = 2.5e-4, 7.0e-4
 
 
@@ -137,13 +137,15 @@ def main():
     ap.add_argument("--days", type=float, default=0, help="use only the LAST N days (default: all 183)")
     ap.add_argument("--markets", default="BTC,ETH,SOL")
     ap.add_argument("--out", default=str(DEF_OUT))
+    ap.add_argument("--levs", default="5,10,20", help="leverages, e.g. 2,3,5 for LIT (Lighter-RH max 5x)")
     a = ap.parse_args()
+    LEVS = tuple(int(x) for x in a.levs.split(","))
     mkts = [m.strip().upper() for m in a.markets.split(",")]
     data = {m: load(m, a.days) for m in mkts}
     Ts = {m: threshold(data[m][2], data[m][3]) for m in mkts}
     nb = len(data[mkts[0]][0])
     res, orient = {}, {}
-    for L, rebal, m in itertools.product((5, 10, 20), ("daily", "never"), mkts):
+    for L, rebal, m in itertools.product(LEVS, ("daily", "never"), mkts):
         two = [fin(simulate(m, data[m], Ts[m], L, rebal, la), nb) for la in (True, False)]
         orient[L, rebal, m] = two
         res[L, rebal, m] = worse(*two)
@@ -151,7 +153,7 @@ def main():
            "Funding and basis ignored. Per row = worse of the two orientations, taken per metric "
            "(max trims/cost/liq/days, min OI and distance). OI/$ = avg notional per leg / $500 total collateral. "
            "Cost = deleverage-trim cost per day; regrow cost shown separately. Trims/day shown maker/taker.\n"]
-    for L in (5, 10, 20):
+    for L in LEVS:
         out += [f"## {L}x per market\n",
                 "| rebal | mkt | OI/$ | trims/day mk/tk | trimmed $/day | delev cost $/day | regrow cost $/day | worst D % | liqs | days w/ trim |",
                 "|---|---|---|---|---|---|---|---|---|---|"]
@@ -163,7 +165,7 @@ def main():
     out += ["## Summary per leverage (sum / mean / min-max over the markets run)\n",
             "| lev | rebal | mean OI/$ | trims/day mk/tk (sum) | trimmed $/day (sum) | delev cost $/day (sum) | regrow $/day (sum) "
             "| total cost (delev+regrow) % of collateral / 30d | total cost bps of avg notional / day | worst D % min..max | liqs (sum) |", "|---|---|---|---|---|---|---|---|---|---|---|"]
-    for L, rebal in itertools.product((5, 10, 20), ("daily", "never")):
+    for L, rebal in itertools.product(LEVS, ("daily", "never")):
         rs = [res[L, rebal, m] for m in mkts]
         cost = sum(r["cost"] + r["regrow"] for r in rs)
         out.append(f"| {L}x | {rebal} | {sum(r['oi'] for r in rs) / len(rs):.2f} | {sum(r['mk'] for r in rs):.2f}/{sum(r['tk'] for r in rs):.2f} "
