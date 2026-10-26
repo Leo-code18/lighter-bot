@@ -256,10 +256,10 @@ def fill_rows(files, bases=("w2_all_g1", "w3_all_g1", "w5_all_g1")):
     return rows, hours
 
 
-def table_fill_alpha(files):
+def table_fill_alpha(files, bases=("w2_all_g1", "w3_all_g1", "w5_all_g1")):
     """Baseline fills only (no alpha used in the quoting): does the alpha computed BEFORE the fill, signed to our side,
     tell good fills from toxic ones, out of sample? Then: what if the worst q of fills had not happened."""
-    rows, hours = fill_rows(files)
+    rows, hours = fill_rows(files, bases)
     if len(rows) < 30:
         return "(no per-fill alpha in these runs)"
     out = []
@@ -320,7 +320,9 @@ def main():
                   "## leadlag", table_leadlag(st), "## taker", table_taker(st),
                   "## taker tx", table_taker_tx(st)]
     if a.mm:
-        parts += ["## mm", table_mm(a.mm), "## fill-level alpha", table_fill_alpha(a.mm)]
+        parts += ["## mm", table_mm(a.mm), "## fill-level alpha, pooled (summed over the engines)", table_fill_alpha(a.mm),
+                  "## fill-level alpha, w2 only", table_fill_alpha(a.mm, ("w2_all_g1",)),
+                  "## fill-level alpha, w3 only", table_fill_alpha(a.mm, ("w3_all_g1",))]
     if a.journal:
         parts += ["## journal", table_journal(a.journal)]
     Path(a.out).write_text("\n\n".join(parts) + "\n", encoding="utf-8")
