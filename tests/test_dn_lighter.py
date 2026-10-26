@@ -619,3 +619,46 @@ async def test_a7_nothing_tradable_under_t_starts_no_trim(tmp_path, clock):
     hl_ex.liq_distance_pct = lambda s: 0.5 if s == "BTC" else None
     ctl._delever_guard(clock.t)
     assert ctl.delever is None and ctl.ledger.delever_events == 0
+
+
+# ---------------------------------------------------------------- basis timing (tools/dn_basis.py)
+
+def test_basis_timing_waits_for_k_sd_in_the_orders_favour_then_falls_back(tmp_path, clock):
+    cfg = make_cfg(tmp_path, entry={"basis_k": 1.0, "basis_max_wait_min": 30.0})
+    ctl, *_ = build_pair(tmp_path, clock, cfg)
+    b = ctl.basis
+    b.ema["BTC"], b.var["BTC"], b._since["BTC"] = -11.0, 1.0, clock.t - 3600     # mean -11 bps, sd 1 bp
+    b.last["BTC"] = -11.5                                            # 0.5 sd cheap: not enough for a buy
+    assert ctl.basis_blockers("BTC", +0.001) == ["basis-wait"]
+    b.last["BTC"] = -12.2                                            # 1.2 sd cheap: buy now
+    assert ctl.basis_blockers("BTC", +0.001) == []
+    assert ctl.basis_blockers("BTC", -0.001) == ["basis-wait"]       # a sell wants TxFlow rich instead
+    b.last["BTC"] = -11.5
+    ctl.basis_blockers("BTC", +0.001)
+    clock.advance(31 * 60)                                           # waited past basis_max_wait_min: band rule
+    assert ctl.basis_blockers("BTC", +0.001) == []
+    b.last["BTC"] = -25.0                                            # 14 bps off: a stale book, not an edge
+    assert ctl.basis_blockers("BTC", +0.001) == ["basis-off"]
+
+
+def test_basis_band_rule_is_unchanged_without_k(tmp_path, clock):
+    ctl, *_ = build_pair(tmp_path, clock)
+    b = ctl.basis
+    b.ema["BTC"], b.var["BTC"], b.last["BTC"] = -11.0, 1.0, -11.5
+    assert ctl.basis_blockers("BTC", +0.001) == [] and ctl.basis_blockers("BTC", -0.001) == []
+    b.last["BTC"] = -16.0
+    assert ctl.basis_blockers("BTC", +0.001) == ["basis-off"]
+
+
+async def test_basis_exit_on_revert_leaves_after_the_min_hold_only(tmp_path, clock):
+    cfg = make_cfg(tmp_path, entry={"basis_k": 1.0, "basis_exit_on_revert": True})
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, cfg)
+    await open_btc(ctl, clock, txf, hlf)
+    b = ctl.basis
+    b.ema["BTC"], b.var["BTC"], b.last["BTC"] = -11.0, 1.0, -10.5    # back above its mean: reverted for a long
+    ctl._plan(clock.t)
+    assert ctl.plans["BTC"].dir == 1                                 # inside the min hold: kept
+    p = ctl.plans["BTC"]
+    ctl.plans["BTC"] = MarketPlan(p.dir, p.usd, p.units, clock.t - 5 * H)
+    ctl._plan(clock.t)
+    assert ctl.plans["BTC"].dir == 0 and "basis back at its mean" in ctl.why["BTC"]

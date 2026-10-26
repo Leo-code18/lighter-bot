@@ -144,6 +144,7 @@ class BasisEMA:
     def __init__(self, tau_s: float, warm_s: float, clock: Callable[[], float]):
         self.tau, self.warm_s, self.clock = tau_s, warm_s, clock
         self.ema: dict[str, float] = {}
+        self.var: dict[str, float] = {}                  # EMA variance of last - ema (basis timing)
         self.last: dict[str, float] = {}
         self._t: dict[str, float] = {}
         self._since: dict[str, float] = {}
@@ -153,11 +154,13 @@ class BasisEMA:
         now = self.clock()
         self.last[sym] = b
         if sym not in self.ema:
-            self.ema[sym], self._t[sym], self._since[sym] = b, now, now
+            self.ema[sym], self._t[sym], self._since[sym], self.var[sym] = b, now, now, 0.0
             return
         dt = max(0.0, now - self._t[sym])
         a = 1.0 - math.exp(-dt / self.tau)
-        self.ema[sym] += a * (b - self.ema[sym])
+        d = b - self.ema[sym]
+        self.ema[sym] += a * d
+        self.var[sym] = (1 - a) * (self.var[sym] + a * d * d)
         self._t[sym] = now
 
     def warm(self, sym: str) -> bool:
@@ -167,6 +170,10 @@ class BasisEMA:
         if sym not in self.ema:
             return None
         return self.last[sym] - self.ema[sym]
+
+    def sd(self, sym: str) -> float | None:
+        v = self.var.get(sym)
+        return None if v is None else math.sqrt(max(v, 0.0))
 
 
 class MoveTracker:
@@ -607,6 +614,7 @@ class PairController:
         self._act_last: dict[str, tuple[str, float]] = {}   # sym -> ("in"|"out", when): no cycling
         self._depth_at = 0.0
         self._budget_skip_said = 0.0
+        self._basis_wait: dict[tuple[str, int], float] = {}   # (sym, order sign) -> waiting for a timed basis since
         self.hedge_fail: dict[str, tuple[int, float]] = {}   # sym -> (venue refusals in a row, retry not before)
         self._delever_last_ratio = 1e9                   # worst distance / T when the last trim finished
         self._down_trim_said = 0.0
@@ -941,9 +949,7 @@ class PairController:
         if not self.basis.warm(sym):
             out.append("basis-cold")
         else:
-            dev = self.basis.dev(sym)
-            if dev is None or abs(dev) > self.d["entry"]["basis_band_bps"]:
-                out.append("basis-off")
+            out += self.basis_blockers(sym, units)
         if self.naked_usd(sym) > self.tol(sym):
             out.append("naked-leg")
         if self.hedge_busy(sym):
@@ -985,6 +991,32 @@ class PairController:
                     out.append("event-leverage")
                     break
         return out
+
+    def basis_blockers(self, sym: str, units: float) -> list[str]:
+        """The basis check for a TxFlow order of `units` (signed: + buys). Band rule (entry.basis_k null): the basis
+        within basis_band_bps of its mean. Timing (basis_k = k): at least k rolling std in the order's favour (a buy
+        when TxFlow is cheap vs its mean: dev <= -k sd), never further than 3 x the band (a stale book is not an
+        edge), and after basis_max_wait_min of waiting the band rule again, so timing can delay an order but never
+        hold it back for long."""
+        e = self.d["entry"]
+        dev = self.basis.dev(sym)
+        if dev is None:
+            return ["basis-off"]
+        k = e.get("basis_k")
+        if k is None:
+            return ["basis-off"] if abs(dev) > e["basis_band_bps"] else []
+        if abs(dev) > 3 * e["basis_band_bps"]:
+            return ["basis-off"]
+        now = self.clock()
+        key = (sym, sgn(units))
+        sd = self.basis.sd(sym) or 0.0
+        if sgn(units) * dev <= -float(k) * sd:
+            self._basis_wait.pop(key, None)
+            return []
+        since = self._basis_wait.setdefault(key, now)
+        if now - since >= float(e["basis_max_wait_min"]) * 60 and abs(dev) <= e["basis_band_bps"]:
+            return []
+        return ["basis-wait"]
 
     def exit_blockers(self, sym: str) -> list[str]:
         out = []
@@ -1685,6 +1717,14 @@ class PairController:
                                                      self.last_rebalance, mids, cost_adj=adj,
                                                      hold_only=bool(self.hold_only), cap_usd=self.depth_caps())
         changed = any(new[s].changed_at != self.plans[s].changed_at for s in self.markets)
+        if self.d["entry"].get("basis_exit_on_revert") and self.d["entry"].get("basis_k") is not None:
+            hold = turnover(self.cfg)["min_hold_h"] * 3600
+            for s in self.markets:
+                p, dev = new[s], self.basis.dev(s)
+                if p.dir and dev is not None and now - p.changed_at >= hold and p.dir * dev >= 0 \
+                        and self.tx.exchange.pos_units(s):
+                    new[s] = MarketPlan(0, 0.0, 0.0, now)
+                    reasons.append(f"{s}:exit (basis back at its mean, {dev:+.1f} bps)")
         for s in self.markets:
             if new[s].changed_at != self.plans[s].changed_at:
                 c = self.fb.carry(s)
@@ -1760,10 +1800,8 @@ class PairController:
         if size <= 0 or size * mid < min_usd:
             return
         blockers = self.exit_blockers(sym) if reduce else self.entry_blockers(sym, size if buy else -size)
-        if reduce and not blockers and not self.delever:     # voluntary exits also wait for a sane basis
-            dev = self.basis.dev(sym)
-            if self.basis.warm(sym) and dev is not None and abs(dev) > self.d["entry"]["basis_band_bps"]:
-                blockers = ["basis-off"]
+        if reduce and not blockers and not self.delever and not self.exit_all and self.basis.warm(sym):
+            blockers = self.basis_blockers(sym, size if buy else -size)   # voluntary exits wait for a fair basis
         if blockers:
             hard = [b for b in blockers if b in HARD_BLOCKERS]
             if hard and o is not None and o.status != "cancelling":

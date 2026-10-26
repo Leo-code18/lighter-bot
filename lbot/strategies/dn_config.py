@@ -106,6 +106,15 @@ DN_DEFAULTS: dict = {
             "basis_tau_s": 3600.0,    # EMA of TxFlow mid / hedge mid
             "basis_band_bps": 4.0,    # trade only while the basis is within this of its EMA
             "basis_warm_s": 300.0,    # no trading before the EMA has seen this much data
+            # BASIS TIMING (tools/dn_basis.py): k = wait, at entries and voluntary exits, until the basis is k rolling
+            # std in the order's favour (buy TxFlow when it is cheap vs its mean), at most basis_max_wait_min; null =
+            # the band rule above. On 25-26 Oct the basis sd was 1.0-1.3 bps and reverted in 0.3-1.2 min, so this buys
+            # about k bps an entry: it cannot pay a round trip on its own (docs/delta-neutral-report.md section 6)
+            "basis_k": None,
+            "basis_max_wait_min": 60.0,
+            "basis_exit_on_revert": False,   # also leave a held market (after the min hold) once its basis is back
+                                             # at the mean: a basis round trip, off (it cuts time in market)
+
         },
         "hedge": {
             "mode": "maker_first", # maker_first: rest at the hedge venue's touch, IOC only when it must; taker: IOC
@@ -317,6 +326,9 @@ def validate_dn(cfg: dict) -> None:
                                "be hedged, so it must not count as naked)")
     if d["entry"]["slice_usd"] < d["hedge"]["min_usd"]:
         raise core.ConfigError("dn.entry.slice_usd must be >= dn.hedge.min_usd")
+    e = d["entry"]
+    if e.get("basis_k") is not None and not (0 <= float(e["basis_k"]) <= 4 and float(e["basis_max_wait_min"]) >= 1):
+        raise core.ConfigError("dn.entry.basis_k must be in [0, 4] (or null) with basis_max_wait_min >= 1")
     if not -1 <= int(d["entry"]["offset_ticks"]) <= 3:
         raise core.ConfigError("dn.entry.offset_ticks must be in [-1, 3]")
     if not 0 < d["hedge"]["max_spread_bps"] <= 25:

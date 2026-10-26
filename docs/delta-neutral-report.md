@@ -125,3 +125,40 @@ should run on LIT, and only with collateral moved back daily (LIT's 3.3x rally s
 without transfers the pair shrinks to 0.2 $ of open interest per $). Paper on live data (2x guard off, 3x and 5x
 guard on/off, from 13:44 SGT 26 Oct, 72 h) measures fills, volume, fees, P&L, inventory, drawdown and liquidation
 distance; tables at 24 h and 72 h.
+
+## 6. Basis timing: is the venue gap an arbitrage? (interim, 15.6 h; re-run at 24 h and 72 h)
+
+`tools\dn_basis.py logs\archive\dn-paper-rh-10x-3025daf\bot-dn-paper-rh-10x.log
+logs\archive\dn-paper-rh-10x-1c67afa\bot-dn-paper-rh-10x.log logs\bot-dn-paper-rh-10x.log` reads the bots' 30 s
+status lines (basis = TxFlow mid / Lighter-RH mid - 1).
+
+| Market | Hours | Mean (bps) | Std | Rolling std (60 min) | Half-life of reversion | Time beyond the 5.3 bps round trip from its mean |
+|---|---|---|---|---|---|---|
+| BTC | 15.6 | -11.3 | 1.06 | 0.82 | 1.2 min | 0.0% |
+| ETH | 15.6 | -10.9 | 1.34 | 1.23 | 0.3 min | 0.2% (about 5 short episodes a day) |
+| SOL | 15.6 | -12.5 | 1.00 | 0.81 | 0.5 min | 0.0% |
+| LIT | 1.3 | -19.2 | 1.98 | 1.85 | 0.5 min | 5.1% (short sample) |
+
+**Reading.** The gap is a steady level (TxFlow ~11-12 bps under Lighter-RH on the majors, ~19 on LIT) plus noise of
+about 1 bp that reverts within a minute. It is not a tradeable arbitrage on its own: a deviation worth more than a
+round trip (5.3 bps, both legs) almost never happens on BTC/ETH/SOL, and when the gap does move it snaps back long
+before the 4 h minimum hold. What it can do is shave the entry and exit price: waiting for k std in the order's
+favour gains about k bps per entry or exit.
+
+Backtest per $1,000 a leg (one way 2.65 bps, min hold 4 h, re-entry cooldown 12 h; SOL, the only market whose carry
+paid in the window; BTC and ETH similar or flat):
+
+| Rule | Entries | Time in market | Edge at entry/exit | Net $/day | TxFlow points/week (E) |
+|---|---|---|---|---|---|
+| carry (current: band 4 bps) | 1 | 94% | -0.34 bps | -1.03 | 19.9 |
+| carry, timed k = 1 | 1 | 93% | +0.67 bps | -0.88 | 19.9 |
+| carry, timed k = 2 | 1 | 88% | +1.26 bps | -0.80 | 19.7 |
+| k = 1, exit on reversion | 1 | 26% | +0.43 bps | -0.57 | 16.6 |
+| k = 2, exit on reversion | 1 | 26% | +0.89 bps | -0.42 | 16.6 |
+
+One trade per row: too little to choose by. "Exit on reversion" looks cheaper only because it holds a quarter of the
+time (and with 0.3-1.2 min half-lives it exits as soon as the min hold allows); over a week it means a round trip
+every 4-16 h, i.e. more cost and fewer points (open interest is the main points input). Built in the bot
+(26 Oct, off until the 72 h data picks k): `dn.entry.basis_k` (timed entries and voluntary exits, at most
+`basis_max_wait_min` of waiting, then the band rule) and `dn.entry.basis_exit_on_revert` (the reversion exit). The
+expected choice is timed carry with k = 1-1.5 and no reversion exit.
