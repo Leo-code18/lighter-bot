@@ -65,3 +65,21 @@ Code at the time of the runs:
 - the TxFlow run ran the TxFlow paper venue later committed in 62dfebe.
 
 The report tools read the journals only, so any later commit reproduces the tables.
+
+## LIT runs (26 Oct 2026, `lit-2026-10-26/`)
+
+All three are paper runs on public data, 26 Oct 13:44-19:44 SGT: 6.00 active hours each, no gaps, 14 variants each. Results and verdict: docs/lit.md.
+
+| Folder | Venue (data source) | Account / fees in paper | Fills per variant | Extra |
+|---|---|---|---|---|
+| `lighter-litperp/` | Lighter mainnet LIT perp (market 120, `env: mainnet`) | Standard, 0/0 bps | 4 to 835 | - |
+| `lighter-litspot/` | Lighter mainnet LIT/USDC spot (market 2049) | Premium, 0.4/2.8 bps, 100 ms latency | 1 to 1,004 | `lpp_snap` events: real top-25 book levels plus each variant's resting orders, about once a minute (357 snapshots) |
+| `rh-litperp/` | Lighter-RH LIT perp (market 5, `env: rh`) | Standard | 3 to 301 | - |
+
+Variants are the earlier set plus 12 and 20 bps, and `_vg` copies with the volatility guard on (events + LIT p99.9 live filter). Rebuild docs/lit.md §1-3:
+
+```bash
+.venv\Scripts\python.exe tools\lit_report.py
+```
+
+The delta-neutral pair's LIT data is in `dn-pair-2026-10-26/`, maintained by that session.

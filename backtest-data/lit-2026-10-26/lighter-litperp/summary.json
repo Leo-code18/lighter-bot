@@ -1,0 +1,810 @@
+{
+ "w2_all_g1": {
+  "hours": 6.000356111129125,
+  "gaps_min": [],
+  "fills": 723,
+  "fills_per_hour": 120.49284852594333,
+  "buys": 365,
+  "sells": 358,
+  "volume_usd": 58319.2175,
+  "volume_per_day": 233263.0254067732,
+  "pnl_net": -5.792,
+  "pnl_per_day": -23.16662501783448,
+  "max_drawdown": 6.556,
+  "pnl_bps_of_volume": -0.9931546149431789,
+  "edge_bps_mean": 0.30082286288387433,
+  "markout_bps": {
+   "1": [
+    -0.9165788005578801,
+    717
+   ],
+   "5": [
+    -0.9555358649789029,
+    711
+   ],
+   "30": [
+    -0.7804901129943502,
+    708
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 723,
+    "buys": 365,
+    "sells": 358,
+    "usd": 58319.21750000003
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -179.97,
+    "max": 200.0,
+    "mean_abs": 61.54855654761904
+   }
+  },
+  "up_pct": {
+   "LIT": 40.8
+  },
+  "sent": {
+   "place": 4214,
+   "modify": 5736,
+   "cancel": 3719,
+   "batches": 13345
+  },
+  "vetoes": {
+   "self-cross": 24
+  },
+  "deferred": 8119,
+  "req_used_60s_last": 7,
+  "equity_last": 494.208
+ },
+ "w3": {
+  "hours": 6.00052861114343,
+  "gaps_min": [],
+  "fills": 835,
+  "fills_per_hour": 139.15440690497545,
+  "buys": 418,
+  "sells": 417,
+  "volume_usd": 68447.6512,
+  "volume_per_day": 273766.48546418094,
+  "pnl_net": -9.7118,
+  "pnl_per_day": -38.843777791034455,
+  "max_drawdown": 9.7775,
+  "pnl_bps_of_volume": -1.418865341576542,
+  "edge_bps_mean": -0.18975498569410088,
+  "markout_bps": {
+   "1": [
+    -1.127406962785114,
+    833
+   ],
+   "5": [
+    -1.1521020656136087,
+    823
+   ],
+   "30": [
+    -1.0831192214111922,
+    822
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 835,
+    "buys": 418,
+    "sells": 417,
+    "usd": 68447.65120000001
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -191.52,
+    "max": 199.86,
+    "mean_abs": 58.298842729970325
+   }
+  },
+  "up_pct": {
+   "LIT": 57.4
+  },
+  "sent": {
+   "place": 1549,
+   "modify": 12421,
+   "cancel": 882,
+   "batches": 14036
+  },
+  "vetoes": {
+   "self-cross": 25
+  },
+  "deferred": 23691,
+  "req_used_60s_last": 8,
+  "equity_last": 490.2882
+ },
+ "w3_all_g1": {
+  "hours": 6.000743611057599,
+  "gaps_min": [],
+  "fills": 466,
+  "fills_per_hour": 77.65704222744986,
+  "buys": 233,
+  "sells": 233,
+  "volume_usd": 37309.2933,
+  "volume_per_day": 149218.6797566221,
+  "pnl_net": -3.7573,
+  "pnl_per_day": -15.027337584267677,
+  "max_drawdown": 5.3919,
+  "pnl_bps_of_volume": -1.0070681236945327,
+  "edge_bps_mean": 0.5371770830398952,
+  "markout_bps": {
+   "1": [
+    -1.2481594827586207,
+    464
+   ],
+   "5": [
+    -1.2822934782608697,
+    460
+   ],
+   "30": [
+    -0.8040021929824561,
+    456
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 466,
+    "buys": 233,
+    "sells": 233,
+    "usd": 37309.293299999976
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -177.92,
+    "max": 191.28,
+    "mean_abs": 56.68576523031203
+   }
+  },
+  "up_pct": {
+   "LIT": 42.7
+  },
+  "sent": {
+   "place": 4153,
+   "modify": 4870,
+   "cancel": 3896,
+   "batches": 12665
+  },
+  "vetoes": {},
+  "deferred": 5642,
+  "req_used_60s_last": 14,
+  "equity_last": 496.2427
+ },
+ "w3_fast_g1": {
+  "hours": 6.000910833345519,
+  "gaps_min": [],
+  "fills": 510,
+  "fills_per_hour": 84.98709848612665,
+  "buys": 253,
+  "sells": 257,
+  "volume_usd": 41144.1526,
+  "volume_per_day": 164551.63054797292,
+  "pnl_net": -4.3808,
+  "pnl_per_day": -17.520540284612878,
+  "max_drawdown": 5.1556,
+  "pnl_bps_of_volume": -1.0647442523825366,
+  "edge_bps_mean": 0.5406117325216382,
+  "markout_bps": {
+   "1": [
+    -1.0824086444007859,
+    509
+   ],
+   "5": [
+    -1.0609521912350597,
+    502
+   ],
+   "30": [
+    -0.8510420841683367,
+    499
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 510,
+    "buys": 253,
+    "sells": 257,
+    "usd": 41144.1526
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -179.89,
+    "max": 185.94,
+    "mean_abs": 55.857904903417534
+   }
+  },
+  "up_pct": {
+   "LIT": 43.6
+  },
+  "sent": {
+   "place": 4196,
+   "modify": 4640,
+   "cancel": 3903,
+   "batches": 12488
+  },
+  "vetoes": {
+   "self-cross": 7
+  },
+  "deferred": 5376,
+  "req_used_60s_last": 8,
+  "equity_last": 495.6192
+ },
+ "w3_flow_g1": {
+  "hours": 6.001079444421662,
+  "gaps_min": [],
+  "fills": 805,
+  "fills_per_hour": 134.14253343176324,
+  "buys": 399,
+  "sells": 406,
+  "volume_usd": 65558.6896,
+  "volume_per_day": 262187.5889116201,
+  "pnl_net": -9.2333,
+  "pnl_per_day": -36.926556639070796,
+  "max_drawdown": 9.4385,
+  "pnl_bps_of_volume": -1.4084021593988665,
+  "edge_bps_mean": -0.24129925813574532,
+  "markout_bps": {
+   "1": [
+    -1.2825796019900497,
+    804
+   ],
+   "5": [
+    -1.2119290240811154,
+    789
+   ],
+   "30": [
+    -1.3039785353535354,
+    792
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 805,
+    "buys": 399,
+    "sells": 406,
+    "usd": 65558.68959999993
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -178.93,
+    "max": 184.27,
+    "mean_abs": 59.20739970282318
+   }
+  },
+  "up_pct": {
+   "LIT": 55.7
+  },
+  "sent": {
+   "place": 1570,
+   "modify": 12702,
+   "cancel": 916,
+   "batches": 14590
+  },
+  "vetoes": {
+   "self-cross": 59
+  },
+  "deferred": 29019,
+  "req_used_60s_last": 4,
+  "equity_last": 490.7667
+ },
+ "w3_pf_g1": {
+  "hours": 6.001238888899485,
+  "gaps_min": [],
+  "fills": 790,
+  "fills_per_hour": 131.63948555043626,
+  "buys": 389,
+  "sells": 401,
+  "volume_usd": 63528.128,
+  "volume_per_day": 254060.05330335995,
+  "pnl_net": -7.1265,
+  "pnl_per_day": -28.500115253929643,
+  "max_drawdown": 8.1481,
+  "pnl_bps_of_volume": -1.1217865572868762,
+  "edge_bps_mean": -0.14378499515440787,
+  "markout_bps": {
+   "1": [
+    -1.2779007633587787,
+    786
+   ],
+   "5": [
+    -1.1512393822393823,
+    777
+   ],
+   "30": [
+    -1.2554113110539846,
+    778
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 790,
+    "buys": 389,
+    "sells": 401,
+    "usd": 63528.12800000002
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -183.45,
+    "max": 179.77,
+    "mean_abs": 53.40791666666667
+   }
+  },
+  "up_pct": {
+   "LIT": 59.9
+  },
+  "sent": {
+   "place": 1547,
+   "modify": 12514,
+   "cancel": 897,
+   "batches": 14341
+  },
+  "vetoes": {
+   "self-cross": 54
+  },
+  "deferred": 27196,
+  "req_used_60s_last": 6,
+  "equity_last": 492.8735
+ },
+ "w5": {
+  "hours": 6.001450555589464,
+  "gaps_min": [],
+  "fills": 395,
+  "fills_per_hour": 65.81742136192655,
+  "buys": 199,
+  "sells": 196,
+  "volume_usd": 32511.8789,
+  "volume_per_day": 130016.08300734559,
+  "pnl_net": -3.5285,
+  "pnl_per_day": -14.110588634464275,
+  "max_drawdown": 4.4319,
+  "pnl_bps_of_volume": -1.0852956271315344,
+  "edge_bps_mean": 0.13764023817350896,
+  "markout_bps": {
+   "1": [
+    -1.3109081632653061,
+    392
+   ],
+   "5": [
+    -1.1796046511627907,
+    387
+   ],
+   "30": [
+    -0.9292461538461538,
+    390
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 395,
+    "buys": 199,
+    "sells": 196,
+    "usd": 32511.878899999985
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -176.43,
+    "max": 163.38,
+    "mean_abs": 48.273432392273406
+   }
+  },
+  "up_pct": {
+   "LIT": 69.6
+  },
+  "sent": {
+   "place": 1343,
+   "modify": 7169,
+   "cancel": 1072,
+   "batches": 9122
+  },
+  "vetoes": {},
+  "deferred": 7395,
+  "req_used_60s_last": 7,
+  "equity_last": 496.4715
+ },
+ "w5_all_g1": {
+  "hours": 6.001620555586285,
+  "gaps_min": [],
+  "fills": 196,
+  "fills_per_hour": 32.65784602419824,
+  "buys": 96,
+  "sells": 100,
+  "volume_usd": 15827.294100000001,
+  "volume_per_day": 63292.08167724505,
+  "pnl_net": -5.8636,
+  "pnl_per_day": -23.448066850712912,
+  "max_drawdown": 6.3683000000000005,
+  "pnl_bps_of_volume": -3.7047393969889013,
+  "edge_bps_mean": 1.2574603824725692,
+  "markout_bps": {
+   "1": [
+    -1.0281958762886598,
+    194
+   ],
+   "5": [
+    -1.063541237113402,
+    194
+   ],
+   "30": [
+    -1.8781875000000001,
+    192
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 196,
+    "buys": 96,
+    "sells": 100,
+    "usd": 15827.294100000003
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -189.57,
+    "max": 192.67,
+    "mean_abs": 44.34183976261128
+   }
+  },
+  "up_pct": {
+   "LIT": 46.6
+  },
+  "sent": {
+   "place": 4324,
+   "modify": 1555,
+   "cancel": 4233,
+   "batches": 9986
+  },
+  "vetoes": {},
+  "deferred": 494,
+  "req_used_60s_last": 7,
+  "equity_last": 494.1364
+ },
+ "w8_all_g1": {
+  "hours": 6.001841111116939,
+  "gaps_min": [],
+  "fills": 54,
+  "fills_per_hour": 8.997239180487174,
+  "buys": 29,
+  "sells": 25,
+  "volume_usd": 4492.4508,
+  "volume_per_day": 17964.290824075975,
+  "pnl_net": -3.6789,
+  "pnl_per_day": -14.711085876041896,
+  "max_drawdown": 4.7916,
+  "pnl_bps_of_volume": -8.189071319378725,
+  "edge_bps_mean": 1.2330620834130945,
+  "markout_bps": {
+   "1": [
+    -2.2322962962962962,
+    54
+   ],
+   "5": [
+    -2.45288679245283,
+    53
+   ],
+   "30": [
+    -6.778096153846154,
+    52
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 54,
+    "buys": 29,
+    "sells": 25,
+    "usd": 4492.4508000000005
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -160.48,
+    "max": 178.07,
+    "mean_abs": 54.535625
+   }
+  },
+  "up_pct": {
+   "LIT": 47.4
+  },
+  "sent": {
+   "place": 4289,
+   "modify": 578,
+   "cancel": 4267,
+   "batches": 9037
+  },
+  "vetoes": {},
+  "deferred": 0,
+  "req_used_60s_last": 7,
+  "equity_last": 496.3211
+ },
+ "w12_all_g1": {
+  "hours": 6.00200749999947,
+  "gaps_min": [],
+  "fills": 16,
+  "fills_per_hour": 2.6657747428675176,
+  "buys": 8,
+  "sells": 8,
+  "volume_usd": 1391.4082,
+  "volume_per_day": 5563.771254868134,
+  "pnl_net": 0.9043,
+  "pnl_per_day": 3.615990149962644,
+  "max_drawdown": 2.326,
+  "pnl_bps_of_volume": 6.499171127495152,
+  "edge_bps_mean": 2.1690009071069487,
+  "markout_bps": {
+   "1": [
+    -7.605533333333333,
+    15
+   ],
+   "5": [
+    -7.497933333333334,
+    15
+   ],
+   "30": [
+    -11.991466666666668,
+    15
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 16,
+    "buys": 8,
+    "sells": 8,
+    "usd": 1391.4081999999996
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -161.03,
+    "max": 179.86,
+    "mean_abs": 85.9192867756315
+   }
+  },
+  "up_pct": {
+   "LIT": 47.4
+  },
+  "sent": {
+   "place": 4325,
+   "modify": 187,
+   "cancel": 4317,
+   "batches": 8728
+  },
+  "vetoes": {},
+  "deferred": 0,
+  "req_used_60s_last": 7,
+  "equity_last": 500.9043
+ },
+ "w20_all_g1": {
+  "hours": 6.0022241666581895,
+  "gaps_min": [],
+  "fills": 4,
+  "fills_per_hour": 0.6664196286136125,
+  "buys": 2,
+  "sells": 2,
+  "volume_usd": 352.2808,
+  "volume_per_day": 1408.6010394222376,
+  "pnl_net": 1.4898,
+  "pnl_per_day": 5.956991776251359,
+  "max_drawdown": 1.7232,
+  "pnl_bps_of_volume": 42.29012764817158,
+  "edge_bps_mean": 9.268965490821456,
+  "markout_bps": {
+   "1": [
+    -6.0889999999999995,
+    4
+   ],
+   "5": [
+    -7.3317499999999995,
+    4
+   ],
+   "30": [
+    -2.6565,
+    4
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 4,
+    "buys": 2,
+    "sells": 2,
+    "usd": 352.2808
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -80.43,
+    "max": 26.88,
+    "mean_abs": 57.96209198813056
+   }
+  },
+  "up_pct": {
+   "LIT": 47.5
+  },
+  "sent": {
+   "place": 4298,
+   "modify": 24,
+   "cancel": 4295,
+   "batches": 8532
+  },
+  "vetoes": {},
+  "deferred": 0,
+  "req_used_60s_last": 5,
+  "equity_last": 501.4898
+ },
+ "w5_all_g1_vg": {
+  "hours": 6.002434166669846,
+  "gaps_min": [],
+  "fills": 197,
+  "fills_per_hour": 32.820018434170635,
+  "buys": 98,
+  "sells": 99,
+  "volume_usd": 16229.6049,
+  "volume_per_day": 64892.09323825049,
+  "pnl_net": -5.4476,
+  "pnl_per_day": -21.781563340749805,
+  "max_drawdown": 6.034400000000001,
+  "pnl_bps_of_volume": -3.3565820200589114,
+  "edge_bps_mean": 0.8271767529260579,
+  "markout_bps": {
+   "1": [
+    -1.4916820512820512,
+    195
+   ],
+   "5": [
+    -1.96171875,
+    192
+   ],
+   "30": [
+    -1.9471855670103093,
+    194
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 197,
+    "buys": 98,
+    "sells": 99,
+    "usd": 16229.604900000004
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -146.27,
+    "max": 152.72,
+    "mean_abs": 44.69562314540059
+   }
+  },
+  "up_pct": {
+   "LIT": 46.6
+  },
+  "sent": {
+   "place": 4323,
+   "modify": 1503,
+   "cancel": 4238,
+   "batches": 9947
+  },
+  "vetoes": {},
+  "deferred": 447,
+  "req_used_60s_last": 6,
+  "equity_last": 494.5524
+ },
+ "w8_all_g1_vg": {
+  "hours": 6.002599166697926,
+  "gaps_min": [],
+  "fills": 54,
+  "fills_per_hour": 8.99610293813868,
+  "buys": 28,
+  "sells": 26,
+  "volume_usd": 4450.5385,
+  "volume_per_day": 17794.445544955248,
+  "pnl_net": -3.6073,
+  "pnl_per_day": -14.422952057221181,
+  "max_drawdown": 3.8571,
+  "pnl_bps_of_volume": -8.105311301093115,
+  "edge_bps_mean": 2.310651758047929,
+  "markout_bps": {
+   "1": [
+    -2.6363396226415095,
+    53
+   ],
+   "5": [
+    -2.3650392156862745,
+    51
+   ],
+   "30": [
+    -3.5336538461538463,
+    52
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 54,
+    "buys": 28,
+    "sells": 26,
+    "usd": 4450.538499999999
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -160.48,
+    "max": 183.42,
+    "mean_abs": 43.787284866468845
+   }
+  },
+  "up_pct": {
+   "LIT": 47.3
+  },
+  "sent": {
+   "place": 4332,
+   "modify": 577,
+   "cancel": 4306,
+   "batches": 9106
+  },
+  "vetoes": {},
+  "deferred": 0,
+  "req_used_60s_last": 5,
+  "equity_last": 496.3927
+ },
+ "w12_all_g1_vg": {
+  "hours": 6.002829444474644,
+  "gaps_min": [],
+  "fills": 20,
+  "fills_per_hour": 3.3317621606606154,
+  "buys": 9,
+  "sells": 11,
+  "volume_usd": 1557.6207,
+  "volume_per_day": 6227.54605070604,
+  "pnl_net": -0.0491,
+  "pnl_per_day": -0.19630742650612343,
+  "max_drawdown": 2.5035,
+  "pnl_bps_of_volume": -0.31522436752413474,
+  "edge_bps_mean": 2.5184032237664473,
+  "markout_bps": {
+   "1": [
+    -9.631882352941176,
+    17
+   ],
+   "5": [
+    -9.035941176470587,
+    17
+   ],
+   "30": [
+    -9.704125,
+    16
+   ]
+  },
+  "by_symbol": {
+   "LIT": {
+    "fills": 20,
+    "buys": 9,
+    "sells": 11,
+    "usd": 1557.6207000000002
+   }
+  },
+  "inv": {
+   "LIT": {
+    "min": -161.57,
+    "max": 199.72,
+    "mean_abs": 72.25614583333333
+   }
+  },
+  "up_pct": {
+   "LIT": 47.4
+  },
+  "sent": {
+   "place": 4318,
+   "modify": 186,
+   "cancel": 4308,
+   "batches": 8726
+  },
+  "vetoes": {},
+  "deferred": 0,
+  "req_used_60s_last": 8,
+  "equity_last": 499.9509
+ }
+}

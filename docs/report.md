@@ -131,6 +131,14 @@ The six required invariants, as the audits verified them:
 | Live 1-min filter (p99.9 per coin) | - | At p99: no evidence either way (interval spans 0); at p99.9: never fired | OFF, shadow ON (trips journaled) |
 | Pair advice (lower leverage, tighter ADL before events) | - | Costs no volume | ON, applied by the pair bot |
 
+## 4c. LIT (added 26 Oct, details in [lit.md](lit.md))
+
+| Market | Best paper P&L/day ($500) | Verdict |
+|---|---|---|
+| Lighter LIT/USDC spot, Premium fees | +$21 to +$70 (3-8 bps), positive mark-outs | Net positive on paper; one calm 6 h window, needs a $200 LIT holding: verify over 3-7 days |
+| Lighter LIT perp (mainnet, RH) | negative except noise-sized samples | No |
+| LPP rewards on LIT/USDC | +$0.3-0.8/day at $80 quotes | Too small to matter at this size |
+
 ## 5. Risks
 
 | # | Risk | Size | Mitigation in the bot | What is left |

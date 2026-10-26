@@ -27,9 +27,10 @@ sys.path.insert(0, str(ROOT))
 from lbot.report import _events, engines_in, summarize  # noqa: E402
 
 KS = (0.02, 0.05, 0.1, 0.2)
-DEFAULT_RUNS = [("Lighter LIT perp", ROOT / "logs" / "paper-mainnet-litperp"),
-                ("Lighter LIT/USDC spot (Premium)", ROOT / "logs" / "paper-mainnet-litspot"),
-                ("Lighter-RH LIT perp", ROOT / "logs" / "paper-rh-lit")]
+LIT = ROOT / "backtest-data" / "lit-2026-10-26"
+DEFAULT_RUNS = [("Lighter LIT perp", LIT / "lighter-litperp"),
+                ("Lighter LIT/USDC spot (Premium)", LIT / "lighter-litspot"),
+                ("Lighter-RH LIT perp", LIT / "rh-litperp")]
 BASELINE = ("Lighter-RH BTC/ETH/SOL (25 Oct)", ROOT / "backtest-data" / "lighter-rh-2026-10-25",
             ["w3", "w5", "w5_all_g1", "w8_all_g1"])
 
