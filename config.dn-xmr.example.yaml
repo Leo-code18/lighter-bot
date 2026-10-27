@@ -1,0 +1,38 @@
+# XMR premium (27 Oct 2026): SHORT XMR on dYdX v4 (funding set by its thin book, no interest floor: 75-100% APR for
+# months) / LONG XMR on Lighter mainnet (market 77, 0/0 fees). research\recheck-top-setups.md (Claim A) and
+# research\setup-funding-arb.md; backtest: backtest-data\xmr-premium-2026-10-27. PAPER ONLY: there is no dYdX
+# order adapter, and live will also need `dydx.eligibility_confirmed` + `dydx.eligibility_reference`, which only
+# Jenson sets after reading dYdX's restricted-region clause (setup-funding-arb.md section 6).
+mode: paper
+markets: [XMR]
+capital_usd: 600              # dYdX collateral ($1,000 a leg at 2x: about $526 margin + buffer)
+dydx: {eligibility_confirmed: false, eligibility_reference: ""}
+risk:
+  max_order_usd: 300          # one IOC slice
+  daily_loss_usd: 30
+  max_dev_bps: 150            # dYdX XMR books are 6-127 bps wide
+  max_spread_bps: 60          # no new orders while the dYdX book is wider than this (cost control)
+  unwind: {max_slippage_bps: 80}
+dn:
+  primary_env: dydx
+  hedge_env: mainnet          # Lighter mainnet
+  hedge_capital_usd: 600
+  leverage: {primary: 2, hedge: 2}   # <= 2x: at 3x a rally liquidated the dYdX short before a 45-min top-up
+  notional_usd: 1000
+  alloc: {mode: carry, min_weight: 0.0, max_weight: 1.0}
+  turnover: hold              # min hold 8 h, no scheduled re-weighting: held for weeks
+  carry:
+    directions: [-1]          # only short dYdX / long Lighter (the premium side)
+    tau_h: 84                 # ~ a 168 h trailing mean (the recheck's level rule)
+    horizon_h: 336            # an entry must pay its round trip within 2 weeks ...
+    entry_margin_pct_h: 0.0011    # ... plus 10% APR
+    entry_confirm_h: 6
+    exit_below_pct_h: 0.0021  # out once the premium has stayed under the round-trip-equivalent level ...
+    flip_confirm_h: 48        # ... for 48 h, past the min hold
+    reentry_cooldown_h: 12
+  costs_bps: {primary: 30, hedge_slip: 2.6, legging: 2.0, hedge_taker_share: 1.0}   # dYdX taker 5 + half spread
+  entry: {mode: taker, taker_slip_bps: 40, taker_depth_frac: 0.5, slice_usd: 250, basis_band_bps: 500}
+  hedge: {mode: taker, slip_bps: 10, max_spread_bps: 20}
+  mmr: {primary: 0.10, hedge: 0.06}
+  outage: {feed_silent_s: 120, book_stale_s: 900}   # dYdX's XMR book can sit still for minutes
+  budget: {weekly_cost_usd: 10}

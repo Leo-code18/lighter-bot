@@ -129,33 +129,50 @@ class DnApp:
         if mode != "paper" and singleton.held_elsewhere(singleton.BOT[mode]):
             raise EnvError(f"the market maker's {mode} bot is running: one bot per account (self-matching risk)")
 
-        from .txflow_marketdata import TxFlowFeed, TxRest, load_specs_txflow
-        async with TxRest(tx_env.rest) as rest:
-            tx_specs = await load_specs_txflow(rest, tx_env, cfg["markets"])
-            meta = await rest.info({"type": "perpMeta", "includeDelisted": False})
-        tx_max = {u.get("baseCurrency"): float(u.get("maxLeverage") or 0) for u in meta.get("universe", [])
-                  if str(u.get("name", "")).endswith("-USDC")}
+        self.primary = dncfg.primary_venue(cfg)
+        tx_mmr = {s: float(cfg["dn"]["mmr"].get("primary", cfg["dn"]["mmr"]["txflow"])) for s in cfg["markets"]}
+        if self.primary == "dydx":                      # dYdX v4 primary leg: public data, paper fills (no adapter)
+            from .dydx import DydxFeed, DydxRest, get_dydx_env, load_specs_dydx
+            self.denv = get_dydx_env(cfg["dn"]["primary_env"])
+            async with DydxRest(self.denv) as rest:
+                tx_specs, dmeta = await load_specs_dydx(rest, cfg["markets"])
+            tx_max = {s: m["max_leverage"] for s, m in dmeta.items()}
+            tx_mmr = {s: m["mmf"] for s, m in dmeta.items()}
+        else:
+            from .txflow_marketdata import TxFlowFeed, TxRest, load_specs_txflow
+            async with TxRest(tx_env.rest) as rest:
+                tx_specs = await load_specs_txflow(rest, tx_env, cfg["markets"])
+                meta = await rest.info({"type": "perpMeta", "includeDelisted": False})
+            tx_max = {u.get("baseCurrency"): float(u.get("maxLeverage") or 0) for u in meta.get("universe", [])
+                      if str(u.get("name", "")).endswith("-USDC")}
         dncfg.check_venue_leverage(cfg, TX, tx_max)
         h_specs, h_max, h_mmr = await self._hedge_specs()
         dncfg.check_venue_leverage(cfg, HEDGE, h_max)
         dl = cfg["dn"]["deleverage"]
-        for s, m in h_mmr.items():                      # the venue's own maintenance per market (audit 5, L8)
-            room = (1.0 / dncfg.leverage(cfg, HEDGE) - m) * 100.0
-            if room < dl["min_pct"] * dl["entry_headroom"]:
-                raise EnvError(f"dn.leverage.hedge leaves {room:.1f}% to liquidation on {s} at full size (maintenance "
-                               f"{m * 100:.1f}%), under the entry floor {dl['min_pct'] * dl['entry_headroom']:.1f}%")
-        self.tx_feed = TxFlowFeed(tx_env, tx_specs)
+        for leg, mm in ((HEDGE, h_mmr), (TX, tx_mmr)):  # each venue's own maintenance per market (audit 5, L8)
+            for s, m in mm.items():
+                room = (1.0 / dncfg.leverage(cfg, leg) - m) * 100.0
+                if room < dl["min_pct"] * dl["entry_headroom"]:
+                    raise EnvError(f"dn.leverage.{leg} leaves {room:.1f}% to liquidation on {s} at full size "
+                                   f"(maintenance {m * 100:.1f}%), under the entry floor "
+                                   f"{dl['min_pct'] * dl['entry_headroom']:.1f}%")
+        self.tx_feed = DydxFeed(self.denv, tx_specs) if self.primary == "dydx" else TxFlowFeed(tx_env, tx_specs)
         self.hl_feed = self._hedge_feed(h_specs)
         cap = cfg["capital_usd"]                        # TxFlow collateral
         hl_cap = cfg["dn"]["hedge_capital_usd"]         # hedge-venue collateral
         self.hl_limiter = (SlidingWindow(int(cfg["dn"]["hedge_limits"]["requests_per_min"]))
                            if self.venue == "lighter" else None)
+        if mode == "paper" and self.primary == "dydx":
+            lat = (self.denv.block_ms + 200) / 1000          # an order reaches dYdX's book in about one block
+            tx_ex = DnPaperExchange(self.tx_feed, tx_specs, cap, lat, lat, self.denv.maker_fee_bps,
+                                    latency_taker_s=lat, taker_fee_bps=self.denv.taker_fee_bps, mmr_by_sym=tx_mmr)
         if mode == "paper":
-            tx_ex = PaperExchange(self.tx_feed, tx_specs, cap, (tx_env.maker_delay_ms + 100) / 1000,
-                                  (tx_env.cancel_delay_ms + 100) / 1000, tx_env.maker_fee_bps,
-                                  latency_taker_s=(tx_env.taker_delay_ms + 100) / 1000,
-                                  taker_fee_bps=tx_env.taker_fee_bps, modify_keeps_queue=True,
-                                  mmr=float(cfg["dn"]["mmr"]["txflow"]))
+            if self.primary != "dydx":
+                tx_ex = PaperExchange(self.tx_feed, tx_specs, cap, (tx_env.maker_delay_ms + 100) / 1000,
+                                      (tx_env.cancel_delay_ms + 100) / 1000, tx_env.maker_fee_bps,
+                                      latency_taker_s=(tx_env.taker_delay_ms + 100) / 1000,
+                                      taker_fee_bps=tx_env.taker_fee_bps, modify_keeps_queue=True,
+                                      mmr=float(cfg["dn"]["mmr"]["txflow"]))
             hl_ex = self._hedge_paper(h_specs, hl_cap, h_mmr)
             self.tx_feed.on_trades.append(tx_ex.on_trades)
             self.tx_feed.on_book.append(tx_ex.on_book)
@@ -184,8 +201,8 @@ class DnApp:
                 await ex.start()
             await self._check_keys(tx_ex, tx_creds, hl_ex, h_creds)
         self.fb = FundingBook(cfg["dn"]["carry"]["tau_h"], time.time)
-        tx_leg = Leg(TX, tx_ex, self.tx_feed, tx_specs, tx_risk, paper=(mode == "paper"),
-                     mmr={s: float(cfg["dn"]["mmr"]["txflow"]) for s in tx_specs}, venue="txflow")
+        tx_leg = Leg(TX, tx_ex, self.tx_feed, tx_specs, tx_risk, paper=(mode == "paper"), mmr=tx_mmr,
+                     venue=self.primary)
         hl_leg = Leg(HEDGE, hl_ex, self.hl_feed, h_specs, hl_risk, paper=(mode == "paper"), mmr=h_mmr,
                      venue=self.venue, limiter=self.hl_limiter)
         # paper positions start flat every run, so a paper run keeps no plan or tuning state between runs
@@ -200,7 +217,8 @@ class DnApp:
             self.tx_feed.on_trades.append(self.ctl.on_tape)       # loop 3: a self-trade on the tape pauses the bot
             if self.venue == "lighter":
                 self.hl_feed.on_trades.append(self.ctl.on_tape_hedge)
-        self.journal.write("start", mode=mode, env=cfg["env"], hedge_env=cfg["dn"]["hedge_env"], hedge_venue=self.venue,
+        self.journal.write("start", mode=mode, env=cfg["dn"].get("primary_env") or cfg["env"], primary=self.primary,
+                           hedge_env=cfg["dn"]["hedge_env"], hedge_venue=self.venue,
                            markets=cfg["markets"], capital_txflow=cap, capital_hedge=hl_cap,
                            leverage=cfg["dn"]["leverage"], notional=dncfg.pair_notional(cfg),
                            hedge_mmr=h_mmr, hedge_mode=cfg["dn"]["hedge"]["mode"], turnover=cfg["dn"]["turnover"],
@@ -339,7 +357,17 @@ class DnApp:
             try:
                 while True:
                     try:
+                        if self.primary == "dydx":
+                            from .dydx import DydxRest, ticker
+                            async with DydxRest(self.denv) as dr:
+                                mk = await dr.markets()
+                            for s in ids:
+                                f = (mk.get(ticker(s)) or {}).get("nextFundingRate")
+                                if f not in (None, ""):
+                                    self.fb.update(TX, s, float(f) * 100.0)      # dYdX: a fraction per hour
                         for s, i in ids.items():
+                            if self.primary == "dydx":
+                                break
                             d = await txr.info({"type": "activeAssetCtx", "coin": i})
                             f = (d.get("nodeCtx") or {}).get("funding")
                             if f not in (None, ""):

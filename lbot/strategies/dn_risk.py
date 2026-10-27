@@ -57,6 +57,9 @@ class LegRisk(RiskManager):
     def approve(self, op: Op, batch: list[Approved] | None = None) -> Approved:
         if isinstance(op, Place) and op.tag == "hedge":
             return self._approve_hedge(op, batch)
+        if (isinstance(op, Place) and op.tif == "ioc" and op.tag in ("entry", "exit") and self.leg == "txflow"
+                and self.dn["entry"].get("mode") == "taker"):
+            return self._approve_taker(op, batch)
         if isinstance(op, (Place, Modify)) and self.pair is not None:
             if isinstance(op, Modify):                    # a modify keeps the resting order's tag and side
                 cur = self.view.order(op.cid) if self.view is not None else None
@@ -72,6 +75,60 @@ class LegRisk(RiskManager):
                 if b:
                     raise self._veto(f"pair:{b[0]}")
         return super().approve(op, batch)
+
+    def _approve_taker(self, op: Place, batch: list[Approved] | None) -> Approved:
+        """entry.mode taker (dYdX primary leg): the core gate takes liquidity only to reduce, so this path re-applies
+        its caps to an IOC entry or exit: STOP and every halt stop an entry (an exit stays possible, reduce-only),
+        the pair's entry/exit blockers, at most taker_slip_bps (+2) through the touch and max_dev_bps from the mid,
+        max order, and for an entry the inventory, gross, leverage and liquidation-distance caps; never a self-cross."""
+        v = self.view
+        if self.pair is None or v is None:
+            raise self._veto("no-pair")
+        if self.stop_file():
+            raise self._veto("halted:stop")
+        entry = op.tag == "entry"
+        if entry and (op.reduce_only or self.halted() is not None):
+            raise self._veto("halted" if self.halted() else "entry-must-open")
+        spec = self.specs.get(op.symbol)
+        if spec is None or not (op.price > 0 and op.size > 0):
+            raise self._veto("bad-order")
+        b = (self.pair.entry_blockers(op.symbol, -op.size if op.is_ask else op.size) if entry
+             else self.pair.exit_blockers(op.symbol))
+        if b:
+            raise self._veto(f"pair:{b[0]}")
+        mid, touch = v.fair(op.symbol), v.touch(op.symbol, op.is_ask)
+        if not mid or not touch:
+            raise self._veto("no-fair")
+        if (op.price / touch - 1.0) * 1e4 * (1 if not op.is_ask else -1) > float(self.dn["entry"]["taker_slip_bps"]) + 2:
+            raise self._veto("taker-slippage")
+        if abs(op.price / mid - 1.0) * 1e4 > self.p["max_dev_bps"]:
+            raise self._veto("price-dev")
+        notional = op.price * op.size
+        if notional > self.p["max_order_usd"] + 1e-9:
+            raise self._veto("max-order-usd")
+        pos = v.pos_units(op.symbol)
+        signed = -op.size if op.is_ask else op.size
+        if not entry:
+            if not op.reduce_only or pos == 0 or (signed > 0) == (pos > 0) or op.size > abs(pos) + 1e-12:
+                raise self._veto("reduce-only-wrong-way")
+        else:
+            own = abs(pos + signed) * op.price
+            if own > self.p["max_inventory_usd"] + 1e-6 and abs(pos + signed) > abs(pos):
+                raise self._veto("max-inventory")
+            gross = sum(abs(v.pos_units(s)) * (v.mark(s) or 0.0) for s in self.specs if s != op.symbol) + own
+            if gross > self.p["max_gross_usd"] + 1e-6:
+                raise self._veto("max-gross")
+            eq = v.equity()
+            if eq is None or eq <= 0 or gross / eq > self.p["leverage_cap"] + 1e-9:
+                raise self._veto("leverage-cap")
+            ld = v.liq_distance_pct(op.symbol)
+            if ld is not None and ld < self.p["min_liq_distance_pct"]:
+                raise self._veto("liq-distance")
+        for o_cid, o_ask, o_px, _ in self._orders(op.symbol, batch):      # never trade with our own order
+            if o_cid != op.cid and o_ask != op.is_ask:
+                if (not op.is_ask and op.price >= o_px) or (op.is_ask and op.price <= o_px):
+                    raise self._veto("self-cross")
+        return _mint(op, op.tag, self.clock())
 
     def _approve_hedge(self, op: Place, batch: list[Approved] | None) -> Approved:
         v = self.view

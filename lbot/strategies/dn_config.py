@@ -20,6 +20,7 @@ from pathlib import Path
 import yaml
 
 from .. import config as core
+from ..dydx import DYDX_ENVS
 from ..envs import ENVS, EnvError, get_env
 from ..hyperliquid import HL_ENVS
 
@@ -36,7 +37,7 @@ TURNOVER = {
 
 # Hedge venues. Lighter on Robinhood Chain (the points venue, Standard account: 0/0 fees, 60 requests/min shared,
 # taker and cancel delays) is the default; Hyperliquid stays as a fallback adapter.
-LIGHTER_HEDGE = {"rh": "lighter", "rh_testnet": "lighter"}
+LIGHTER_HEDGE = {"rh": "lighter", "rh_testnet": "lighter", "mainnet": "lighter", "testnet": "lighter"}
 HEDGE_ENVS = {**LIGHTER_HEDGE, **{n: "hyperliquid" for n in HL_ENVS}}
 HEDGE_FEES = {"lighter": (0.0, 0.0), "hyperliquid": (1.5, 4.5)}      # (maker, taker) bps, our tier
 DERIVED_RISK = ("leverage_cap", "max_gross_usd", "max_inventory_usd", "min_liq_distance_pct")
@@ -62,7 +63,10 @@ DN_DEFAULTS: dict = {
         "reserve": 40,
     },
     "dn": {
-        "hedge_env": "rh",         # rh (Lighter on Robinhood Chain, real) | rh_testnet | hl | hl_testnet (fallback)
+        "primary_env": None,       # None: the primary leg is TxFlow (`env`). dydx | dydx_testnet: dYdX v4, PAPER
+                                   # ONLY for now (no dYdX order adapter; the XMR premium strategy, config.dn-xmr*)
+        "hedge_env": "rh",         # rh (Lighter on Robinhood Chain, real) | rh_testnet | mainnet (Lighter, real) |
+                                   # hl | hl_testnet (fallback)
         "hedge_l1_address": "",    # testnet/live on Lighter: the wallet that owns the Lighter account. An API key
                                    # can sign a secure withdrawal, and that only ever pays out to this wallet:
                                    # the bot refuses to start if the account's L1 address is anything else
@@ -86,12 +90,18 @@ DN_DEFAULTS: dict = {
             "tau_h": 12.0,         # EMA of the funding difference (both venues fund hourly)
             "horizon_h": 72.0,     # enter only if the carry pays a full round trip within this holding time
             "exit_horizon_h": 24.0,   # leave when holding would cost more than one exit within this
+            "directions": [1, -1],    # +1 long primary / short hedge, -1 the reverse: the XMR premium trade is [-1]
+            "entry_margin_pct_h": 0.0,    # an entry also needs this much carry above the round-trip bar
+            "exit_below_pct_h": None,     # set: also leave once the held carry has stayed below this for
+                                          # flip_confirm_h hours (the premium collapsed), past the min hold
             "entry_confirm_h": 6.0,   # the carry's sign must have held this long before an entry ...
             "flip_confirm_h": 4.0,    # ... and before an exit
             "reentry_cooldown_h": 12.0,   # a market just left is not re-entered for this long
         },
         "costs_bps": {             # one-way cost per $ of TxFlow volume (both legs), used by the planner
             "tx_maker": 1.5,
+            "primary": None,       # one-way cost of the primary leg when it is not TxFlow maker (dYdX taker: fee 5
+                                   # + half a spread)
             "hedge_maker": None, "hedge_taker": None,   # None: the hedge venue's fees (Lighter Standard 0/0)
             "hedge_slip": 0.5,     # half-spread + impact of an IOC hedge
             "legging": 1.0,
@@ -101,6 +111,10 @@ DN_DEFAULTS: dict = {
             "slice_usd": 200.0,    # one resting TxFlow order at a time per market, at most this big
             "offset_ticks": -1,    # -1: one tick inside the spread when there is room; 0: join the touch;
                                    # k > 0: k ticks behind it. Tuned by loop 1 within [-1, 3] when tuning is on
+            "mode": "maker",       # maker: post-only at the touch (TxFlow) | taker: IOCs within taker_slip_bps of the
+                                   # touch, sized to the depth there (dYdX: maker fills are unsupported on its books)
+            "taker_slip_bps": 40.0,
+            "taker_depth_frac": 0.5,   # a taker slice takes at most this share of the depth within its limit
             "reprice_ticks": 2,    # follow the touch when it moved this many ticks away
             "min_rest_s": 3.0,     # least time between two modifies of the resting order
             "basis_tau_s": 3600.0,    # EMA of TxFlow mid / hedge mid
@@ -229,6 +243,16 @@ def hedge_venue(cfg: dict) -> str:
     return HEDGE_ENVS[cfg["dn"]["hedge_env"]]
 
 
+def primary_venue(cfg: dict) -> str:
+    """txflow | dydx."""
+    return "dydx" if cfg["dn"].get("primary_env") in DYDX_ENVS else "txflow"
+
+
+def primary_real_money(cfg: dict) -> bool:
+    pe = cfg["dn"].get("primary_env")
+    return DYDX_ENVS[pe].real_money if pe in DYDX_ENVS else ENVS[cfg["env"]].real_money
+
+
 def hedge_real_money(name: str) -> bool:
     return ENVS[name].real_money if name in LIGHTER_HEDGE else HL_ENVS[name].real_money
 
@@ -241,7 +265,10 @@ def hedge_fees(cfg: dict) -> tuple[float, float]:
 
 
 def leverage(cfg: dict, leg: str) -> float:
-    return float(cfg["dn"]["leverage"]["txflow" if leg == "txflow" else "hedge"])
+    lv = cfg["dn"]["leverage"]
+    if leg == "txflow":                              # the primary leg ("primary" is accepted as its name too)
+        return float(lv.get("primary", lv.get("txflow")))
+    return float(lv["hedge"])
 
 
 def leg_capital(cfg: dict, leg: str) -> float:
@@ -273,17 +300,22 @@ def _core_view(cfg: dict) -> dict:
     c = copy.deepcopy(cfg)
     c["risk"].update({"leverage_cap": 1.0, "max_gross_usd": c["capital_usd"], "max_inventory_usd": c["capital_usd"],
                       "min_liq_distance_pct": 0.0})
+    for m in c["markets"]:                           # the core wants a quoting reference per market; the pair has none
+        c["ref"]["symbols"].setdefault(m, {"hyperliquid": m})
     return c
 
 
 def validate_dn(cfg: dict) -> None:
     core.validate(_core_view(cfg))
-    if get_env(cfg["env"]).venue != "txflow":
+    pe = cfg["dn"].get("primary_env")
+    if pe is not None and pe not in DYDX_ENVS:
+        raise core.ConfigError(f"dn.primary_env must be null (TxFlow) or one of {sorted(DYDX_ENVS)}")
+    if pe is None and get_env(cfg["env"]).venue != "txflow":
         raise core.ConfigError(f"env must be a TxFlow exchange (txflow | txflow_testnet), not {cfg['env']!r}")
     d = cfg["dn"]
     if d["hedge_env"] not in HEDGE_ENVS:
         raise core.ConfigError(f"dn.hedge_env must be one of {sorted(HEDGE_ENVS)}")
-    if hedge_real_money(d["hedge_env"]) != ENVS[cfg["env"]].real_money:
+    if hedge_real_money(d["hedge_env"]) != primary_real_money(cfg):
         raise core.ConfigError(f"env {cfg['env']} and hedge_env {d['hedge_env']} must both be real or both be test")
     if d["turnover"] not in TURNOVER:
         raise core.ConfigError(f"dn.turnover must be one of {sorted(TURNOVER)}")
@@ -291,8 +323,14 @@ def validate_dn(cfg: dict) -> None:
     if t["min_hold_h"] < 1.0:
         raise core.ConfigError("dn min_hold_h must be >= 1 hour: positions are held for hours, never seconds")
     r = cfg["risk"]
+    if not set(d["carry"].get("directions") or []) <= {1, -1} or not d["carry"].get("directions"):
+        raise core.ConfigError("dn.carry.directions must be a non-empty subset of [1, -1]")
+    if d["entry"].get("mode", "maker") not in ("maker", "taker"):
+        raise core.ConfigError("dn.entry.mode must be maker | taker")
+    if not (0 < float(d["entry"]["taker_slip_bps"]) <= 200 and 0 < float(d["entry"]["taker_depth_frac"]) <= 1):
+        raise core.ConfigError("dn.entry.taker_slip_bps must be in (0, 200], taker_depth_frac in (0, 1]")
     for leg in ("txflow", "hedge"):
-        lev = d["leverage"].get(leg)
+        lev = d["leverage"].get(leg) if leg == "hedge" else d["leverage"].get("primary", d["leverage"].get("txflow"))
         if lev is None or not 1.0 <= float(lev) <= 50.0:
             raise core.ConfigError(f"dn.leverage.{leg} must be in [1, 50] (each venue's own max is checked at start)")
         if leg_capital(cfg, leg) <= 0:
@@ -348,7 +386,7 @@ def validate_dn(cfg: dict) -> None:
                                "target_headroom >= 1, 0 < urgent_frac < 1, maker_wait_s >= 10, recheck_s >= 5")
     for leg in ("txflow", "hedge"):
         lev = leverage(cfg, leg)
-        mmr = float(d["mmr"]["txflow" if leg == "txflow" else "hedge"])
+        mmr = float(d["mmr"].get("primary", d["mmr"]["txflow"]) if leg == "txflow" else d["mmr"]["hedge"])
         if not 0 < mmr < 0.2:
             raise core.ConfigError("dn.mmr values must be in (0, 0.2)")
         if (1.0 / lev - mmr) * 100.0 < dl["min_pct"] * dl["entry_headroom"]:
@@ -386,6 +424,15 @@ def check_venue_leverage(cfg: dict, leg: str, max_by_market: dict[str, float]) -
 
 def check_pair_gate(cfg: dict, mode: str, live_flag: bool) -> None:
     """The core gate (TxFlow env, `live: true`, --live, TxFlow written-permission flag) plus the hedge env."""
+    if primary_venue(cfg) == "dydx":
+        if mode != "paper":
+            raise EnvError("the dYdX leg is paper only: there is no dYdX order adapter yet")
+        dy = cfg.get("dydx") or {}
+        if mode == "live" and (dy.get("eligibility_confirmed") is not True
+                               or not str(dy.get("eligibility_reference", "")).strip()):
+            raise EnvError("dYdX live needs `dydx.eligibility_confirmed: true` and `dydx.eligibility_reference`, set "
+                           "by Jenson after reading dYdX's restricted-region clause")
+        return
     core.check_live_gate(_core_view(cfg), mode, live_flag)
     real = hedge_real_money(cfg["dn"]["hedge_env"])
     if mode == "paper":

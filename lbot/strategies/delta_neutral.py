@@ -70,6 +70,11 @@ HARD_BLOCKERS = {"txflow-down", "hedge-down", "legging-cooldown", "exiting", "ho
                  "volguard"}
 
 
+def now_busy(ctl, sym: str) -> bool:
+    """A primary-leg IOC of ours is still on the adapter's books (taker mode sends one at a time)."""
+    return any(o.tif == "ioc" and o.tag in ("entry", "exit") for o in ctl.tx.exchange.live_orders(sym))
+
+
 def sgn(x: float) -> int:
     return 1 if x > 0 else (-1 if x < 0 else 0)
 
@@ -297,14 +302,17 @@ class Planner:
     def exit_threshold(self) -> float:
         return -self.one_way_pct / float(self.carry_p["exit_horizon_h"])
 
-    def decide(self, sym: str, cur: MarketPlan, fb: FundingBook, now: float) -> tuple[int, str]:
+    def decide(self, sym: str, cur: MarketPlan, fb: FundingBook, now: float,
+               below_since: float | None = None) -> tuple[int, str]:
         c = fb.carry(sym)
         if c is None:
             return cur.dir, "no-carry"
         best = 1 if c >= 0 else -1
         s, since = fb.sign_since.get(sym, (0, now))
         if cur.dir == 0:
-            if self.net_rate(abs(c)) < 0:
+            if best not in self.carry_p.get("directions", [1, -1]):
+                return 0, "direction-not-traded"
+            if self.net_rate(abs(c)) - float(self.carry_p.get("entry_margin_pct_h") or 0.0) < 0:
                 return 0, "carry-too-small"
             if cur.changed_at and now - cur.changed_at < self.carry_p.get("reentry_cooldown_h", 0.0) * 3600:
                 return 0, "reentry-cooldown"
@@ -312,6 +320,14 @@ class Planner:
                 return 0, "entry-unconfirmed"
             return best, "enter"
         held = c * cur.dir
+        below = self.carry_p.get("exit_below_pct_h")
+        if below is not None and below_since is not None and held < float(below):
+            # the premium collapsed: out once it has stayed below the level flip_confirm_h, past the min hold
+            if now - below_since < self.carry_p["flip_confirm_h"] * 3600:
+                return cur.dir, "below-unconfirmed"
+            if now - cur.changed_at < self.turn["min_hold_h"] * 3600:
+                return cur.dir, "exit-min-hold"
+            return 0, "exit"
         if held >= self.exit_threshold():
             return cur.dir, "hold"
         if s == cur.dir or now - since < self.carry_p["flip_confirm_h"] * 3600:
@@ -344,15 +360,15 @@ class Planner:
 
     def plan(self, plans: dict[str, MarketPlan], fb: FundingBook, total_usd: float, now: float,
              last_rebalance: float | None, mids: dict[str, float], cost_adj: dict[str, float] | None = None,
-             hold_only: bool = False, cap_usd: dict[str, float] | None = None
-             ) -> tuple[dict[str, MarketPlan], list[str], bool]:
+             hold_only: bool = False, cap_usd: dict[str, float] | None = None,
+             below_since: dict[str, float | None] | None = None) -> tuple[dict[str, MarketPlan], list[str], bool]:
         """Returns (new plans, reasons, rebalanced). Hold-only (budget or taker cap hit): exits only. cap_usd: most
         notional one market may get (the hedge book's depth cap)."""
         cap_usd = cap_usd or {}
         reasons: list[str] = []
         dirs, why = {}, {}
         for s in self.markets:
-            dirs[s], why[s] = self.decide(s, plans[s], fb, now)
+            dirs[s], why[s] = self.decide(s, plans[s], fb, now, (below_since or {}).get(s))
             if hold_only and why[s] == "enter":
                 dirs[s], why[s] = 0, "hold-only"
         w = self.weights(dirs, fb, cost_adj)
@@ -405,7 +421,8 @@ def one_way_cost_bps(cfg: dict) -> float:
     mk, tk = hedge_fees(cfg)
     share = float(c.get("hedge_taker_share", 1.0)) if d["hedge"].get("mode") == "maker_first" else 1.0
     hedge = share * (tk + c["hedge_slip"]) + (1 - share) * mk
-    return c["tx_maker"] + hedge + c["legging"]
+    primary = c["tx_maker"] if c.get("primary") is None else float(c["primary"])
+    return primary + hedge + c["legging"]
 
 
 # ------------------------------------------------------------------------------------------------ legs
@@ -614,6 +631,7 @@ class PairController:
         self._act_last: dict[str, tuple[str, float]] = {}   # sym -> ("in"|"out", when): no cycling
         self._depth_at = 0.0
         self._budget_skip_said = 0.0
+        self._below_since: dict[str, float | None] = {}   # held carry below carry.exit_below_pct_h since
         self._loss_seen: float | None = None             # pair loss past the limit since (dn.loss_confirm_s)
         self._basis_wait: dict[tuple[str, int], float] = {}   # (sym, order sign) -> waiting for a timed basis since
         self.hedge_fail: dict[str, tuple[int, float]] = {}   # sym -> (venue refusals in a row, retry not before)
@@ -1741,9 +1759,17 @@ class PairController:
         self.last_plan = now
         mids = {s: self.tx.mid(s) for s in self.markets if self.tx.mid(s)}
         adj = self.tuner.cost_adjustments(self.markets) if self.tuner.enabled else None
+        below = self.d["carry"].get("exit_below_pct_h")
+        for s in self.markets:
+            p, c = self.plans[s], self.fb.carry(s)
+            if below is not None and p.dir and c is not None and c * p.dir < float(below):
+                self._below_since[s] = self._below_since.get(s) or now
+            else:
+                self._below_since[s] = None
         new, reasons, rebalanced = self.planner.plan(self.plans, self.fb, self.total_target_usd(), now,
                                                      self.last_rebalance, mids, cost_adj=adj,
-                                                     hold_only=bool(self.hold_only), cap_usd=self.depth_caps())
+                                                     hold_only=bool(self.hold_only), cap_usd=self.depth_caps(),
+                                                     below_since=self._below_since)
         changed = any(new[s].changed_at != self.plans[s].changed_at for s in self.markets)
         if self.d["entry"].get("basis_exit_on_revert") and self.d["entry"].get("basis_k") is not None:
             hold = turnover(self.cfg)["min_hold_h"] * 3600
@@ -1836,11 +1862,14 @@ class PairController:
                 await self.send(self.tx, [Cancel(sym, o.cid)])
                 self.journal.write("cancel", sym=sym, cid=o.cid, why=hard[0])
             return
+        why = ("exit: console exit or loss halt" if self.exit_all else "exit: market switched off"
+               if sym in self.disabled else self.why.get(sym) or "carry")
+        if self.d["entry"].get("mode") == "taker":
+            await self._take(sym, buy, size, reduce, why, o)
+            return
         px = self._touch_price(sym, buy)
         if px is None:
             return
-        why = ("exit: console exit or loss halt" if self.exit_all else "exit: market switched off"
-               if sym in self.disabled else self.why.get(sym) or "carry")
         if o is not None:
             if o.status == "cancelling":
                 return
@@ -1861,6 +1890,31 @@ class PairController:
             if len(self.placed) > 5000:
                 for old in sorted(self.placed)[:2500]:
                     del self.placed[old]
+
+    async def _take(self, sym: str, buy: bool, size: float, reduce: bool, why: str, o) -> None:
+        """entry.mode taker (dYdX: maker fills are unsupported on its thin books): an IOC within taker_slip_bps of
+        the touch, sized to at most taker_depth_frac of the book's depth up to that limit, so our own order never
+        walks the book or eats the whole top level (the premium is set by those few quotes). The hedge follows."""
+        if o is not None and o.status != "cancelling":
+            await self.send(self.tx, [Cancel(sym, o.cid)])       # no resting order in taker mode
+            return
+        if self.unwind_live(self.tx, sym) or now_busy(self, sym):
+            return
+        e, sp, bk = self.d["entry"], self.tx.specs[sym], self.tx.book(sym)
+        touch = bk.best_ask if buy else bk.best_bid
+        if not touch:
+            return
+        slip = float(e["taker_slip_bps"]) / 1e4
+        px = self.tx.px(sym, touch * (1 + slip) if buy else touch * (1 - slip), up=not buy)
+        levels = sorted(bk.asks.items()) if buy else sorted(bk.bids.items(), reverse=True)
+        depth = sum(sp.sz_f(s) for p, s in levels if (sp.px_f(p) <= px if buy else sp.px_f(p) >= px))
+        size = sp.floor_sz(min(size, depth * float(e["taker_depth_frac"])))
+        mid = self.tx.mid(sym) or touch
+        if size <= 0 or size * mid < max(self.min_usd(self.tx, sym, mid), self.min_usd(self.hl, sym)):
+            return
+        cid = self.next_cid()
+        await self.send(self.tx, [Place(sym, not buy, px, size, cid, tif="ioc", reduce_only=reduce,
+                                        tag="exit" if reduce else "entry")], why=why)
 
     # ------------------------------------------------------------------ hedging (Hyperliquid IOC)
     def _should_take(self, sym: str, net: float, now: float) -> str | None:
