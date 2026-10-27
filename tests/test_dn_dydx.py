@@ -234,7 +234,7 @@ def test_the_carry_ema_starts_from_settled_history(clock):
 
 
 def test_the_level_exit_runs_on_the_fast_ema_and_the_shortfall_budget(tmp_path, clock):
-    """M4: paying carry (not just a smaller premium) exits in hours via the shortfall budget; the fast EMA leaves
+    """M4: paying carry (not just a smaller premium) exits sooner via the shortfall budget; the fast EMA leaves
     the slow one behind."""
     fb = FundingBook(84.0, clock, fast_tau_h=6.0)
     t0 = clock() - 200 * H
@@ -435,3 +435,61 @@ async def test_a_lost_taker_ioc_does_not_block_the_market_forever(tmp_path, cloc
     warm_basis(ctl, clock)
     assert not now_busy(ctl, "BTC")
     assert gate.approve(_place("BTC", True, 79700.0, 0.002, 3)).op.tif == "ioc"
+
+
+# ------------------------------------------------------------------------------------------------ audit 10
+
+async def test_a_failed_resubscribe_closes_the_socket_and_a_reconnect_clears_crossed_state(clock, monkeypatch):
+    """F5: the send-failure close and the reconnect clearing, through run() with a fake socket."""
+    import asyncio
+    from lbot import dydx
+    f = DydxFeed(DYDX_ENVS["dydx"], XMR, clock=clock, resync_s=0.0)
+
+    class WS:
+        closed = False
+
+        async def send(self, m):
+            if '"unsubscribe"' in m:
+                raise ConnectionError("send failed")
+
+        async def close(self):
+            self.closed = True
+
+        async def recv(self):
+            await asyncio.sleep(0.05)
+            raise ConnectionError("gone")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+    socks = []
+
+    def connect(*a, **k):
+        if socks:
+            f._stop = True
+        socks.append(WS())
+        return socks[-1]
+    monkeypatch.setattr(dydx.websockets, "connect", connect)
+    f._crossed_since["XMR"] = 1.0
+    f._lt["XMR"][("bids", 1)] = 1
+    await asyncio.wait_for(f.run(), 10)
+    assert socks[0].closed and f._crossed_since == {} and f._lt["XMR"] == {} and f.reconnects == 1
+
+
+def test_a_malformed_state_file_starts_paused_not_crashed(tmp_path, clock):
+    """F3: a hand-edited shortfall entry used to raise IndexError out of the controller's constructor."""
+    import json
+    cfg = taker_cfg(tmp_path)
+    st = tmp_path / "state"
+    st.mkdir(parents=True, exist_ok=True)
+    (st / "dn.json").write_text(json.dumps({"plans": {}, "below_since": {"BTC": clock()}, "shortfall": {"BTC": []}}))
+    ctl, *_ = build_pair(tmp_path, clock, cfg, carry=-0.004)
+    assert "unreadable" in str(ctl.pair_risk.paused)
+
+
+def test_taker_mode_needs_a_hedge_stale_s_of_at_least_5_s(tmp_path):
+    """F4: hedge.stale_s now also ends taker-in-flight, so a tiny value would let slices double."""
+    with pytest.raises(dncfg.core.ConfigError, match="stale_s must be >= 5"):
+        taker_cfg(tmp_path, hedge={"stale_s": 2.0})

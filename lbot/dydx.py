@@ -284,7 +284,10 @@ class DydxFeed:
                         await ws.send(json.dumps({"type": typ, "channel": "v4_orderbook", "id": ticker(s)}))
             except Exception as e:  # noqa: BLE001 - a failed send: close, so the run loop reconnects (audit 9, N2)
                 log.warning("dYdX resubscribe failed (%r); reconnecting", e)
-                await ws.close()
+                try:
+                    await ws.close()
+                except Exception:  # noqa: BLE001 - already closed: the run loop sees it on its next recv
+                    pass
                 return
             self.resubscribes += 1
 

@@ -226,7 +226,7 @@ Suites 524 / 525 passed; all 21 `config.dn-*.yaml` validate. Fixes (tests `test_
 
 | # | Sev | Finding | Fix |
 |---|---|---|---|
-| N1 | MED | `book_stale_s: 900` in the XMR config left the stale-book guard and the loss-halt trust check almost inert: a 100 s old or frozen mirror still traded | `book_stale_s: 30`, `feed_silent_s: 20`. Live, 5 min: dYdX and Lighter XMR books update at p50 0.1 s, p99 0.3-0.9 s, max 1.2 s |
+| N1 | MED | `book_stale_s: 900` in the XMR config left the stale-book guard and the loss-halt trust check almost inert: a 100 s old or frozen mirror still traded | `book_stale_s: 30`, `feed_silent_s: 20`. Live, 5 min: dYdX and Lighter XMR books update at p50 0.1 s, p99 0.3-0.9 s, max 1.2 s (audit 10's sample: Lighter book max 3.55 s, any message 1.95 s; still 8x inside the limits) |
 | N2 | LOW | An indexer `error` reply was dropped silently; a failed resubscribe send killed its task silently | An error reply raises and the feed reconnects; a failed send closes the socket (reconnect) |
 | N3 | LOW | "Paying exits in hours" overstated the budget on the 84 h EMA (47-89 h) | Docs and comments say "sooner" (about 2 days instead of 3 at -0.03 %/h) |
 | N4 | LOW | The legging reference was the mid at the first guard tick, which can already include part of a move | The mid at the fill (`Fill.mid`, within 5 s), else the mid now; mutation-checked |
@@ -238,3 +238,22 @@ Suites 524 / 525 passed; all 21 `config.dn-*.yaml` validate. Fixes (tests `test_
 
 Not changed: a crossed book with no further message for that market stays crossed until one arrives or the 300 s
 resubscribe (XMR sees about 87 book messages a second); the gate refuses taker orders on it meanwhile.
+
+---
+
+# Audit 10 (fresh-context Sonnet, read-only, commit 9cb2960, 27 Oct 2026): PASS
+
+Audit 9's N1-N6, N8, N9 FIXED (N7 kept on purpose). No HIGH or MED. The five audit-9 tests fail on b606066 and pass
+on 9cb2960; suite 530 passed. Live 330 s: no false stale or outage event in the running XMR bot. A venue marked down
+only blocks new orders; the outage flatten needs 60 continuous minutes (no flatten at 59.3 min, flatten at 62.3).
+LOW fixes after the audit (tests `test_dn_dydx.py`, audit 10 section):
+
+| # | Finding | Fix / decision |
+|---|---|---|
+| F1 | The gitignored `config.dn-xmr-2x.yaml` (not running) still had the 900 s stale limit and no seed, budget or slice gap | Regenerated from the example at 2x ($600 a venue) |
+| F2 | The level-exit clock is restored at any age while the carry EMA is restored only under 2 h | Kept on purpose and documented: the EMA is re-seeded from settled history, so the exit is due at once only if the premium is still under the level |
+| F3 | A malformed `shortfall` entry raised IndexError out of the controller's constructor | IndexError joins the "state file unreadable: start PAUSED" path |
+| F4 | `hedge.stale_s` now also ends `taker-in-flight`, unvalidated | Taker mode requires `hedge.stale_s >= 5` |
+| F5 | The failed-resubscribe close and the reconnect clearing had no test; a raising `close()` would kill the task silently | `close()` wrapped; one test drives `run()` with a fake socket through both |
+| F6 | Leftover "in hours" wording | Reworded |
+| F7 | Audit 9's Lighter max gap (1.2 s) vs audit 10's 3.55 s | Both stated; the 30 s limit is 8x above either |

@@ -354,7 +354,7 @@ class Planner:
         if below is not None and below_since is not None and fast is not None and fast * cur.dir < float(below):
             # the premium collapsed: out once it has stayed below the level flip_confirm_h, or sooner once the
             # carry given up under the level (%·h) reaches exit_shortfall_pct (paying, not just earning less, gets
-            # there in hours; audit 8, M4), past the min hold
+            # there sooner; audit 8, M4), past the min hold
             budget = self.carry_p.get("exit_shortfall_pct")
             if now - below_since < self.carry_p["flip_confirm_h"] * 3600 and (budget is None
                                                                                or shortfall < float(budget)):
@@ -755,7 +755,10 @@ class PairController:
             self.activity_at = float(d.get("activity_at", -1e18))
             self.fb.restore(d.get("funding") or {})
             self._act_last = {k: (str(v[0]), float(v[1])) for k, v in (d.get("act_last") or {}).items()}
-            # the level exit's clock and shortfall survive a restart, which used to postpone the exit (audit 9, N6)
+            # the level exit's clock and shortfall survive a restart, which used to postpone the exit (audit 9, N6).
+            # Kept at any age: after a long downtime the carry EMA is re-seeded from settled history (seed_h), so if
+            # the premium is still under the level the exit is due at once, and if it recovered the clock clears at
+            # the first plan (audit 10, F2)
             self._below_since = {k: float(v) for k, v in (d.get("below_since") or {}).items() if v and k in self.plans}
             self._shortfall = {k: (float(v[0]), self.clock()) for k, v in (d.get("shortfall") or {}).items()
                                if k in self._below_since}
@@ -774,7 +777,7 @@ class PairController:
                 self.pair_risk.flatten = bool(d.get("flatten", False))
             log.info("dn state restored from %s: %s paused=%s", self.state_path,
                      {s: p.__dict__ for s, p in self.plans.items()}, self.pair_risk.paused)
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
             log.exception("dn state file unreadable: starting from the venues' positions, PAUSED")
             self.pair_risk.paused = "dn state file unreadable: check positions, then `resume`"
 

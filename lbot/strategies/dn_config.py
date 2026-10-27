@@ -342,6 +342,9 @@ def validate_dn(cfg: dict) -> None:
                                "mainnet/testnet hedges are for a dYdX primary")
     if not (0 < float(d["entry"]["taker_slip_bps"]) <= 200 and 0 < float(d["entry"]["taker_depth_frac"]) <= 1):
         raise core.ConfigError("dn.entry.taker_slip_bps must be in (0, 200], taker_depth_frac in (0, 1]")
+    if d["entry"].get("mode") == "taker" and float(d["hedge"]["stale_s"]) < 5:
+        raise core.ConfigError("dn.hedge.stale_s must be >= 5 s in taker mode (an IOC younger than that blocks the "
+                               "next one)")
     if not (0 < float(d["entry"]["taker_touch_bps"]) <= float(d["entry"]["taker_slip_bps"])
             and 0 <= float(d["entry"]["taker_gap_s"]) <= 600):
         raise core.ConfigError("dn.entry.taker_touch_bps must be in (0, taker_slip_bps], taker_gap_s in [0, 600]")
