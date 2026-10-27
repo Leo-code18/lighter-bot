@@ -27,7 +27,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-LINE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+ INFO lbot\.dn: dn-\w+(?: \w+)? \| (.*?) \| eq ")
+LINE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+ INFO lbot\.dn: dn-\w+(?: [\w+]+)? \| (.*?) \| eq ")
 MKT = re.compile(r"(\w+) tx [^|]*?carry ([+-]?\d+\.\d+)%/h basis ([+-]?\d+\.\d+)")
 POOL = 1_250_000
 

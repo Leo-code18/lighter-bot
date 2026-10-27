@@ -2403,7 +2403,7 @@ class PairController:
     # ------------------------------------------------------------------ console helpers
     def status_line(self) -> str:
         h = self.pair_risk.halted()
-        parts = [f"dn-{self.mode} {self.hl.venue}"]
+        parts = [f"dn-{self.mode} {self.tx.venue}+{self.hl.venue}"]
         f2 = lambda x: "-" if x is None else f"{x:.1f}"                     # noqa: E731
         for s in self.markets:
             t, g = self.tx.exchange.pos_units(s), self.hl.exchange.pos_units(s)
