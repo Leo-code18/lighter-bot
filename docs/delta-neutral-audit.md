@@ -206,3 +206,10 @@ the planner's direction, margin, level exit and cooldown, the paper-only gate. R
 Also measured by the auditor: Lighter XMR's top levels hold only 0.8-1.2 XMR ($500-700), and the dYdX mid sat 60-80
 bps above Lighter at 14:2x SGT. That basis is unhedged P&L (the backtest puts its sd at about $29 per $1,000 leg per
 round trip).
+
+Found by the XMR paper run after the fixes (27 Oct 15:42 SGT): the legging guard measured a naked leg from its own
+fill price. A taker fill crossed the spread, so on dYdX XMR it sat 23-24 bps from the mid and tripped the 15 bps
+limit 0.01 s after every slice. No unwind followed (the hedge IOC was in flight), but each trip logged an ERROR and
+set the 300 s entry cooldown. Fix: in taker mode the guard measures from the mid the fill left (how far the market
+moved while naked). Test `test_a_taker_fill_in_a_wide_book_is_not_a_legging_breach`, mutation-checked (fails on the
+old reference).

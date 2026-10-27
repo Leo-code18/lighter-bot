@@ -2089,7 +2089,11 @@ class PairController:
             return
         if self.naked_since[sym] is None:
             self.naked_since[sym] = now
-            self.naked_ref[sym] = self.unhedged_vwap(sym, sgn(net_units)) or mid
+            # a maker fill is at the touch: measure from it. A taker fill crossed the spread, so its price sits half
+            # a spread from the mid (20-25 bps on dYdX XMR) and read as "adverse" at once: measure from the mid
+            # the fill left, i.e. how far the market moved while naked (paper run 27 Oct)
+            taker = self.d["entry"].get("mode") == "taker"
+            self.naked_ref[sym] = mid if taker else (self.unhedged_vwap(sym, sgn(net_units)) or mid)
             return
         age = now - self.naked_since[sym]
         ref = self.naked_ref[sym] or mid

@@ -337,3 +337,23 @@ def test_the_dydx_only_settings_are_refused_on_a_txflow_pair(tmp_path):
         dncfg.validate_dn(cfg)
     cfg["dn"]["primary_env"], cfg["dn"]["hedge_env"] = "dydx", "mainnet"
     dncfg.validate_dn(cfg)
+
+
+async def test_a_taker_fill_in_a_wide_book_is_not_a_legging_breach(tmp_path, clock):
+    """Paper run 27 Oct: the guard measured a taker fill from its own price, so the half spread it paid (24 bps on
+    dYdX XMR) tripped the 15 bps legging limit 0.01 s after the fill. It now measures from the mid the fill left."""
+    from lbot.orders import Fill
+    cfg = taker_cfg(tmp_path)
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, cfg, carry=-0.004)
+    txf.set("BTC", 80000.0, 80800.0)                                   # a 100 bps book
+    f = Fill("BTC", True, 80000.0, 0.005, clock(), 1, maker=False)       # sold at the bid: 50 bps under the mid
+    tx_ex.book.apply(f)
+    ctl.on_fill(ctl.tx, f)
+    await ctl._legging_guard("BTC", clock())
+    clock.advance(0.25)
+    await ctl._legging_guard("BTC", clock())
+    assert ctl.ledger.forced_flattens == 0
+    txf.set("BTC", 80241.0, 81041.0)                                   # the market really ran 30 bps against us
+    clock.advance(0.25)
+    await ctl._legging_guard("BTC", clock())
+    assert ctl.ledger.forced_flattens == 1
