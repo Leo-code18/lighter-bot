@@ -1,0 +1,11 @@
+# Paper A/B (26 Oct 2026): 10x with IOC hedges at once. Lighter-RH charges no taker fee, and on the first 12 h
+# the maker-first hedge escalated 58-75% of the time and legging cost 2.5-3.4 bps: is waiting worth it?
+mode: paper
+env: txflow
+capital_usd: 250
+dn:
+  hedge_env: rh
+  hedge_capital_usd: 250
+  leverage: {txflow: 10, hedge: 10}
+  hedge: {mode: taker}
+  costs_bps: {hedge_taker_share: 1.0}

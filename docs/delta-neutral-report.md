@@ -1,7 +1,8 @@
 # Pair bot report: TxFlow + Lighter-RH, $250 + $250
 
-Status 27 Oct 2026, 01:50 SGT. Sections 1-3 are final; section 4 has the 24 h results (two paper bugs found and fixed; matrix restarted on 29e1ef1) and is completed after the clean 24 h and 72 h
-(28 Oct 01:45 and 30 Oct 01:45 SGT). Tags: **C** = measured or read today; **E** = estimate.
+Status 28 Oct 2026, 02:45 SGT. Sections 1-3 are final; section 4 has the 24 h results (two paper bugs found and
+fixed; matrix restarted on 29e1ef1) and the clean 24 h on 29e1ef1 (no carry entry at any leverage); the 72 h tables
+follow after 01:45 SGT 30 Oct. Tags: **C** = measured or read today; **E** = estimate.
 
 ## 1. Is anything net-positive before points?
 
@@ -63,7 +64,7 @@ Whether any paced floor is "genuine trading" under TxFlow's terms and not "activ
 points" under Lighter's is Jenson's call (design note section 3). The paper run `dn-paper-rh-10x-floor` ($20k a
 week, no budget) measures the real cost.
 
-## 4. Paper matrix on live data (interim: 12.6 h; the 24 h table follows after 00:55 SGT 27 Oct)
+## 4. Paper matrix on live data (12.6 h, 24 h, clean 24 h; the 72 h tables after 01:45 SGT 30 Oct)
 
 Runs: `dn-paper-rh-5x`, `-10x`, `-20x` (defaults: carry first, no floor), `-10x-floor` ($20k/week floor, no
 budget), all from 00:54 SGT 26 Oct on 2ff3dc4; `-10x-taker` (IOC hedges at once) from 13:30 SGT. $250 a venue.
@@ -119,8 +120,43 @@ fired in any run.
 | Net positive before points? | No configuration, on the evidence so far (LIT 2x's +$0.08 is a mark) |
 | Cost per TxFlow point (E) | $0.36-0.47 on the clean BTC/ETH/SOL runs (5x, 10x-floor; 10x before its halt), dominated by the one-off entry; it falls with every day a position is held at a carry that covers its fees |
 
-The matrix restarted on 29e1ef1 at 01:41-01:45 SGT 27 Oct (all ten runs; earlier journals archived). Clean 24 h
-tables after 01:45 SGT 28 Oct; the runs end about 01:45 SGT 30 Oct.
+### Clean 24 h on 29e1ef1 (27 Oct 01:41 to 28 Oct 02:31 SGT, 24.8 h)
+
+`tools\dn_matrix.py backtest-data\dn-pair-2026-10-27\paper-*-24h` (journals, summaries and configs committed;
+platform $139M TxFlow volume a day, $90M OI). Same ten runs, all restarted on 29e1ef1 at 01:41-01:45 SGT 27 Oct.
+
+| Run | Entered | Avg notional per leg | TxFlow volume | Net carry (funding) $/day | Fees + legging $/day | Net P&L | Trims | Forced flattens | Worst liq % (tx / hl) | TxFlow points/week (E) | $ per point (E) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 5x | no | $0 | $0 | 0 | 0 | $0.00 | 0 | 0 | - | 0 | - |
+| 10x | no | $0 | $0 | 0 | 0 | $0.00 | 0 | 0 | - | 0 | - |
+| 20x | no | $0 | $0 | 0 | 0 | $0.00 | 0 | 0 | - | 0 | - |
+| 10x + floor | SOL, by the floor | $122 | $1,027 | +0.02 | 1.00 | **-$0.88** | 0 | 1 | 23.3 / 21.5 | 5 | $1.37 |
+| 10x, IOC hedges | no | $0 | $0 | 0 | 0 | $0.00 | 0 | 0 | - | 0 | - |
+| LIT 2x / 3x / 5x, guard off | no | $0 | $0 | 0 | 0 | $0.00 | 0 | 0 | - | 0 | - |
+| LIT 3x / 5x, guard on | no | $0 | $0 | 0 | 0 | $0.00 | 0 | 0 | - | 0 | - |
+
+Why nothing entered on carry: the entry bar is a maker round trip over 72 h, 2 x 2.65 bps / 72 h =
+**0.00074 %/h** (IOC-hedge run: 2 x 3.0 bps, 0.00083), held for the 6 h confirmation. No market got there.
+
+| Market | Carry EMA min / median / max, %/h (30 s status lines) | Hours at or above the bar |
+|---|---|---|
+| BTC | -0.00005 / -0.00003 / +0.00011 | 0 |
+| ETH | -0.00005 / +0.00005 / +0.00020 | 0 |
+| SOL | -0.00005 / +0.00032 / +0.00060 (23:08 SGT) | 0 (the first 24 h entered at 0.00063-0.00078) |
+| LIT | -0.00005, flat all 24.8 h | 0: both venues sat at their baseline rate every hour (TxFlow +0.00125 %/h, Lighter +0.0012 %/h; checked against Lighter's settled hourly fundings), so there is no premium in either direction |
+
+| Finding (24.8 h) | |
+|---|---|
+| Bug 1 fix holds | 0 loss halts in 10 runs through 11-28 venue-down episodes each: TxFlow's market-data socket dropped about 20 times a day ("no close frame"), plus HTTP 429 refusals at 14:45 SGT that kept TxFlow down 36-190 s (TxFlow allows about 10 market-data sockets per IP and the matrix uses 10, so every reconnect wave risks this). Before 29e1ef1 each such drop could fake a loss and flatten a hedged pair |
+| Bug 2 fix | Not yet tested: no LIT run entered. The guard tripped once in each guard-on run (`vol:jump`, 151 bps, 01:43 SGT 28 Oct) with nothing to act on |
+| IOC-hedge A/B | Still no data: no carry entry since it started (13:30 SGT 26 Oct) |
+| Floor run (10x, $20k/week) | 4 shortfalls (nothing paid), then one relaxed $200 SOL move at 13:09 SGT (net carry -0.0005 %/h). Its maker bid filled in a real 27 bps SOL drop (Binance 100.04 to 99.77 in that minute): the legging guard tripped at 23.6 bps and the IOC hedge followed in 1.2 s, $0.46 of legging. 71% of hedge notional escalated to an IOC after the 15 s maker wait (first 24 h: 58-75%); legging 8.6 bps of volume ($0.88), 5.1 bps without that one fill (first 24 h: 2.5-3.4; modelled: 1.0) |
+| Resize-up without the entry test | At 01:42 SGT 28 Oct the daily rebalance grew that $200 SOL position to a $1,410 target ($1,044 filled by 02:31) while SOL's carry (0.00051 %/h) was under the bar: a held market is resized up to its full weight without the entry rule. Paying a new entry for carry that does not cover it is what the bar exists to stop; fixed in the next commit (a resize up needs the entry bar) |
+| Net carry vs costs | +$0.02 a day of funding against $1.00 a day of fees and legging, on the only run that traded |
+| Cost per TxFlow point by leverage (E) | Not measurable in this window (no carry-backed entry at any leverage). The estimate stays the first 24 h's clean rows: 5x $0.36, 10x $0.43 (before its false halt), 10x + floor $0.47. This window's floor row, $1.37, is one forced trade plus a flatten |
+| Net positive before points? | No. 9 of 10 runs flat at $0.00; the floor run -$0.88 |
+
+The 72 h tables follow after 01:45 SGT 30 Oct, when the runs end.
 
 ## 5. LIT (Jenson's ask, 26 Oct): TxFlow LIT-USDC vs Lighter-RH LIT
 
@@ -149,7 +185,7 @@ without transfers the pair shrinks to 0.2 $ of open interest per $). Paper on li
 guard on/off, from 13:44 SGT 26 Oct, 72 h) measures fills, volume, fees, P&L, inventory, drawdown and liquidation
 distance; tables at 24 h and 72 h.
 
-## 6. Basis timing: is the venue gap an arbitrage? (interim, 15.6 h; re-run at 24 h and 72 h)
+## 6. Basis timing: is the venue gap an arbitrage? (interim 15.6 h, re-run at 24 h; 72 h follows)
 
 `tools\dn_basis.py logs\archive\dn-paper-rh-10x-3025daf\bot-dn-paper-rh-10x.log
 logs\archive\dn-paper-rh-10x-1c67afa\bot-dn-paper-rh-10x.log logs\bot-dn-paper-rh-10x.log` reads the bots' 30 s
@@ -185,3 +221,22 @@ every 4-16 h, i.e. more cost and fewer points (open interest is the main points 
 (26 Oct, off until the 72 h data picks k): `dn.entry.basis_k` (timed entries and voluntary exits, at most
 `basis_max_wait_min` of waiting, then the band rule) and `dn.entry.basis_exit_on_revert` (the reversion exit). The
 expected choice is timed carry with k = 1-1.5 and no reversion exit.
+
+**Re-run at 24 h** (29e1ef1, 27 Oct 01:41 to 28 Oct 02:31 SGT; `tools\dn_basis.py` on
+`backtest-data\dn-pair-2026-10-27\basis-logs\*.log`, output in `basis-24h-majors.md` and `basis-24h-lit.md` there):
+
+| Market | Hours | Mean (bps) | Std | Rolling std (60 min) | Half-life of reversion | Time beyond the 5.3 bps round trip from its mean |
+|---|---|---|---|---|---|---|
+| BTC | 24.8 | -13.2 | 1.41 | 0.82 | 1.9 min | 0.0% |
+| ETH | 24.8 | -12.3 | 1.53 | 1.08 | 0.9 min | 0.1% (about 2 short episodes a day) |
+| SOL | 24.8 | -15.2 | 1.37 | 0.91 | 1.6 min | 0.0% |
+| LIT | 24.8 | -28.6 | 2.46 | 2.20 | 0.6 min | 3.3% (about 63 short episodes a day) |
+
+| Rule, per $1,000 a leg | BTC $/day | ETH $/day | SOL $/day | LIT $/day |
+|---|---|---|---|---|
+| carry (current) and carry timed k = 0.5-2 | 0 (no entry: carry under the bar) | 0 | 0 | 0 |
+| k = 0-2, exit on reversion (2 trades each) | -0.54 to -0.29 | -0.21 to -0.02 | -0.63 to -0.07 | -0.35 to +0.34 (k = 2) |
+
+Reading: the gap widened (BTC -11.3 to -13.2, SOL -12.5 to -15.2, LIT -19.2 to -28.6 bps) and is still a level plus
+1-2 bps of noise that reverts within 2 minutes. Trading the basis alone loses on the majors; LIT k = 2's +$0.34 a
+day is two trades. The timed-carry rows had nothing to time, so the k choice waits for the 72 h data.

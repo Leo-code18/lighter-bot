@@ -1,0 +1,11 @@
+# Paper matrix (25 Oct 2026): 10x with a $20k/week genuine-activity floor (carry-backed rotations; a relaxed
+# entry of at most 0.0005 %/h short of a round trip when nothing is held). No weekly budget, to measure its cost.
+mode: paper
+env: txflow
+capital_usd: 250
+dn:
+  hedge_env: rh
+  hedge_capital_usd: 250
+  leverage: {txflow: 10, hedge: 10}
+  budget: {weekly_cost_usd: 0}
+  activity: {weekly_usd: 20000, slice_usd: 200, min_gap_h: 3, relax_entry_pct_h: 0.0005}
