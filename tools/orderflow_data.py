@@ -90,15 +90,23 @@ def merged(d: Path):
 class Flow:
     """Append-only signed/abs USD trade flow with O(log n) window sums (as of the latest event)."""
 
-    def __init__(self):
+    def __init__(self, trim: bool = False):
+        self.trim = trim                    # True for multi-hour replays (memory); the grid builder keeps everything
         self.t: list[float] = []
         self.cs: list[float] = [0.0]        # cumulative signed USD
         self.ca: list[float] = [0.0]        # cumulative abs USD
+
+    KEEP = 3000                 # long runs: keep only the newest entries (windows never exceed 60 s)
 
     def add(self, t: float, usd: float) -> None:
         self.t.append(t)
         self.cs.append(self.cs[-1] + usd)
         self.ca.append(self.ca[-1] + abs(usd))
+        if self.trim and len(self.t) > 2 * self.KEEP and t - self.t[-self.KEEP] >= 120.0:
+            cut = len(self.t) - self.KEEP
+            del self.t[:cut]
+            del self.cs[:cut]
+            del self.ca[:cut]
 
     def window(self, now: float, w: float) -> tuple[float, float]:
         n = len(self.t)
@@ -193,7 +201,7 @@ BOOK_COLS = ("bid", "ask", "bq_usd", "aq_usd", "imb1", "imb3", "imb5", "imb10", 
 
 # ------------------------------------------------------------------ replay
 class Replay:
-    def __init__(self, d: Path):
+    def __init__(self, d: Path, trim_flows: bool = False):
         self.d = Path(d)
         self.meta = load_meta(self.d)
         self.t = 0.0
@@ -208,9 +216,9 @@ class Replay:
         self.bn = {s: {"bid": NAN, "ask": NAN, "bq": NAN, "aq": NAN, "t": 0.0} for s in self.bn_syms}
         # flows
         self.top = {s: (TopK(True), TopK(False)) for s in self.rh_specs}
-        self.rh_flow = {s: Flow() for s in self.rh_specs}
-        self.tx_flow = {s: Flow() for s in self.tx_specs}
-        self.bn_flow = {s: Flow() for s in self.bn_syms}
+        self.rh_flow = {s: Flow(trim_flows) for s in self.rh_specs}
+        self.tx_flow = {s: Flow(trim_flows) for s in self.tx_specs}
+        self.bn_flow = {s: Flow(trim_flows) for s in self.bn_syms}
         self.last_rh = 0.0
         self.last_bn = 0.0
         self.last_tx = 0.0

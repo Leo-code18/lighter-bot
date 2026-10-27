@@ -204,7 +204,7 @@ def merge_mm(files):
     return out, hours
 
 
-def boot_diff(a, b, reps=2000, seed=3):
+def boot_diff(a, b, reps=2000, seed=3, alpha=0.05):
     """Mean of per-block (a - b) with a bootstrap CI over blocks; a, b: {block: value}."""
     ks = sorted(set(a) & set(b))
     d = [a[k] - b[k] for k in ks]
@@ -215,7 +215,7 @@ def boot_diff(a, b, reps=2000, seed=3):
     for _ in range(reps):
         est.append(sum(d[rng.randrange(len(d))] for _ in range(len(d))) / len(d))
     est.sort()
-    return sum(d) / len(d), est[int(.025 * reps)], est[int(.975 * reps) - 1], len(d)
+    return sum(d) / len(d), est[int(alpha / 2 * reps)], est[int((1 - alpha / 2) * reps) - 1], len(d)
 
 
 def table_mm(files):

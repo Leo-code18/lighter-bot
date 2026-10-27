@@ -184,12 +184,14 @@ async def main(args) -> None:
     out = Path(args.out) if args.out else ROOT / "logs" / f"orderflow-rec-{datetime.now():%Y%m%d-%H%M}"
     out.mkdir(parents=True, exist_ok=True)
     rh_markets = args.rh_markets.split(",")
-    tx_markets = args.tx_markets.split(",")
+    tx_markets = [m for m in args.tx_markets.split(",") if m]
     env_rh, env_tx = ENVS["rh"], ENVS["txflow"]
     async with Rest(env_rh.rest) as rest:
         specs_rh = await load_specs(rest, env_rh, rh_markets)
-    async with TxRest(env_tx.rest) as rest:
-        specs_tx = await load_specs_txflow(rest, env_tx, tx_markets)
+    specs_tx = {}
+    if tx_markets:
+        async with TxRest(env_tx.rest) as rest:
+            specs_tx = await load_specs_txflow(rest, env_tx, tx_markets)
     meta = {"started": time.time(), "started_iso": datetime.now().astimezone().isoformat(), "args": vars(args),
             "rh": {s: spec_dict(sp) for s, sp in specs_rh.items()},
             "tx": {s: spec_dict(sp) for s, sp in specs_tx.items()},
@@ -213,13 +215,14 @@ async def main(args) -> None:
         return rh_orig(msg)
     rh.handle = rh_tap
 
-    tx_rest = TxRest(env_tx.rest)
-    await tx_rest.__aenter__()
-
+    tx_rest = None
     awake.hold()
     tasks = [asyncio.create_task(rh.run()),
-             asyncio.create_task(txflow_poll(tx_sink, tx_rest, specs_tx, args.tx_hz, stop, st)),
              asyncio.create_task(binance_loop(bn_sink, meta["binance"], stop, st))]
+    if specs_tx:
+        tx_rest = TxRest(env_tx.rest)
+        await tx_rest.__aenter__()
+        tasks.append(asyncio.create_task(txflow_poll(tx_sink, tx_rest, specs_tx, args.tx_hz, stop, st)))
     t_end = time.time() + args.hours * 3600
     last_rc = 0
     t0 = time.time()
@@ -255,7 +258,8 @@ async def main(args) -> None:
             s.close()
         conn.write(json.dumps({"t": round(time.time(), 3), "ev": "stop"}) + "\n")
         conn.close()
-        await tx_rest.close()
+        if tx_rest is not None:
+            await tx_rest.close()
         awake.release()
         print("stopped", flush=True)
 

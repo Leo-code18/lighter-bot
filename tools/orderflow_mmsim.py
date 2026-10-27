@@ -141,6 +141,7 @@ class AlphaProvider:
         self.hist = {s: deque() for s in rp.bn_syms}
         self.cache: dict[str, tuple] = {}
         self.last: dict[str, tuple] = {}              # sym -> (time, alpha bps) of the latest computation
+        self.last_mid: dict[str, float] = {}          # sym -> Lighter mid at the latest feats() call
         rp.on_bn.append(self._bn)
 
     def _bn(self, sym):
@@ -159,6 +160,7 @@ class AlphaProvider:
         f = D.feats_from_top(rp.rh_specs[sym], tb.top(25), ta.top(25))
         if f is None:
             return None
+        self.last_mid[sym] = (f[0] + f[1]) / 2
         st = rp.bn.get(sym)
         if st is None or st["bid"] != st["bid"] or rp.t - st["t"] > 3.0:
             return None
@@ -299,12 +301,20 @@ class Driver:
         self.ref_obs = ref_obs
         self.t_first = None
         self.n_ticks = 0
+        self.prev_t = None
+        self.hook = None                  # f(tick_time): called once per tick inside a fold window (e.g. a sampler)
+        self.gaps = 0
 
     def before(self, t):
         rp = self.rp
         if self.next_tick is None:
             self.next_tick = (math.floor(t / self.tick) + 1) * self.tick
+            self.prev_t = t
             return
+        if t - self.prev_t > 30.0:        # recording gap (sleep, restart): there is nothing to replay across it
+            self.gaps += 1
+            self.next_tick = (math.floor(t / self.tick) + 1) * self.tick
+        self.prev_t = t
         while self.next_tick < t:
             tt = self.next_tick
             rp.t = tt
@@ -313,6 +323,8 @@ class Driver:
                     if self.alpha is not None:
                         for sym in MARKETS:
                             self.alpha.alpha_bps(sym)
+                    if self.hook is not None:
+                        self.hook(tt)
                     for name, eng in fs.engines.items():
                         run_sync(eng.tick())
                         self.n_ticks += 1
