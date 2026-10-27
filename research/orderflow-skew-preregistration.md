@@ -16,7 +16,7 @@ H1: leaning and pulling Lighter-RH maker quotes on the order-flow alpha raises p
 | Alpha | ridge on 8 features (top-of-book, 5- and 25-level imbalance, microprice, 5 s trade-flow imbalance, Binance top imbalance, microprice, 1 s return) -> Lighter mid return over the next 5 s; fitted on the previous recorded segment only |
 | Primary variant | `w2_all_g1+shift1_pull95` against `w2_all_g1` (half-spread 2 bps, min edge 1 bps, `all` guards, 1 s batches); shift k = 1.0, pull when |alpha| >= the 95th percentile of the training |alpha| |
 | Secondary variants | `w2_all_g1+pull95`, `w2_all_g1+shift1` |
-| Exploratory only | the `w3_all_g1` variants (they do not enter the decision) |
+| Not run daily | the `w3_all_g1` variants (exploratory in the first report; dropped from the daily runs to save CPU, they never entered the decision) |
 | Primary metric | change in P&L, $/day, variant minus base, paired by 10-minute blocks, pooled over all full out-of-sample days; 95% block-bootstrap CI (2,000 resamples) |
 | Secondary metrics | change in 5 s mark-out (bps); fill-level IC of (side x alpha) against the 5 s mark-out; daily out-of-sample IC of the alpha; number of days with a positive primary change |
 
@@ -30,5 +30,5 @@ A day is "full" if at least 18 h of it was recorded. Recorder gaps (laptop sleep
 
 ## Resources
 
-Below-normal priority, recorder about 50 MB, daily replay about 100 MB, one job at a time; the live bot keeps priority. Kill switch:
-create `logs/orderflow-days/STOP-SUPERVISOR`.
+Recorder at below-normal priority (about 50 MB). Daily replay (about 100 MB) at normal priority but capped at half a core by the job itself, one job at a time: a below-normal job was measured to get only 3 to 30% of a core on this busy machine (a 4 h bootstrap fit had used 34 CPU-seconds after 47 minutes), which cannot keep up with the data. The live bot keeps its room either way. Kill switch:
+create `logs/orderflow-days/STOP-SUPERVISOR` (the recorder ends cleanly; a running analysis finishes on its own).

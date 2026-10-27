@@ -39,10 +39,12 @@ def next_midnight(t: datetime) -> datetime:
     return (t + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def spawn(args: list[str], log: Path) -> subprocess.Popen:
+def spawn(args: list[str], log: Path, low: bool = True) -> subprocess.Popen:
+    """The recorder is light and runs below-normal. Analysis jobs run at normal priority but cap themselves at half a
+    core (--duty): a below-normal job is starved to a few percent of a core while the machine is busy."""
     f = open(log, "ab")
     return subprocess.Popen([str(PY), *args], cwd=str(ROOT), stdout=f, stderr=subprocess.STDOUT,
-                            creationflags=BELOW_NORMAL | NO_WINDOW)
+                            creationflags=(BELOW_NORMAL if low else 0) | NO_WINDOW)
 
 
 def main():
@@ -133,8 +135,8 @@ def main():
                 model_in = models / f"in-{ana_day}.json"
                 shutil.copy(models / "latest.json", model_in)
                 ana = spawn(["tools/orderflow_daily.py", "day", str(ddir), str(results / f"{ana_day}.json"),
-                             "--model", str(model_in), "--next-model", str(models / f"next-{ana_day}.json")],
-                            ddir / "daily.log")
+                             "--model", str(model_in), "--next-model", str(models / f"next-{ana_day}.json"),
+                            "--duty", "0.5"], ddir / "daily.log", low=False)
             else:
                 done.add(ana_day)
         if time.time() - last_status > 60:

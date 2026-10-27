@@ -34,8 +34,8 @@ from lbot import engine as engmod   # noqa: E402
 
 DT_SAMPLE = 0.5                     # alpha training / scoring rows every 0.5 s
 H_STEPS = 10                        # 5 s ahead = 10 rows
-DAILY_BASES = {"w2_all_g1": M.BASES["w2_all_g1"], "w3_all_g1": M.BASES["w3_all_g1"]}
-DAILY_TAGS = {"w2_all_g1": ("shift1", "pull95", "shift1_pull95"), "w3_all_g1": ("pull95", "shift1_pull95")}
+DAILY_BASES = {"w2_all_g1": M.BASES["w2_all_g1"]}          # the w3 variants (exploratory) are not run daily: CPU
+DAILY_TAGS = {"w2_all_g1": ("shift1", "pull95", "shift1_pull95")}
 
 
 class Rows:
@@ -110,13 +110,35 @@ def score_rows(model: dict, rows: Rows) -> dict | None:
     return {"ic": ic, "lo": lo, "hi": hi, "n": n, "decile_edge_bps": edge}
 
 
+class Throttle:
+    """Cap this process at `duty` of one core: sleep when it has used more CPU than duty x wall time. The machine is
+    shared with a live bot, so the job is polite instead of relying on a low priority (which starves it entirely)."""
+
+    def __init__(self, duty: float):
+        self.duty = duty
+        self.w0 = time.perf_counter()
+        self.c0 = time.process_time()
+
+    def __call__(self):
+        if self.duty >= 1.0:
+            return
+        wall = time.perf_counter() - self.w0
+        cpu = time.process_time() - self.c0
+        over = cpu / self.duty - wall
+        if over > 0.05:
+            time.sleep(min(over, 0.5))
+
+
 class Sampler:
-    def __init__(self, alpha: M.AlphaProvider, markets):
+    def __init__(self, alpha: M.AlphaProvider, markets, throttle: Throttle | None = None):
         self.alpha, self.markets = alpha, markets
         self.rows = {m: Rows() for m in markets}
         self.last_k = None
+        self.throttle = throttle
 
     def __call__(self, tt):
+        if self.throttle is not None:
+            self.throttle()
         k = int(tt / DT_SAMPLE)
         if k == self.last_k:
             return
@@ -127,7 +149,7 @@ class Sampler:
                 self.rows[sym].add(tt, x, self.alpha.last_mid[sym])
 
 
-def replay_day(rec: Path, model: dict | None, max_min: float | None, with_engines: bool):
+def replay_day(rec: Path, model: dict | None, max_min: float | None, with_engines: bool, duty: float = 1.0):
     t0 = time.time()
     rp = D.Replay(rec, trim_flows=True)
     M.MARKETS[:] = ["BTC", "ETH", "SOL"]
@@ -139,7 +161,7 @@ def replay_day(rec: Path, model: dict | None, max_min: float | None, with_engine
             models[s] = {"mu": [0.0] * len(M.CORE), "sd": [1.0] * len(M.CORE), "beta": [0.0] * len(M.CORE),
                          "ym": 0.0, "q90": 1e9, "q95": 1e9, "q99": 1e9, "pred_sd": 0.0, "n": 0, "train_ic": float("nan")}
     alpha = M.AlphaProvider(rp, models, models, float("inf"))
-    sampler = Sampler(alpha, M.MARKETS)
+    sampler = Sampler(alpha, M.MARKETS, Throttle(duty))
     folds, variants = [], []
     tmp = tempfile.mkdtemp(prefix="ofday-")
     if with_engines:
@@ -176,16 +198,17 @@ def main():
     ap.add_argument("--model")
     ap.add_argument("--next-model")
     ap.add_argument("--max-min", type=float, default=None)
+    ap.add_argument("--duty", type=float, default=0.5, help="CPU cap as a share of one core (1 = uncapped)")
     a = ap.parse_args()
     rec, out = Path(a.rec), Path(a.out)
     if a.mode == "fit":
-        rp, drv, folds, variants, sampler, span, el = replay_day(rec, None, a.max_min, False)
+        rp, drv, folds, variants, sampler, span, el = replay_day(rec, None, a.max_min, False, a.duty)
         model = {s: fit_rows(sampler.rows[s]) for s in M.MARKETS}
         out.write_text(json.dumps({"source": str(rec), "span_s": span, **model}, default=lambda o: None))
         print("model", {s: (round(m["train_ic"], 3), m["n"]) if m else None for s, m in model.items()}, f"{el:.0f} s")
         return
     model = json.loads(Path(a.model).read_text())
-    rp, drv, folds, variants, sampler, span, el = replay_day(rec, model, a.max_min, True)
+    rp, drv, folds, variants, sampler, span, el = replay_day(rec, model, a.max_min, True, a.duty)
     hours = span / 3600.0
     fs = folds[0]
     res = {"recording": str(rec), "hours": hours, "model_from": model.get("source"), "gaps": drv.gaps,
