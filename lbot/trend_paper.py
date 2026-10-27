@@ -11,6 +11,7 @@ closed candle of the previous bar:
   3. the net order is filled by walking the live Lighter order book (REST orderBookOrders, 250 levels a side): VWAP,
      levels used, slippage against the mid and against the bar's open; every sub-book trades at that VWAP. Fee 0
      (Lighter Standard). These fills replace the research's slippage estimate (BTC/ETH 1.0, SOL 1.5 bps).
+Each tick runs rebalance, funding, snapshot and report as separate stages (one failing stage does not block the others).
 Hourly: funding from Lighter's hourly funding record (`value` = rate x mark per base unit; direction long = longs pay),
 charged on the position held during that hour; then an equity snapshot marked at the book mid.
 Weekly (Monday 00:30 UTC): lbot/trend_report.py writes logs/trend-paper/report-<date>.md and report-latest.md.
@@ -34,7 +35,7 @@ from .journal import Journal
 from .markets import MarketSpec
 
 log = logging.getLogger("lbot.trend")
-SETTLE_S = 20             # wait after a bar boundary before asking for the closed candle
+SETTLE_S = 60             # wait after a bar boundary before asking for the closed candle
 STALE_GIVE_UP_S = 1800    # no closed candle 30 min after the boundary: skip that bar's rebalance (logged)
 FUND_DELAY_S = 90         # hourly funding is published just after the hour
 HISTORY_BARS = {"1d": 500, "4h": 1500}  # EWMA span 240 (4h) needs ~1,000+ bars to forget its start
@@ -64,6 +65,25 @@ def walk(levels: list[tuple[float, float]], qty: float) -> tuple[float, int, boo
     if short:
         cost += left * last
     return (cost / qty if qty > 0 else math.nan), used, short
+
+
+def fill_prices(qs: dict[str, float], vwap: float, mid: float) -> dict[str, float]:
+    """Per-sub-book price for one asset when sub-books trade both ways at one bar: the quantity that crosses inside
+    the book is priced at the mid, only the net goes to the market (at `vwap`). Book cash = -net x vwap exactly."""
+    buys = sum(q for q in qs.values() if q > 0)
+    sells = -sum(q for q in qs.values() if q < 0)
+    net = buys - sells
+    out = {}
+    for name, q in qs.items():
+        if not q:
+            continue
+        same_side = (q > 0 and net > 0) or (q < 0 and net < 0)
+        if same_side:
+            f = abs(net) / (buys if net > 0 else sells)  # this share of each net-side trade went to the market
+            out[name] = f * vwap + (1.0 - f) * mid
+        else:
+            out[name] = mid
+    return out
 
 
 def parse_book(d: dict) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
@@ -119,7 +139,14 @@ class TrendPaper:
     def save(self) -> None:
         tmp = self.state_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.state, indent=1))
-        os.replace(tmp, self.state_path)
+        for i in range(10):  # Windows: a reader (report, editor, antivirus) can hold the file for a moment
+            try:
+                os.replace(tmp, self.state_path)
+                return
+            except PermissionError:
+                if i == 9:
+                    raise
+                time.sleep(0.3)
 
     # -- market data ----------------------------------------------------------------------------------------------------
     def load_specs(self) -> None:
@@ -130,23 +157,29 @@ class TrendPaper:
             self.specs[a] = MarketSpec.from_details(by[a])
 
     def fetch_candles(self, menu: str, asset: str, n_bars: int, end_s: int) -> dict[int, tuple]:
-        """Up to n_bars candles ending at end_s (paged 500 at a time): {open_ms: (o, h, l, c)}."""
+        """About n_bars candles ending at end_s, paged up to 500 at a time: {open_ms: (o, h, l, c, fetched_at_s)}.
+        Lighter treats count_back as a floor, so each request's window is sized to what is wanted. Raises when the
+        venue answers with no candles at all (an empty answer must not pass for "nothing new")."""
         bar_s = T.MENUS[menu]["bar_s"]
         mid = self.specs[asset].market_id
         out: dict[int, tuple] = {}
         end = end_s
         while len(out) < n_bars:
-            r = self.http.get("/api/v1/candles", {"market_id": mid, "resolution": menu, "start_timestamp": end - 500 * bar_s,
-                                                  "end_timestamp": end, "count_back": 500})
+            k = max(min(n_bars - len(out), 500), 1)
+            r = self.http.get("/api/v1/candles", {"market_id": mid, "resolution": menu, "start_timestamp": end - k * bar_s,
+                                                  "end_timestamp": end, "count_back": k})
             cs = r.get("c") or []
             if not cs:
                 break
+            got = self.clock()
             for x in cs:
-                out[int(x["t"])] = (float(x["o"]), float(x["h"]), float(x["l"]), float(x["c"]))
+                out[int(x["t"])] = (float(x["o"]), float(x["h"]), float(x["l"]), float(x["c"]), got)
             first = min(int(x["t"]) for x in cs) // 1000
             if first >= end or len(cs) < 2:
                 break
             end = first - 1
+        if not out:
+            raise RuntimeError(f"no {menu} candles for {asset} up to {iso(end_s)}")
         return out
 
     def update_candles(self, menu: str, now: float) -> None:
@@ -166,13 +199,19 @@ class TrendPaper:
                     del have[t]
 
     def panel(self, menu: str, bar_open_s: int) -> tuple[dict, dict[str, float]] | None:
-        """Closed bars before `bar_open_s` on a shared index, plus each asset's open of the new bar (if published).
-        None while some asset's previous bar is not yet in the record."""
+        """Closed bars before `bar_open_s` on a shared index, plus each asset's open of the new bar.
+        None (wait) unless, for every asset: Lighter already shows the NEW bar (its clock has passed the boundary), the
+        previous bar is in the record, and every bar used was fetched after it closed (a cached in-progress candle
+        must never pass for a closed one)."""
         bar_ms = T.MENUS[menu]["bar_s"] * 1000
         b_ms = bar_open_s * 1000
         rows = self.candles[menu]
-        if any((b_ms - bar_ms) not in rows.get(a, {}) for a in T.ASSETS):
-            return None
+        for a in T.ASSETS:
+            r = rows.get(a, {})
+            if b_ms not in r or (b_ms - bar_ms) not in r:
+                return None
+            if any(t < b_ms and v[4] * 1000 < t + bar_ms for t, v in r.items()):
+                return None
         keys = sorted({t for a in T.ASSETS for t in rows[a] if t < b_ms})
         index = list(range(keys[0], keys[-1] + bar_ms, bar_ms))
         nan = float("nan")
@@ -180,6 +219,19 @@ class TrendPaper:
                  for a in T.ASSETS}
         opens = {a: rows[a][b_ms][0] for a in T.ASSETS if b_ms in rows[a]}
         return panel, opens
+
+    def _check_revisions(self, menu: str, bar: int) -> None:
+        """The closes used at the previous rebalance vs the same candles now: a change means a close read SETTLE_S after
+        the boundary was not final yet (journal 'candle_revised'). Then remembers this bar's closes."""
+        b = self.state["books"][menu]
+        bar_ms = T.MENUS[menu]["bar_s"] * 1000
+        rows = self.candles[menu]
+        for a, (t, c) in (b.get("last_closes") or {}).items():
+            v = rows.get(a, {}).get(t)
+            if v is not None and v[3] != c:
+                self.journal.write("candle_revised", menu=menu, sym=a, bar=iso(t / 1000), was=c, now=v[3],
+                                   bps=round((v[3] / c - 1.0) * 1e4, 3))
+        b["last_closes"] = {a: [bar * 1000 - bar_ms, rows[a][bar * 1000 - bar_ms][3]] for a in T.ASSETS}
 
     def books(self, assets, limit: int = BOOK_LEVELS) -> dict[str, tuple[list, list]]:
         return {a: parse_book(self.http.get("/api/v1/orderBookOrders",
@@ -222,6 +274,7 @@ class TrendPaper:
             self.save()
             return "skip"
         panel, opens = got
+        self._check_revisions(menu, bar)
         tw = T.target_weights(panel, menu)
         books = self.books(T.ASSETS)
         mids = {}
@@ -238,24 +291,31 @@ class TrendPaper:
             d_usd = T.rebalance(pos_usd, tw[name], eq)
             d_qty[name] = {a: (-sub["qty"][a] if tw[name][a] == 0 and pos_usd[a] != 0 else v / mids[a])
                            for a, v in d_usd.items()}
-        fills = []
+        fills, crosses = [], []
         for a in T.ASSETS:
-            net = sum(d.get(a, 0.0) for d in d_qty.values())
-            if net == 0:
+            qs = {name: d[a] for name, d in d_qty.items() if d.get(a)}
+            if not qs:
                 continue
+            net = sum(qs.values())
             bids, asks = books[a]
             side_levels = asks if net > 0 else bids
             spec = self.specs[a]
-            vwap, used, short = walk(side_levels, abs(net))
+            if net:
+                vwap, used, short = walk(side_levels, abs(net))
+            else:
+                vwap, used, short = mids[a], 0, False
             sgn = 1.0 if net > 0 else -1.0
-            for name, d in d_qty.items():
-                q = d.get(a, 0.0)
-                if q:
-                    sub = b["sub"][name]
-                    sub["qty"][a] += q
-                    if abs(sub["qty"][a]) < 1e-12:
-                        sub["qty"][a] = 0.0
-                    sub["cash"] -= q * vwap
+            px = fill_prices(qs, vwap, mids[a])
+            for name, q in qs.items():
+                sub = b["sub"][name]
+                sub["qty"][a] += q
+                if abs(sub["qty"][a]) < 1e-12:
+                    sub["qty"][a] = 0.0
+                sub["cash"] -= q * px[name]
+            if not net:
+                crosses.append({"menu": menu, "sym": a, "qty": sum(q for q in qs.values() if q > 0), "mid": mids[a],
+                                "bar": iso(bar)})
+                continue
             usd = abs(net) * vwap
             slip_mid = sgn * (vwap / mids[a] - 1.0) * 1e4
             slip_open = sgn * (vwap / opens[a] - 1.0) * 1e4 if a in opens else None
@@ -265,13 +325,13 @@ class TrendPaper:
             b["slip_paid_mid"] += abs(net) * (vwap - mids[a]) * sgn
             b["below_min"] += int(below)
             fill = {"menu": menu, "sym": a, "side": "buy" if net > 0 else "sell", "qty": abs(net), "usd": round(usd, 4),
-                    "gross_usd": round(sum(abs(d.get(a, 0.0)) for d in d_qty.values()) * vwap, 4),  # before netting
+                    "gross_usd": round(sum(abs(q) for q in qs.values()) * vwap, 4),  # before netting
                     "vwap": vwap, "mid": mids[a], "touch": side_levels[0][0] if side_levels else None,
                     "bar_open": opens.get(a), "slip_mid_bps": round(slip_mid, 4),
                     "slip_open_bps": None if slip_open is None else round(slip_open, 4),
                     "research_bps": T.RESEARCH_SLIP_BPS[a], "levels": used, "depth_short": short, "below_min": below,
                     "delay_s": round(now - bar, 1), "bar": iso(bar),
-                    "n_sub": sum(1 for d in d_qty.values() if d.get(a))}
+                    "n_sub": len(qs), "crossed_qty": (sum(abs(q) for q in qs.values()) - abs(net)) / 2}
             fills.append(fill)
         b["pos_hist"].append([int(now), {n: dict(s["qty"]) for n, s in b["sub"].items()}])  # held from the trade on
         b["pos_hist"] = b["pos_hist"][-60:]
@@ -283,6 +343,8 @@ class TrendPaper:
             self.journal.write("missed_bars", menu=menu, n=missed, now=iso(bar))
         for fill in fills:
             self.journal.write("fill", **fill)
+        for x in crosses:
+            self.journal.write("cross", **x)
         eq = self.book_equity(menu, mids)
         self._mark(menu, eq)
         net_w = {a: sum(s["qty"][a] for s in b["sub"].values()) * mids[a] / eq for a in T.ASSETS}
@@ -308,9 +370,17 @@ class TrendPaper:
             since = self.state["funding_until"][a]
             if now < since + 3600 + FUND_DELAY_S or now < self._fund_retry.get(a, 0.0):
                 continue
-            r = self.http.get("/api/v1/fundings", {"market_id": self.specs[a].market_id, "resolution": "1h",
-                                                   "start_timestamp": since, "end_timestamp": int(now), "count_back": 500})
-            evs = sorted((int(x["timestamp"]), x) for x in r.get("fundings") or [] if int(x["timestamp"]) > since)
+            try:
+                r = self.http.get("/api/v1/fundings", {"market_id": self.specs[a].market_id, "resolution": "1h",
+                                                       "start_timestamp": since, "end_timestamp": int(now),
+                                                       "count_back": min(int((now - since) // 3600) + 1, 500)})
+            except Exception as e:  # noqa: BLE001 - this asset again in 2 min; the other assets go on
+                self._fund_retry[a] = now + 120
+                log.warning("fundings %s failed: %r", a, e)
+                self.journal.write("error", stage="funding", sym=a, err=repr(e)[:300])
+                continue
+            evs = sorted(((int(x["timestamp"]), x) for x in r.get("fundings") or [] if int(x["timestamp"]) > since),
+                         key=lambda e: e[0])
             for ts, x in evs:
                 sgn = 1.0 if x.get("direction") == "long" else -1.0
                 per_unit = sgn * float(x["value"]) if x.get("value") not in (None, "") else None
@@ -391,11 +461,17 @@ class TrendPaper:
             self.save()
         if not self.specs:
             self.load_specs()
-        self.accrue_funding(now)      # first: funding of the hour that just ended uses the pre-trade position
-        for menu in self.menus:
-            self.rebalance(menu, now)
-        self.snapshot(now)
-        self.maybe_report(now)
+        # each stage on its own: a failing funding call must not cost a rebalance. The order does not matter for
+        # funding: pos_hist rows start at the trade time, so an event at the boundary is charged on the earlier position.
+        stages = [(f"rebalance {m}", lambda m=m: self.rebalance(m, now)) for m in self.menus]
+        stages += [("funding", lambda: self.accrue_funding(now)), ("snapshot", lambda: self.snapshot(now)),
+                   ("report", lambda: self.maybe_report(now))]
+        for name, fn in stages:
+            try:
+                fn()
+            except Exception as e:  # noqa: BLE001 - logged; the next tick retries
+                log.exception("%s failed", name)
+                self.journal.write("error", stage=name, err=repr(e)[:300])
 
     def run(self, until: float, tick_s: float = 15.0, stop_file: Path | None = None) -> None:
         self.journal.write("start", started=iso(self.state["started"]), until=iso(until), menus=list(self.menus),

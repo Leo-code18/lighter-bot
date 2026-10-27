@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from lbot import trend as T
-from lbot.trend_paper import TrendPaper, parse_book, walk
+from lbot.trend_paper import SETTLE_S, TrendPaper, fill_prices, parse_book, walk
 from lbot.trend_report import build, verdict, write_report
 
 NAN = float("nan")
@@ -131,13 +131,17 @@ def test_walk_and_parse_book():
 
 # ------------------------------------------------------------------ paper runner against a fake Lighter
 class FakeLighter:
-    """orderBookDetails, candles (1d / 4h, a deterministic up-trend), orderBookOrders, fundings."""
+    """orderBookDetails, candles (1d / 4h, a deterministic up-trend, the in-progress bar included, count_back treated
+    as a floor like the real API), orderBookOrders, fundings."""
     IDS = {"ETH": 0, "BTC": 1, "SOL": 2}
 
     def __init__(self, clock, t_end):
         self.clock = clock
         self.calls = []
         self.fund_value = 0.5
+        self.fund_direction = "long"
+        self.fail_fundings = False
+        self.empty_candles = False
         self.drop_prev_bar = False
         self.series = {}
         for res, bar in (("1d", DAY), ("4h", H4)):
@@ -147,7 +151,7 @@ class FakeLighter:
                 n = 900 if res == "1d" else 2400
                 t0 = t_end - n * bar
                 drift = 0.004 if res == "1d" else 0.0007
-                for i in range(n + 5):
+                for i in range(n + 40):
                     o = p
                     p *= math.exp(drift + rng.gauss(0, 0.01))
                     rows.append({"t": (t0 + i * bar) * 1000, "o": o, "h": max(o, p) * 1.002, "l": min(o, p) * 0.998, "c": p})
@@ -161,22 +165,29 @@ class FakeLighter:
                                             "size_decimals": 4, "min_base_amount": "0.0001", "min_quote_amount": "10",
                                             "status": "active"} for a, i in self.IDS.items()]}
         if path.endswith("candles"):
-            res, mid, end = params["resolution"], params["market_id"], params["end_timestamp"]
+            if self.empty_candles:
+                return {"code": 200}
+            res, mid = params["resolution"], params["market_id"]
+            start, end = params["start_timestamp"], min(params["end_timestamp"], now)
             bar = DAY if res == "1d" else H4
-            rows = [r for r in self.series[(res, mid)] if r["t"] <= min(end, now) * 1000]
+            rows = [r for r in self.series[(res, mid)] if r["t"] <= end * 1000]
             if self.drop_prev_bar:
                 cur = int(now // bar) * bar
                 rows = [r for r in rows if r["t"] < (cur - bar) * 1000]
-            return {"c": rows[-params["count_back"]:]}
+            in_window = [r for r in rows if r["t"] >= start * 1000]
+            return {"c": in_window if len(in_window) >= params["count_back"] else rows[-params["count_back"]:]}
         if path.endswith("orderBookOrders"):
             mid = params["market_id"]
             px = self.price(mid, now)
             return {"bids": [{"price": str(round(px - 0.05 - 0.1 * k, 2)), "remaining_base_amount": "0.02"} for k in range(50)],
                     "asks": [{"price": str(round(px + 0.05 + 0.1 * k, 2)), "remaining_base_amount": "0.02"} for k in range(50)]}
         if path.endswith("fundings"):
+            if self.fail_fundings:
+                raise RuntimeError("GET /api/v1/fundings failed")
             s, e = params["start_timestamp"], params["end_timestamp"]
             hs = range((s // 3600 + 1) * 3600, e + 1, 3600)
-            return {"fundings": [{"timestamp": h, "value": str(self.fund_value), "rate": "0.0012", "direction": "long"} for h in hs]}
+            return {"fundings": [{"timestamp": h, "value": str(self.fund_value), "rate": "0.0012",
+                                  "direction": self.fund_direction} for h in hs]}
         raise AssertionError(path)
 
     def price(self, mid, now):
@@ -204,21 +215,25 @@ def _rows(folder, kind=None):
     return [r for r in out if kind is None or r["kind"] == kind]
 
 
+def _qty(tp, m):
+    return {a: sum(s["qty"][a] for s in tp.state["books"][m]["sub"].values()) for a in T.ASSETS}
+
+
 def test_paper_start_rebalances_both_books_and_fills_at_the_book(rig):
     tp, fake, t, mem, folder = rig
-    t["now"] += 10
+    t["now"] += SETTLE_S - 10
     tp.step()
-    assert tp.state["books"]["1d"]["last_bar"] is None                    # settle delay: not before boundary + 20 s
-    t["now"] += 20
+    assert tp.state["books"]["1d"]["last_bar"] is None                    # settle delay after the boundary
+    t["now"] += 10
     tp.step()
     for m in ("1d", "4h"):
         b = tp.state["books"][m]
-        assert b["last_bar"] == t["now"] - 30
+        assert b["last_bar"] == t["now"] - SETTLE_S
         assert len(b["sub"]) == (9 if m == "1d" else 6)
     fills = _rows(folder, "fill")
     assert fills, "an up-trend must open longs"
     for f in fills:
-        assert f["side"] == "buy" and f["vwap"] > f["mid"] and f["slip_mid_bps"] > 0
+        assert f["side"] == "buy" and f["vwap"] > f["mid"] and f["slip_mid_bps"] > 0 and f["crossed_qty"] == 0
         assert f["research_bps"] == T.RESEARCH_SLIP_BPS[f["sym"]]
     # the books lost exactly the slippage they paid against the mid
     mids = tp.state["mids"]
@@ -235,20 +250,42 @@ def test_paper_start_rebalances_both_books_and_fills_at_the_book(rig):
     assert len(_rows(folder, "fill")) == n
 
 
+def test_candle_requests_are_sized_to_the_window(rig):
+    tp, fake, t, mem, folder = rig
+    t["now"] += SETTLE_S
+    tp.step()
+    fake.calls.clear()
+    t["now"] += H4
+    tp.step()
+    asks = [c for path, c in fake.calls if path.endswith("candles")]
+    assert asks and all(c["count_back"] <= 4 and c["end_timestamp"] - c["start_timestamp"] == c["count_back"] * H4
+                        for c in asks)
+
+
 def test_paper_4h_book_rebalances_every_4h_and_1d_waits(rig):
     tp, fake, t, mem, folder = rig
-    t["now"] += 30
+    t["now"] += SETTLE_S
     tp.step()
     t["now"] += H4
     tp.step()
-    assert tp.state["books"]["4h"]["last_bar"] == t["now"] - 30
-    assert tp.state["books"]["1d"]["last_bar"] == t["now"] - 30 - H4
+    assert tp.state["books"]["4h"]["last_bar"] == t["now"] - SETTLE_S
+    assert tp.state["books"]["1d"]["last_bar"] == t["now"] - SETTLE_S - H4
     assert len(_rows(folder, "rebalance")) == 3
+
+
+def test_missed_bars_are_counted_and_only_the_latest_bar_is_traded(rig):
+    tp, fake, t, mem, folder = rig
+    t["now"] += SETTLE_S
+    tp.step()
+    t["now"] += 3 * H4
+    tp.step()
+    assert tp.state["books"]["4h"]["missed_bars"] == 2 and len(_rows(folder, "missed_bars")) == 1
+    assert len([r for r in _rows(folder, "rebalance") if r["menu"] == "4h"]) == 2
 
 
 def test_paper_state_survives_a_restart(rig):
     tp, fake, t, mem, folder = rig
-    t["now"] += 30
+    t["now"] += SETTLE_S
     tp.step()
     eq = {m: tp.book_equity(m, tp.state["mids"]) for m in ("1d", "4h")}
     tp2 = TrendPaper(folder, fake, clock=tp.clock, mem=tp.mem)
@@ -256,14 +293,48 @@ def test_paper_state_survives_a_restart(rig):
     t["now"] += 15
     tp2.step()
     assert len(_rows(folder, "rebalance")) == 2                            # nothing re-traded after the restart
+    t["now"] += H4                                                        # a restart across a boundary trades it once
+    tp3 = TrendPaper(folder, fake, clock=tp.clock, mem=tp.mem)
+    tp3.step()
+    tp3.step()
+    assert len(_rows(folder, "rebalance")) == 3
+
+
+def test_a_stale_or_empty_candle_answer_never_trades(rig):
+    tp, fake, t, mem, folder = rig
+    t["now"] += SETTLE_S
+    tp.step()
+    n = len(_rows(folder, "fill"))
+    last = tp.state["books"]["4h"]["last_bar"]
+    fake.empty_candles = True                       # the refetch fails: the cached in-progress candle must not be used
+    t["now"] += H4
+    tp.step()
+    assert tp.state["books"]["4h"]["last_bar"] == last and len(_rows(folder, "fill")) == n
+    assert any(r.get("stage") == "rebalance 4h" for r in _rows(folder, "error"))
+    fake.empty_candles = False
+    t["now"] += 15
+    tp.step()
+    assert tp.state["books"]["4h"]["last_bar"] == last + H4
+
+
+def test_the_new_bar_must_exist_before_trading(rig):
+    tp, fake, t, mem, folder = rig
+    t["now"] += SETTLE_S
+    tp.step()
+    nxt = t["now"] - SETTLE_S + H4
+    for (res, mid), rows in fake.series.items():   # Lighter's clock behind ours: no 4h candle for the new bar yet
+        if res == "4h":
+            fake.series[(res, mid)] = [r for r in rows if r["t"] < nxt * 1000]
+    t["now"] = nxt + SETTLE_S
+    assert tp.rebalance("4h", t["now"]) == "wait"
 
 
 def test_paper_funding_charges_the_position_held_at_each_hour(rig):
     tp, fake, t, mem, folder = rig
     start = t["now"]
-    t["now"] += 30
+    t["now"] += SETTLE_S
     tp.step()
-    q = {m: {a: sum(s["qty"][a] for s in tp.state["books"][m]["sub"].values()) for a in T.ASSETS} for m in ("1d", "4h")}
+    q = {m: _qty(tp, m) for m in ("1d", "4h")}
     t["now"] = start + 2 * 3600 + 100                                     # the 01:00 and 02:00 hours are published
     tp.step()
     rows = _rows(folder, "funding")
@@ -279,10 +350,64 @@ def test_paper_funding_charges_the_position_held_at_each_hour(rig):
     assert len(_rows(folder, "funding")) == len(rows)
 
 
+def test_short_direction_funding_is_received_by_longs(rig):
+    tp, fake, t, mem, folder = rig
+    fake.fund_direction = "short"
+    start = t["now"]
+    t["now"] += SETTLE_S
+    tp.step()
+    q = _qty(tp, "1d")
+    t["now"] = start + 3600 + 100
+    tp.step()
+    assert tp.state["books"]["1d"]["funding_paid"] == pytest.approx(-sum(q.values()) * fake.fund_value)
+
+
+def test_a_failing_funding_call_does_not_block_the_rebalance(rig):
+    tp, fake, t, mem, folder = rig
+    start = t["now"]
+    t["now"] += SETTLE_S
+    tp.step()
+    fake.fail_fundings = True
+    t["now"] = start + H4 + SETTLE_S
+    tp.step()
+    assert tp.state["books"]["4h"]["last_bar"] == start + H4
+    assert any(r.get("stage") == "funding" for r in _rows(folder, "error"))
+    n_calls = len([c for c in fake.calls if c[0].endswith("fundings")])
+    t["now"] += 15
+    tp.step()                                                              # throttled: no new funding call for 2 min
+    assert len([c for c in fake.calls if c[0].endswith("fundings")]) == n_calls
+
+
+def test_a_revised_close_is_logged(rig):
+    tp, fake, t, mem, folder = rig
+    start = t["now"]
+    t["now"] += SETTLE_S
+    tp.step()
+    for (res, mid), rows in fake.series.items():   # the venue changes the close we used after we read it
+        if res == "4h":
+            for r in rows:
+                if r["t"] == (start - H4) * 1000:
+                    r["c"] *= 1.001
+    tp.candles["4h"] = {}                          # force a full refetch, as after a restart
+    t["now"] = start + H4 + SETTLE_S
+    tp.step()
+    rev = _rows(folder, "candle_revised")
+    assert len(rev) == 3 and all(abs(r["bps"] - 10.0) < 1e-6 for r in rev)
+
+
+def test_fill_prices_cross_inside_the_book_at_mid():
+    px = fill_prices({"a": 2.0, "b": -1.0}, vwap=101.0, mid=100.0)       # net +1 goes to the market
+    assert px == {"a": pytest.approx(100.5), "b": 100.0}
+    cash = -(2.0 * px["a"]) + 1.0 * px["b"]
+    assert cash == pytest.approx(-1.0 * 101.0)                            # book cash = -net x vwap
+    assert fill_prices({"a": 1.0, "b": -1.0}, vwap=100.0, mid=100.0) == {"a": 100.0, "b": 100.0}
+    assert fill_prices({"a": 1.0, "b": 3.0}, vwap=101.0, mid=100.0) == {"a": 101.0, "b": 101.0}
+
+
 def test_paper_waits_for_the_closed_candle_then_gives_up(rig):
     tp, fake, t, mem, folder = rig
     fake.drop_prev_bar = True
-    t["now"] += 30
+    t["now"] += SETTLE_S
     tp.step()
     assert tp.state["books"]["1d"]["last_bar"] is None
     t["now"] += 1800
@@ -294,26 +419,26 @@ def test_paper_waits_for_the_closed_candle_then_gives_up(rig):
 def test_paper_pauses_while_memory_is_low(rig):
     tp, fake, t, mem, folder = rig
     mem["mb"] = 650.0
-    t["now"] += 30
+    t["now"] += SETTLE_S
     tp.step()
     assert not fake.calls and _rows(folder, "mem_pause")
     mem["mb"] = 900.0
     t["now"] += 300
     tp.step()
     assert tp.state["mem_pause_s"] == pytest.approx(300) and tp.state["books"]["1d"]["last_bar"] is not None
-    assert _rows(folder, "fill")[0]["delay_s"] == 330.0
+    assert _rows(folder, "fill")[0]["delay_s"] == SETTLE_S + 300.0
 
 
 def test_weekly_report(rig):
     tp, fake, t, mem, folder = rig
-    t["now"] += 30
+    t["now"] += SETTLE_S
     tp.step()
     t["now"] += 3600
     tp.step()
     bands = {"binance_1d": {"bands": {"1": {"ret_pct": {"5": -4.0, "50": 0.0, "95": 6.0}, "mdd_pct": {"5": -6.0, "50": -1.0, "95": 0.0}}}},
              "binance_4h": {"bands": {"1": {"ret_pct": {"5": -4.0, "50": 0.0, "95": 6.0}, "mdd_pct": {"5": -6.0, "50": -1.0, "95": 0.0}}}}}
     text = build(folder, bands, now=t["now"])
-    assert "## Books" in text and "| 1d |" in text and "| 4h |" in text and "inside" in text
+    assert "## Books" in text and "| 1d |" in text and "| 4h |" in text and "inside" in text and "-0.00" not in text
     bp = folder / "bands.json"
     bp.write_text(json.dumps(bands))
     out = write_report(folder, bp, now=t["now"])

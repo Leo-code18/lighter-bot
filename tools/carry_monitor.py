@@ -4,8 +4,9 @@ account, no orders. Manual setup steps: docs/carry-setup.md.
 
     .venv\\Scripts\\python.exe tools\\carry_monitor.py            one pass: fetch, write the status files, print them
     .venv\\Scripts\\pythonw.exe tools\\carry_monitor.py --loop    hourly at HH:05 UTC (Explorer: lbot-carry-monitor.lnk)
-    .venv\\Scripts\\python.exe tools\\carry_monitor.py --accept   take the venues' current collateral parameters as the
-                                                                 new baseline (after you have read the change)
+    .venv\\Scripts\\python.exe tools\\carry_monitor.py --accept [lighter|extended]   take the current collateral
+                                                                 parameters (of one venue, default both) as the new
+                                                                 baseline, after you have read the change
 
 Funding (hourly records, last 30 days): Lighter BTC and ETH perps (`fundings`: `rate` is percent per hour, direction
 long = longs pay) and Extended BTC-USD and ETH-USD (`info/<market>/funding`: `f` is a fraction per hour, positive = longs
@@ -128,7 +129,8 @@ def diff(base, cur, path="") -> list[str]:
     return [] if base == cur else [f"{path}: {base} -> {cur}"]
 
 
-def run_pass(http_l, http_e, folder: Path, now: int | None = None, accept: bool = False) -> dict:
+def run_pass(http_l, http_e, folder: Path, now: int | None = None, accept: str | None = None) -> dict:
+    """One pass. accept: None, "all", "lighter" or "extended" (re-baseline that venue's collateral parameters)."""
     now = int(now or time.time())
     folder.mkdir(parents=True, exist_ok=True)
     legs, warns, coll = {}, [], {}
@@ -156,9 +158,16 @@ def run_pass(http_l, http_e, folder: Path, now: int | None = None, accept: bool 
             warns.append(f"{venue} collateral parameters: no answer ({str(e)[:80]})")
     bpath = folder / "baseline.json"
     base = json.loads(bpath.read_text()) if bpath.exists() else {}
-    for venue, params in coll.items():
-        if accept or venue not in base:
-            base[venue] = {"params": params, "since": now}
+    notes = []
+    for venue in ("lighter", "extended"):
+        wanted = accept in ("all", venue)
+        if venue not in coll:
+            if wanted:
+                warns.append(f"{venue}: NOT accepted (no answer); run --accept {venue} again")
+            continue
+        if wanted or venue not in base:
+            notes.append(f"{venue} baseline {'accepted' if wanted else 'set (first answer)'}")
+            base[venue] = {"params": coll[venue], "since": now}
     bpath.write_text(json.dumps(base, indent=1))
     alerts = []
     for name, leg in legs.items():
@@ -178,8 +187,8 @@ def run_pass(http_l, http_e, folder: Path, now: int | None = None, accept: bool 
     elif warns:
         line = f"WARN {stamp}: " + "; ".join(warns)
     else:
-        line = f"OK {stamp}: 7-day carry %/yr {c7}; collateral unchanged"
-    status = {"t": now, "line": line, "alerts": alerts, "warnings": warns, "legs": legs, "collateral": coll,
+        line = f"OK {stamp}: 7-day carry %/yr {c7}; collateral " + ("; ".join(notes) if notes else "unchanged")
+    status = {"t": now, "line": line, "alerts": alerts, "warnings": warns, "notes": notes, "legs": legs, "collateral": coll,
               "baseline_since": {v: b["since"] for v, b in base.items()}}
     (folder / "status.json").write_text(json.dumps(status, indent=1))
     (folder / "status.txt").write_text(render(status), encoding="utf-8")
@@ -206,13 +215,38 @@ def render(st: dict) -> str:
             L.append(f"- {v} {a}: " + ", ".join(f"{k}={p[k]}" for k in p))
     for w in st["warnings"]:
         L.append(f"- warning: {w}")
+    for n in st.get("notes") or []:
+        L.append(f"- note: {n}")
     return "\n".join(L) + "\n"
+
+
+def mark_stale(folder: Path, reason: str, now: float | None = None) -> None:
+    """A skipped or failed pass: line 1 becomes a WARN that names the reason and keeps the last good line; the last
+    table stays below it (status.json gets the same note, history.jsonl a row)."""
+    now = now or time.time()
+    stamp = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    try:
+        st = json.loads((folder / "status.json").read_text())
+    except (OSError, ValueError):
+        st = None
+    prev = (st or {}).get("line", "no earlier pass")
+    prev = prev.split(" | last good: ", 1)[-1] if prev.startswith("WARN") and "last good: " in prev else prev
+    line = f"WARN {stamp}: {reason} | last good: {prev}"
+    if st is not None:
+        st["line"], st["stale_since"] = line, st.get("stale_since") or now
+        (folder / "status.json").write_text(json.dumps(st, indent=1))
+        (folder / "status.txt").write_text(render(st), encoding="utf-8")
+    else:
+        (folder / "status.txt").write_text(line + "\n", encoding="utf-8")
+    with open(folder / "history.jsonl", "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"t": int(now), "line": line[:300], "skipped": reason}) + "\n")
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--loop", action="store_true", help="hourly at HH:05 UTC until a STOP file appears in --folder")
-    ap.add_argument("--accept", action="store_true", help="take the current collateral parameters as the baseline")
+    ap.add_argument("--accept", nargs="?", const="all", choices=("all", "lighter", "extended"),
+                    help="take the current collateral parameters (one venue or all) as the baseline")
     ap.add_argument("--folder", default=str(OUT))
     a = ap.parse_args()
     folder = Path(a.folder)
@@ -232,14 +266,15 @@ def main() -> int:
         if now >= next_at:
             mb = avail_mb()
             if mb is not None and mb < MIN_AVAIL_MB:
+                mark_stale(folder, f"pass skipped: free memory {mb:.0f} MB < {MIN_AVAIL_MB} MB (retry in 5 min)")
                 next_at = now + 300
             else:
                 try:
                     run_pass(hl, he, folder)
-                except Exception as e:  # noqa: BLE001 - keep the monitor alive; the next pass retries
-                    (folder / "status.txt").write_text(f"WARN {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC: pass failed: "
-                                                       f"{str(e)[:200]}\n", encoding="utf-8")
-                next_at = (int(now // HOUR) + 1) * HOUR + 300
+                    next_at = (int(now // HOUR) + 1) * HOUR + 300
+                except Exception as e:  # noqa: BLE001 - keep the monitor alive; retry in 5 min
+                    mark_stale(folder, f"pass failed: {str(e)[:200]}")
+                    next_at = now + 300
         time.sleep(30)
     return 0
 

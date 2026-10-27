@@ -255,8 +255,8 @@ def parity() -> int:
             ref_by_t = dict(zip(L.to_ms(ref.index).tolist(), ref.values.tolist()))
             common = [i for i, t in enumerate(index) if t in ref_by_t]
             diff = max(abs(mine[i] / ref_by_t[index[i]] - 1.0) if ref_by_t[index[i]] > 0 else abs(mine[i]) for i in common)
-            wdiff = max(abs(Wp[a][i] - float(W[a].iloc[W.index.get_loc(pd.Timestamp(index[i], unit="ms"))]))
-                        for a in T.ASSETS for i in common[::7])
+            Wr = W.reindex(pd.to_datetime(index, unit="ms")).fillna(0.0)  # every bar, every asset
+            wdiff = max(abs(Wp[a][i] - float(Wr[a].iloc[i])) for a in T.ASSETS for i in common)
             worst = max(worst, diff)
             rows.append((menu, T.variant_name(kind, p), len(common), len(ref), diff, wdiff, mine[-1], float(ref.iloc[-1])))
     print("| menu | variant | bars compared | research bars | max rel. equity diff | max weight diff | port final $ | research final $ |")

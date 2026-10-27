@@ -89,7 +89,7 @@ def test_collateral_change_alerts_until_accepted(tmp_path):
     assert any("extended collateral changed: BTCSPOT riskFactors" in a for a in st["alerts"])
     st = CM.run_pass(FakeLighter(eth_ltv="0.7000"), FakeExtended(haircut="0.2"), tmp_path, now=NOW + 7200)
     assert st["alerts"]                                                  # sticky until --accept
-    st = CM.run_pass(FakeLighter(eth_ltv="0.7000"), FakeExtended(haircut="0.2"), tmp_path, now=NOW + 7200, accept=True)
+    st = CM.run_pass(FakeLighter(eth_ltv="0.7000"), FakeExtended(haircut="0.2"), tmp_path, now=NOW + 7200, accept="all")
     assert not st["alerts"] and st["line"].startswith("OK")
 
 
@@ -101,3 +101,32 @@ def test_a_venue_down_is_a_warning_and_keeps_the_baseline(tmp_path):
     assert st["line"].startswith("WARN") and "extended" in st["line"]
     assert "extended" in json.loads((tmp_path / "baseline.json").read_text())
     assert len((tmp_path / "history.jsonl").read_text().splitlines()) == 2
+
+
+def test_first_answer_after_an_outage_sets_the_baseline_visibly(tmp_path):
+    ext = FakeExtended()
+    ext.fail = True
+    CM.run_pass(FakeLighter(), ext, tmp_path, now=NOW)
+    assert "extended" not in json.loads((tmp_path / "baseline.json").read_text())
+    st = CM.run_pass(FakeLighter(), FakeExtended(), tmp_path, now=NOW + 3600)
+    assert st["line"].startswith("OK") and "extended baseline set (first answer)" in st["line"]
+
+
+def test_accept_one_venue_and_say_so_when_it_is_down(tmp_path):
+    CM.run_pass(FakeLighter(), FakeExtended(), tmp_path, now=NOW)
+    ext = FakeExtended(haircut="0.2")
+    st = CM.run_pass(FakeLighter(eth_ltv="0.7000"), ext, tmp_path, now=NOW + 3600, accept="lighter")
+    assert not any(a.startswith("lighter") for a in st["alerts"]) and any(a.startswith("extended") for a in st["alerts"])
+    ext.fail = True
+    st = CM.run_pass(FakeLighter(eth_ltv="0.7000"), ext, tmp_path, now=NOW + 7200, accept="extended")
+    assert any("extended: NOT accepted" in w for w in st["warnings"])
+
+
+def test_a_skipped_pass_keeps_the_last_table(tmp_path):
+    st = CM.run_pass(FakeLighter(), FakeExtended(), tmp_path, now=NOW)
+    CM.mark_stale(tmp_path, "pass skipped: free memory 600 MB < 700 MB", now=NOW + 3600)
+    CM.mark_stale(tmp_path, "pass failed: boom", now=NOW + 3900)
+    lines = (tmp_path / "status.txt").read_text().splitlines()
+    assert lines[0].startswith("WARN") and "pass failed: boom" in lines[0] and lines[0].endswith("last good: " + st["line"])
+    assert any("lighter ETH" in x for x in lines[1:])                      # the table is still there
+    assert json.loads((tmp_path / "status.json").read_text())["stale_since"] == NOW + 3600

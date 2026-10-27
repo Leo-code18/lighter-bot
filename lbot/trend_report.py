@@ -37,7 +37,20 @@ def _rows(folder: Path):
 
 
 def _f(x, n=2):
-    return "n/a" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x:,.{n}f}"
+    if x is None or (isinstance(x, float) and math.isnan(x)):
+        return "n/a"
+    return f"{0.0 if round(x, n) == 0 else x:,.{n}f}"  # no "-0.00"
+
+
+def daily_close_mdd(eq_rows: list[dict], menu: str, capital0: float) -> float:
+    """Max drawdown (%) of the book's equity at each UTC day's last snapshot, from the start capital: the same
+    sampling as the backtest band (daily closes), so the two compare like for like."""
+    days: dict[str, float] = {}
+    for r in eq_rows:
+        v = (r.get("books") or {}).get(menu)
+        if v:
+            days[datetime.fromtimestamp(r["t"], timezone.utc).strftime("%Y-%m-%d")] = v["equity"]
+    return 100 * T.max_drawdown([capital0] + list(days.values()))
 
 
 def band_for(bands: dict, menu: str, weeks: float) -> tuple[int, dict | None]:
@@ -84,14 +97,15 @@ def build(folder: Path, bands: dict, now: float | None = None) -> str:
              f"Started {datetime.fromtimestamp(started, timezone.utc):%Y-%m-%d %H:%M} UTC, {weeks:.1f} weeks ago. "
              f"Memory pauses {st.get('mem_pause_s', 0) / 60:.0f} min; step errors {len(errors)}; stale or missed bars {len(stale)}.\n")
     L.append("## Books\n")
-    L.append("| book | start $ | equity $ | return % | max DD % | DD now % | funding $ | slippage vs mid $ | fills | traded $ | "
-             "fills under the venue minimum | expected h-week return % (p5 / p50 / p95) | expected DD % (p50 / p5) | verdict |")
+    L.append("| book | start $ | equity $ | return % | max DD %, daily closes (hourly marks) | DD now % | funding $ | "
+             "slippage vs mid $ | fills | traded $ | fills under the venue minimum | expected h-week return % (p5 / p50 / p95) | "
+             "expected DD % (p50 / p5) | verdict |")
     L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for m, b in st["books"].items():
         e = last_eq.get(m, {})
         eq = e.get("equity", b["capital0"])
         ret = 100 * (eq / b["capital0"] - 1.0)
-        mdd = 100 * b["mdd"]
+        mdd = daily_close_mdd(eq_rows, m, b["capital0"])
         h, band = band_for(bands, m, weeks)
         if band:
             r, d = band["ret_pct"], band["mdd_pct"]
@@ -99,12 +113,14 @@ def build(folder: Path, bands: dict, now: float | None = None) -> str:
             exp_d = f"{_q(d, 50)} / {_q(d, 5)}"
         else:
             exp_r = exp_d = "n/a"
-        L.append(f"| {m} | {_f(b['capital0'], 0)} | {_f(eq)} | {_f(ret)} | {_f(mdd)} | {_f(100 * e.get('dd', 0.0))} | "
+        L.append(f"| {m} | {_f(b['capital0'], 0)} | {_f(eq)} | {_f(ret)} | {_f(mdd)} ({_f(100 * b['mdd'])}) | "
+                 f"{_f(100 * e.get('dd', 0.0))} | "
                  f"{_f(-b['funding_paid'])} | {_f(-b['slip_paid_mid'])} | {b['fills']} | {_f(b['traded_usd'], 0)} | "
                  f"{b['below_min']} | {exp_r} | {exp_d} | {verdict(ret, mdd, band)} |")
     L.append("\nFunding and slippage are shown as P&L (negative = paid). Return includes both. The band is from the "
              "backtest on Binance prices since 2022 with the research's slippage estimate; the paper books trade Lighter "
-             "prices with real book-walk fills.\n")
+             "prices with real book-walk fills. h = weeks since the start, rounded (1 to 12). The verdict uses the "
+             "daily-close drawdown, as the band does.\n")
     # weekly equity
     L.append("## Week by week\n")
     weekly: dict[str, dict[str, float]] = {}

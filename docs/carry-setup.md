@@ -113,7 +113,7 @@ The steps are the same, with these differences:
 ```
 .venv\Scripts\python.exe tools\carry_monitor.py            one pass, prints the status
 explorer.exe lbot-carry-monitor.lnk                         hourly at HH:05 UTC (running since 27 Oct)
-.venv\Scripts\python.exe tools\carry_monitor.py --accept   accept changed collateral parameters as the new baseline
+.venv\Scripts\python.exe tools\carry_monitor.py --accept [lighter|extended]   accept changed collateral parameters
 ```
 
 **Output.** Line 1 of `logs/carry/status.txt` is the alert line:
@@ -125,7 +125,10 @@ explorer.exe lbot-carry-monitor.lnk                         hourly at HH:05 UTC 
   - The alert stays until you run `--accept`.
 - **WARN** when a venue did not answer, its last funding record is older than 3 h, or it is missing more than 5% of
   the week's hourly records.
-- **OK** otherwise.
+- **WARN** when a pass was skipped (free memory under 700 MB) or failed. The line names the reason and ends with the
+  last good line. The last table stays below it.
+- **OK** otherwise. When a venue's baseline is first set, for example after it was down at the first pass, the OK
+  line says so.
 
 `status.json` has the same content. `history.jsonl` keeps one row per hour.
 
