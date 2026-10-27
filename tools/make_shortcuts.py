@@ -3,6 +3,8 @@
     lbot-paper.lnk     pythonw run_bot.py --mode paper [--hours N]
     lbot-testnet.lnk   pythonw run_bot.py --mode testnet
     lbot-live.lnk      pythonw run_bot.py --mode live        (harmless until config.yaml says `live: true`)
+    lbot-trend-paper.lnk    pythonw run_trend.py --weeks N           (--trend-weeks N; trend paper books)
+    lbot-carry-monitor.lnk  pythonw tools/carry_monitor.py --loop    (--carry; read-only funding monitor)
 
 Usage:  .venv\\Scripts\\python.exe tools\\make_shortcuts.py [--paper-hours 2.5]
 Then start one through Explorer:  explorer.exe lbot-paper.lnk   (or double-click it).
@@ -37,7 +39,18 @@ def main() -> int:
     ap.add_argument("--paper-config", default=None, help="extra paper shortcut lbot-paper-<stem>.lnk for this config")
     ap.add_argument("--testnet-config", default=None,
                     help="extra testnet shortcut lbot-testnet-<stem>.lnk for this config (e.g. TxFlow testnet)")
+    ap.add_argument("--trend-weeks", type=float, default=None, help="only lbot-trend-paper.lnk (run_trend.py)")
+    ap.add_argument("--carry", action="store_true", help="only lbot-carry-monitor.lnk (tools/carry_monitor.py --loop)")
     a = ap.parse_args()
+    if a.trend_weeks or a.carry:
+        jobs = []
+        if a.trend_weeks:
+            jobs.append(("lbot-trend-paper", f'"{ROOT / "run_trend.py"}" --weeks {a.trend_weeks}'))
+        if a.carry:
+            jobs.append(("lbot-carry-monitor", f'"{ROOT / "tools" / "carry_monitor.py"}" --loop'))
+        for name, args in jobs:
+            print("created", make(name, args))
+        return 0
     run = str(ROOT / "run_bot.py")
     paper = f'"{run}" --mode paper' + (f" --hours {a.paper_hours}" if a.paper_hours else "")
     jobs = [("lbot-paper", paper), ("lbot-testnet", f'"{run}" --mode testnet'), ("lbot-live", f'"{run}" --mode live')]
