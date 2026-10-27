@@ -109,6 +109,24 @@ def test_a_held_market_is_only_resized_up_into_free_room(tmp_path):
     assert again["SOL"].usd == pytest.approx(plans["SOL"].usd)      # never churned down while it pays
 
 
+def test_a_held_market_is_resized_up_only_while_its_carry_clears_the_entry_bar(tmp_path):
+    """Paper 28 Oct: the daily rebalance grew an activity-floor $200 SOL position to its full weight at a carry
+    under the entry bar (0.00074 %/h). The extra notional is a new entry: it needs the bar."""
+    clock = Clock()
+    cfg = make_cfg(tmp_path, profile="default")
+    pl = Planner(cfg)
+    clock.advance(30 * H)
+    plans = {s: MarketPlan() for s in cfg["markets"]}
+    plans["SOL"] = MarketPlan(1, 200.0, 2.0, clock() - 25 * H)        # held, past the min hold, small
+    fb = fb_with(clock, {"BTC": 0.0, "ETH": 0.0, "SOL": 0.0005})       # held, not exiting, under the bar
+    new, reasons, _ = pl.plan(plans, fb, 1300.0, clock(), None, MIDS)
+    assert new["SOL"].dir == 1 and new["SOL"].usd == pytest.approx(200.0)
+    assert not any("resize" in r for r in reasons)
+    fb2 = fb_with(clock, {"BTC": 0.0, "ETH": 0.0, "SOL": 0.002})       # clears the bar: grows into free room
+    new, reasons, _ = pl.plan(plans, fb2, 1300.0, clock(), None, MIDS)
+    assert new["SOL"].usd == pytest.approx(0.6 * 1300.0) and any("SOL:resize" in r for r in reasons)
+
+
 def test_weights_are_clamped_and_sum_to_one():
     w = clamp_weights({"BTC": 0.0, "ETH": 1.0, "SOL": 10.0}, 0.15, 0.6)
     assert sum(w.values()) == pytest.approx(1.0)

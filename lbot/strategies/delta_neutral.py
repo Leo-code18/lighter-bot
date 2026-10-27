@@ -312,7 +312,8 @@ class Planner:
               more than leaving; confirmed for carry.flip_confirm_h and past the min hold. If the other direction
               then pays, a later plan enters it (a flip is an exit + an entry, each justified on its own)
       size    eligible markets share dn.notional_usd by net carry (alloc.min/max_weight among the eligible);
-              a held market is only resized UP into free room, never churned down while it still pays
+              a held market is only resized UP into free room, never churned down while it still pays; a
+              resize up is an entry for the extra notional, so it needs the entry bar too (paper 28 Oct)
     """
 
     def __init__(self, cfg: dict):
@@ -428,7 +429,11 @@ class Planner:
                     held += want
                     reasons.append(f"{s}:enter->{'L' if dirs[s] > 0 else 'S'}${want:.0f}")
                 continue
-            if p.dir and due and not hold_only and now - p.changed_at >= self.turn["min_hold_h"] * 3600:
+            # a resize up pays a new entry on the extra notional: only while the held carry clears the entry bar
+            # (the daily rebalance grew an activity-floor $200 SOL to $1,410 at a carry under it; paper 28 Oct)
+            pays = self.net_rate((fb.carry(s) or 0.0) * p.dir) - float(self.carry_p.get("entry_margin_pct_h")
+                                                                      or 0.0) >= 0
+            if p.dir and pays and due and not hold_only and now - p.changed_at >= self.turn["min_hold_h"] * 3600:
                 room = max(total_usd - held, 0.0)
                 want = min(total_usd * w[s], p.usd + room, max(cap_usd.get(s, math.inf), p.usd))
                 if want - p.usd >= self.alloc["rebalance_min_usd"]:       # only UP, into free room
