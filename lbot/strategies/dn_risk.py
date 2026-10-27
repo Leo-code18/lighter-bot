@@ -105,7 +105,9 @@ class LegRisk(RiskManager):
         bad = g if entry else [r for r in g if r in ("book-not-ready", "book-crossed", "book-stale")]
         if bad:
             raise self._veto(f"guard:{bad[0]}")
-        busy = [o for o in v.live_orders(op.symbol) if o.tif == "ioc" and o.tag in ("entry", "exit")]
+        old = self.clock() - float(self.dn["hedge"]["stale_s"])     # an IOC older than that is lost (audit 9, N8)
+        busy = [o for o in v.live_orders(op.symbol) if o.tif == "ioc" and o.tag in ("entry", "exit")
+                and o.created >= old]
         busy += [a for a in batch or [] if isinstance(a.op, Place) and a.op.symbol == op.symbol and a.op.tif == "ioc"
                  and a.op.tag in ("entry", "exit")]
         if busy:

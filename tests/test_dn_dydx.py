@@ -256,6 +256,7 @@ def test_the_level_exit_runs_on_the_fast_ema_and_the_shortfall_budget(tmp_path, 
 async def test_the_controller_sums_the_shortfall_while_below_the_level(tmp_path, clock):
     cfg = taker_cfg(tmp_path, carry={"directions": [-1], "exit_below_pct_h": 0.0021, "flip_confirm_h": 48.0,
                                      "exit_shortfall_pct": 0.5})
+    cfg["dn"]["plan_every_s"] = 3600.0                                 # an hour between plans counts in full
     ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, cfg, carry=0.001)     # short primary pays 0.001 %/h
     for s in ctl.markets:
         ctl.plans[s] = MarketPlan(-1, 0.0, 0.0, clock() - 100 * H)
@@ -357,3 +358,80 @@ async def test_a_taker_fill_in_a_wide_book_is_not_a_legging_breach(tmp_path, clo
     clock.advance(0.25)
     await ctl._legging_guard("BTC", clock())
     assert ctl.ledger.forced_flattens == 1
+
+
+# ------------------------------------------------------------------------------------------------ audit 9
+
+def test_an_indexer_error_reply_makes_the_feed_reconnect(clock):
+    """N2: an `error` reply (no id) was dropped silently; it now raises, and the run loop reconnects."""
+    f = DydxFeed(DYDX_ENVS["dydx"], XMR, clock=clock)
+    with pytest.raises(ConnectionError, match="already subscribed"):
+        f.handle({"type": "error", "message": "Invalid subscribe message: already subscribed", "connection_id": "x"})
+
+
+def test_a_crossed_snapshot_drops_the_side_with_fewer_crossing_levels(clock):
+    """N5: on a tie (one snapshot) the side with fewer crossing levels goes, not always the asks."""
+    f = DydxFeed(DYDX_ENVS["dydx"], XMR, clock=clock, cross_hold_s=0.0)
+    f.handle({"type": "subscribed", "channel": "v4_orderbook", "id": "XMR-USD",
+              "contents": {"bids": [{"price": "601.00", "size": "1"}, {"price": "599.00", "size": "1"}],
+                           "asks": [{"price": "600.00", "size": "1"}, {"price": "600.50", "size": "1"},
+                                    {"price": "602.00", "size": "1"}]}})
+    bk = f.books["XMR"]
+    assert bk.best_bid == pytest.approx(599.00) and bk.best_ask == pytest.approx(600.00) and f.uncrossed == 1
+
+
+async def test_the_legging_reference_is_the_mid_at_the_fill(tmp_path, clock):
+    """N4: the mid read at the first guard tick could already include part of an adverse move; the fill's own mid
+    is used when the venue gave one."""
+    from lbot.orders import Fill
+    cfg = taker_cfg(tmp_path)
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, cfg, carry=-0.004)
+    f = Fill("BTC", True, 80000.0, 0.005, clock(), 1, maker=False, mid=80400.0)
+    tx_ex.book.apply(f)
+    ctl.on_fill(ctl.tx, f)
+    txf.set("BTC", 80113.0, 80913.0)                                   # mid already 14 bps up at the first tick
+    await ctl._legging_guard("BTC", clock())
+    assert ctl.naked_ref["BTC"] == pytest.approx(80400.0)
+    txf.set("BTC", 80241.0, 81041.0)                                   # mid 30 bps from the fill's mid in all
+    clock.advance(0.25)
+    await ctl._legging_guard("BTC", clock())
+    assert ctl.ledger.forced_flattens == 1
+
+
+async def test_the_level_exit_clock_survives_a_restart_and_never_catches_up(tmp_path, clock):
+    """N6: _below_since and the shortfall are saved with the plans; a gap between plans adds at most 2 plan steps."""
+    cfg = taker_cfg(tmp_path, carry={"exit_below_pct_h": 0.0021, "flip_confirm_h": 48.0, "exit_shortfall_pct": 0.5})
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, cfg, carry=0.001)
+    for s in ctl.markets:
+        ctl.plans[s] = MarketPlan(-1, 0.0, 0.0, clock() - 100 * H)
+    ctl._plan(clock())
+    since = ctl._below_since["BTC"]
+    clock.advance(H)                                                   # an hour with no plan (a halt): capped
+    ctl._plan(clock())
+    step_h = 2 * cfg["dn"]["plan_every_s"] / 3600.0
+    assert ctl._shortfall["BTC"][0] == pytest.approx(0.0031 * step_h, rel=0.05)
+    ctl.save_state()
+    ctl2, *_ = build_pair(tmp_path, clock, cfg, carry=0.001)
+    assert ctl2._below_since["BTC"] == pytest.approx(since)
+    assert ctl2._shortfall["BTC"][0] == pytest.approx(ctl._shortfall["BTC"][0])
+
+
+async def test_a_lost_taker_ioc_does_not_block_the_market_forever(tmp_path, clock):
+    """N8: an entry IOC the adapter never resolved stops new IOCs only until hedge.stale_s."""
+    cfg = taker_cfg(tmp_path)
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, cfg, carry=-0.004)
+    warm_basis(ctl, clock)
+    gate = ctl.tx.risk
+    first = gate.approve(_place("BTC", True, 79700.0, 0.002, 1))
+    await tx_ex.submit([first])
+    tx_ex.orders[1].active_at = 1e18                                   # never resolves
+    with pytest.raises(Exception, match="taker-in-flight"):
+        gate.approve(_place("BTC", True, 79700.0, 0.002, 2))
+    from lbot.strategies.delta_neutral import now_busy
+    assert now_busy(ctl, "BTC")
+    clock.advance(float(cfg["dn"]["hedge"]["stale_s"]) + 1)
+    txf.touch()
+    hlf.touch()
+    warm_basis(ctl, clock)
+    assert not now_busy(ctl, "BTC")
+    assert gate.approve(_place("BTC", True, 79700.0, 0.002, 3)).op.tif == "ioc"

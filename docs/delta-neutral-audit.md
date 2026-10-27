@@ -193,7 +193,7 @@ the planner's direction, margin, level exit and cooldown, the paper-only gate. R
 | M1 | MED | The taker gate never applied the primary book's guards: a 100 bps, crossed or 100 s stale dYdX book still let an IOC entry through (the post-only path vetoed it) | An entry needs every guard clear; an exit needs a book that is there, uncrossed and fresh (a wide book does not stop a reduce-only exit) |
 | M2 | MED | The 120 s REST re-sync overwrote the WebSocket mirror with an older, truncated snapshot and dropped the deltas received meanwhile: ghost top-of-book levels up to 55 bps, up to 28.5 s, ~15% of the time (live A/B) | No REST book at all. Every `resync_s` (300 s) the feed unsubscribes and resubscribes `v4_orderbook`: the snapshot arrives in order on the same socket and replaces the mirror atomically. Live A/B, 6 min, resubscribing every 45 s vs a pure-WS mirror: every top-of-book difference lasted 0.3 s or less (two sockets' delivery timing), and the REST top matched each mirror 17-18 times of 23 |
 | M3 | MED | "At most half the depth" summed every level inside the 40 bps limit: one slice could take 12x the touch, 27.6 bps through it | A slice takes at most `taker_depth_frac` of the size quoted within `taker_touch_bps` (5) of the touch; slices on one market at least `taker_gap_s` (10 s in the XMR config) apart |
-| M4 | MED | The carry EMA started from the first poll (one spike set it), and the level exit ran on the 84 h EMA: 199 h to leave a vanished premium, 99 h and $10.5 per $1,000 a leg when dYdX paid longs 0.01 %/h | `carry.seed_h` starts both EMAs from settled hourly history (dYdX `historicalFunding`, Lighter `/api/v1/fundings`; 336 h in the XMR config, journaled `carry-seed`). Optional `carry.exit_tau_h` (a faster EMA for the level) and `carry.exit_shortfall_pct` (leave once the carry given up under the level, summed over the hours, reaches a budget: paying exits in hours). The exit-variant backtest (README 6b) picked the budget at 0.096% on the slow EMA (free in normal times, out 11-20 h sooner in a collapse); a faster EMA cost $11 a month, so `exit_tau_h` stays off |
+| M4 | MED | The carry EMA started from the first poll (one spike set it), and the level exit ran on the 84 h EMA: 199 h to leave a vanished premium, 99 h and $10.5 per $1,000 a leg when dYdX paid longs 0.01 %/h | `carry.seed_h` starts both EMAs from settled hourly history (dYdX `historicalFunding`, Lighter `/api/v1/fundings`; 336 h in the XMR config, journaled `carry-seed`). Optional `carry.exit_tau_h` (a faster EMA for the level) and `carry.exit_shortfall_pct` (leave once the carry given up under the level, summed over the hours, reaches a budget: paying exits sooner). The exit-variant backtest (README 6b) picked the budget at 0.096% on the slow EMA (free in normal times, out 11-20 h sooner in a collapse); a faster EMA cost $11 a month, so `exit_tau_h` stays off |
 | L1 | LOW | Uncross dropped the whole side not just updated, deleting good levels when the update was the transient one | A crossed book is held `cross_hold_s` (2 s, the gate refuses a taker order meanwhile); then the crossing level updated least recently goes, whichever side |
 | L2 | LOW | One IOC per market was enforced only by the controller | The gate refuses a second entry/exit IOC while one is live or in the same batch |
 | L3 | LOW | `entry.mode: taker` and Lighter mainnet/testnet hedges validated on a TxFlow pair; the dYdX reference placeholder dropped the core's "no reference symbols" check for every pair | Both refused unless the primary is dYdX; the placeholder applies to dYdX pairs only |
@@ -213,3 +213,28 @@ limit 0.01 s after every slice. No unwind followed (the hedge IOC was in flight)
 set the 300 s entry cooldown. Fix: in taker mode the guard measures from the mid the fill left (how far the market
 moved while naked). Test `test_a_taker_fill_in_a_wide_book_is_not_a_legging_breach`, mutation-checked (fails on the
 old reference).
+
+---
+
+# Audit 9 (fresh-context Sonnet, read-only, commits a160db1 + b606066, 27 Oct 2026): FAIL on one config value, fixed
+
+Audit 8 re-verified with its repros: M1, M2, M3, L1-L5d FIXED; M4 PARTLY (the seed is right; the exit is faster when
+dYdX charges the short: 47 h / $14.3 at -0.03 %/h, was 72 h / $21.9; a premium that only vanishes still takes about
+199 h, as backtested). M2 live: 27 resubscribe cycles, no errors or stray snapshots; the resubscribed mirror differed
+from two pure-WS mirrors by at most 0.46 s. b606066 fixes the legging trip; a real 30 bps move still flattens.
+Suites 524 / 525 passed; all 21 `config.dn-*.yaml` validate. Fixes (tests `test_dn_dydx.py`, audit 9 section):
+
+| # | Sev | Finding | Fix |
+|---|---|---|---|
+| N1 | MED | `book_stale_s: 900` in the XMR config left the stale-book guard and the loss-halt trust check almost inert: a 100 s old or frozen mirror still traded | `book_stale_s: 30`, `feed_silent_s: 20`. Live, 5 min: dYdX and Lighter XMR books update at p50 0.1 s, p99 0.3-0.9 s, max 1.2 s |
+| N2 | LOW | An indexer `error` reply was dropped silently; a failed resubscribe send killed its task silently | An error reply raises and the feed reconnects; a failed send closes the socket (reconnect) |
+| N3 | LOW | "Paying exits in hours" overstated the budget on the 84 h EMA (47-89 h) | Docs and comments say "sooner" (about 2 days instead of 3 at -0.03 %/h) |
+| N4 | LOW | The legging reference was the mid at the first guard tick, which can already include part of a move | The mid at the fill (`Fill.mid`, within 5 s), else the mid now; mutation-checked |
+| N5 | LOW | Crossed-book state survived a reconnect; a crossed snapshot always dropped asks on a tie | Cleared on reconnect; a tie drops the side with fewer crossing levels |
+| N6 | LOW | `_below_since` / shortfall not persisted (a restart postponed the exit); a gap between plans was added in full | Saved and restored with the plans; one plan adds at most 2 x `plan_every_s` |
+| N7 | LOW | Paper `eat_s` 30 s vs the 10 s `taker_gap_s` | Kept on purpose: nobody measured how fast dYdX quotes refill, so paper assumes the slower refill (later slices fill partly or deeper: conservative) |
+| N8 | LOW | `taker-in-flight` (gate and controller) had no stale escape | An IOC older than `hedge.stale_s` no longer blocks |
+| N9 | LOW | Module docstring still listed the REST re-sync | Removed |
+
+Not changed: a crossed book with no further message for that market stays crossed until one arrives or the 300 s
+resubscribe (XMR sees about 87 book messages a second); the gate refuses taker orders on it meanwhile.

@@ -3,7 +3,6 @@
 Nothing here signs or sends an order: there is no dYdX order adapter yet, so a dYdX leg can only run in paper (the
 gate refuses testnet/live; dn_config.check_pair_gate). Endpoints (all public, no account):
   REST  {indexer}/perpetualMarkets?ticker=X     specs, oracle price, IMF/MMF, nextFundingRate (fraction per HOUR)
-        {indexer}/orderbooks/perpetualMarket/X  full book (re-sync)
         {indexer}/historicalFunding/X           settled hourly funding (fraction per hour, + = longs pay)
   WS    {ws}  channels v4_orderbook (snapshot: [{price,size}], deltas: [[price,size]], size 0 removes) and
         v4_trades (side = the TAKER's side)
@@ -196,7 +195,11 @@ class DydxFeed:
         while bk.bids and bk.asks and max(bk.bids) >= min(bk.asks):
             self.uncrossed += 1
             bb, ba = max(bk.bids), min(bk.asks)
-            if lt.get(("bids", bb), 0) < lt.get(("asks", ba), 0):
+            tb, ta = lt.get(("bids", bb), 0), lt.get(("asks", ba), 0)
+            if tb == ta:                                 # a crossed snapshot: drop the side with fewer crossing levels
+                tb = sum(1 for p in bk.bids if p >= ba)
+                ta = sum(1 for p in bk.asks if p <= bb)
+            if tb < ta:
                 bk.bids.pop(bb)
                 lt.pop(("bids", bb), None)
             else:
@@ -208,6 +211,8 @@ class DydxFeed:
     def handle(self, msg: dict) -> None:
         now = self.clock()
         self.last_msg = now
+        if msg.get("type") == "error":                   # e.g. a refused (re)subscribe: start over (audit 9, N2)
+            raise ConnectionError(f"dYdX indexer error: {str(msg.get('message'))[:200]}")
         sym = self.by_ticker.get(msg.get("id", ""))
         if sym is None:
             return
@@ -273,9 +278,14 @@ class DydxFeed:
         """Every resync_s: unsubscribe + subscribe v4_orderbook; the snapshot that follows replaces the mirror."""
         while not self._stop:
             await asyncio.sleep(self.resync_s)
-            for s in self.specs:
-                for typ in ("unsubscribe", "subscribe"):
-                    await ws.send(json.dumps({"type": typ, "channel": "v4_orderbook", "id": ticker(s)}))
+            try:
+                for s in self.specs:
+                    for typ in ("unsubscribe", "subscribe"):
+                        await ws.send(json.dumps({"type": typ, "channel": "v4_orderbook", "id": ticker(s)}))
+            except Exception as e:  # noqa: BLE001 - a failed send: close, so the run loop reconnects (audit 9, N2)
+                log.warning("dYdX resubscribe failed (%r); reconnecting", e)
+                await ws.close()
+                return
             self.resubscribes += 1
 
     async def run(self) -> None:
@@ -305,6 +315,9 @@ class DydxFeed:
                 self.connected = False
                 for b in self.books.values():
                     b.reset()
+                for lt in self._lt.values():
+                    lt.clear()
+                self._crossed_since.clear()                  # a new connection starts uncrossed (audit 9, N5)
             if self._stop:
                 break
             self.reconnects += 1

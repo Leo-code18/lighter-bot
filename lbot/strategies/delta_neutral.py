@@ -71,8 +71,11 @@ HARD_BLOCKERS = {"txflow-down", "hedge-down", "legging-cooldown", "exiting", "ho
 
 
 def now_busy(ctl, sym: str) -> bool:
-    """A primary-leg IOC of ours is still on the adapter's books (taker mode sends one at a time)."""
-    return any(o.tif == "ioc" and o.tag in ("entry", "exit") for o in ctl.tx.exchange.live_orders(sym))
+    """A primary-leg IOC of ours is still on the adapter's books (taker mode sends one at a time); one older than
+    hedge.stale_s is the adapter's problem, not a reason to stop forever (audit 9, N8)."""
+    old = ctl.clock() - float(ctl.d["hedge"]["stale_s"])
+    return any(o.tif == "ioc" and o.tag in ("entry", "exit") and o.created >= old
+               for o in ctl.tx.exchange.live_orders(sym))
 
 
 def sgn(x: float) -> int:
@@ -666,6 +669,7 @@ class PairController:
         self._below_since: dict[str, float | None] = {}   # held carry below carry.exit_below_pct_h since
         self._shortfall: dict[str, tuple[float, float]] = {}  # sym -> (carry given up under the level, %·h; at)
         self._last_take: dict[str, float] = {}           # sym -> last taker IOC sent (entry.taker_gap_s)
+        self._fill_mid: dict[str, tuple[float, float]] = {}   # sym -> (mid at the last primary fill, when)
         self._loss_seen: float | None = None             # pair loss past the limit since (dn.loss_confirm_s)
         self._basis_wait: dict[tuple[str, int], float] = {}   # (sym, order sign) -> waiting for a timed basis since
         self.hedge_fail: dict[str, tuple[int, float]] = {}   # sym -> (venue refusals in a row, retry not before)
@@ -751,6 +755,10 @@ class PairController:
             self.activity_at = float(d.get("activity_at", -1e18))
             self.fb.restore(d.get("funding") or {})
             self._act_last = {k: (str(v[0]), float(v[1])) for k, v in (d.get("act_last") or {}).items()}
+            # the level exit's clock and shortfall survive a restart, which used to postpone the exit (audit 9, N6)
+            self._below_since = {k: float(v) for k, v in (d.get("below_since") or {}).items() if v and k in self.plans}
+            self._shortfall = {k: (float(v[0]), self.clock()) for k, v in (d.get("shortfall") or {}).items()
+                               if k in self._below_since}
             self.why.update({k: str(v) for k, v in (d.get("why") or {}).items() if k in self.why})
             self._restored_down = {k: float(v) for k, v in (d.get("down_since") or {}).items()
                                    if v and self.clock() - float(v) < 2 * 3600}   # older: stale (audit-3 L2)
@@ -784,6 +792,7 @@ class PairController:
                                        "hold_only": self.hold_only, "taker_day": self.taker_day,
                                        "activity_at": self.activity_at, "funding": self.fb.dump(),
                                        "act_last": self._act_last, "why": self.why,
+                                       "below_since": self._below_since, "shortfall": self._shortfall,
                                        "ledger": self.ledger.as_dict()}),
                            encoding="utf-8")
             for i in range(3):                           # Windows: a reader can hold the file for a moment
@@ -1120,6 +1129,8 @@ class PairController:
         if f.maker and f.mid:                            # the spread a maker fill earned against the mid
             L.maker_edge_usd += f.size * ((f.mid - f.price) if not f.is_ask else (f.price - f.mid))
         if leg is self.tx:
+            if f.mid:
+                self._fill_mid[f.symbol] = (f.mid, now)   # the legging guard's reference in taker mode
             L.tx_volume += notional
             L.tx_fees += f.fee_usd
             L.tx_fills += 1
@@ -1803,7 +1814,8 @@ class PairController:
             p, c = self.plans[s], self.fb.carry_exit(s)
             if below is not None and p.dir and c is not None and c * p.dir < float(below):
                 acc, at = self._shortfall.get(s, (0.0, now)) if self._below_since.get(s) else (0.0, now)
-                self._shortfall[s] = (acc + (float(below) - c * p.dir) * max(0.0, now - at) / 3600.0, now)
+                dt = min(max(0.0, now - at), 2.0 * float(self.d["plan_every_s"]))   # no catch-up after a gap (N6)
+                self._shortfall[s] = (acc + (float(below) - c * p.dir) * dt / 3600.0, now)
                 self._below_since[s] = self._below_since.get(s) or now
             else:
                 self._below_since[s] = None
@@ -2092,8 +2104,11 @@ class PairController:
             # a maker fill is at the touch: measure from it. A taker fill crossed the spread, so its price sits half
             # a spread from the mid (20-25 bps on dYdX XMR) and read as "adverse" at once: measure from the mid
             # the fill left, i.e. how far the market moved while naked (paper run 27 Oct)
+            # (the mid at the fill itself when the venue gave one, else the mid now; audit 9, N4)
             taker = self.d["entry"].get("mode") == "taker"
-            self.naked_ref[sym] = mid if taker else (self.unhedged_vwap(sym, sgn(net_units)) or mid)
+            fm = self._fill_mid.get(sym)
+            at_fill = fm[0] if fm and now - fm[1] < 5.0 else mid
+            self.naked_ref[sym] = at_fill if taker else (self.unhedged_vwap(sym, sgn(net_units)) or mid)
             return
         age = now - self.naked_since[sym]
         ref = self.naked_ref[sym] or mid

@@ -47,5 +47,6 @@ dn:
     basis_band_bps: 500
   hedge: {mode: taker, slip_bps: 10, max_spread_bps: 20}
   mmr: {primary: 0.10, hedge: 0.06}
-  outage: {feed_silent_s: 120, book_stale_s: 900}   # the feed reconnects after 2 x feed_silent_s of silence
+  outage: {feed_silent_s: 20, book_stale_s: 30}     # live 27 Oct (5 min): both XMR books update at least every
+                                                     # 1.2 s; the dYdX feed reconnects after 60 s of silence
   budget: {weekly_cost_usd: 10}

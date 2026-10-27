@@ -96,7 +96,7 @@ DN_DEFAULTS: dict = {
                                           # flip_confirm_h hours (the premium collapsed), past the min hold
             "exit_tau_h": None,    # set: time that level on a faster EMA of the carry (None: the tau_h one)
             "exit_shortfall_pct": None,   # set: leave sooner once the carry given up under the level, summed
-                                          # over the hours below it (%), reaches this (paying exits in hours)
+                                          # over the hours below it (%), reaches this (paying exits sooner)
             "seed_h": 0,           # > 0: start the carry EMAs from this many hours of settled funding history
                                    # (dYdX primary + Lighter hedge only) instead of the first poll
             "entry_confirm_h": 6.0,   # the carry's sign must have held this long before an entry ...
