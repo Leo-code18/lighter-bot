@@ -63,6 +63,6 @@ $19-26 in forgone carry and fees under every rule.
 |---|---|
 | dYdX public feed (books, trades, funding) and paper fills | built (`lbot/dydx.py`, tests `tests/test_dn_dydx.py`) |
 | Full-history backtest + walk-forward + stress + exit timing | done (section 3; `tools/xmr_backtest.py`) |
-| Live paper run, at least 14 days | `dn-paper-xmr.lnk` (1.5x, with the audit-8 fixes; the first 2x run of 27 Oct 13:29 was stopped before it entered) |
+| Live paper run, at least 14 days | `dn-paper-xmr.lnk` (1.5x) on 9cb2960 from ~21:27 SGT 27 Oct to ~21:27 SGT 10 Nov; entered 1.68 XMR ($997 a leg) for $1.41. Earlier starts (2x at 13:29, 1.5x at 15:36 and 15:55) were stopped for fixes |
 | dYdX testnet order adapter (signing) | not built: keys from Jenson only, after the paper verdict |
-| Independent audit | audit 8: FAIL (4 MED, no HIGH), all fixed (`docs/delta-neutral-audit.md`); re-audit next |
+| Independent audit | audit 8 FAIL (4 MED) and audit 9 FAIL (1 MED: stale-book limit) fixed; **audit 10 PASS** (45c3701; `docs/delta-neutral-audit.md`) |
