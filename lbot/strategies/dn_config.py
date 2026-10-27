@@ -94,6 +94,11 @@ DN_DEFAULTS: dict = {
             "entry_margin_pct_h": 0.0,    # an entry also needs this much carry above the round-trip bar
             "exit_below_pct_h": None,     # set: also leave once the held carry has stayed below this for
                                           # flip_confirm_h hours (the premium collapsed), past the min hold
+            "exit_tau_h": None,    # set: time that level on a faster EMA of the carry (None: the tau_h one)
+            "exit_shortfall_pct": None,   # set: leave sooner once the carry given up under the level, summed
+                                          # over the hours below it (%), reaches this (paying exits in hours)
+            "seed_h": 0,           # > 0: start the carry EMAs from this many hours of settled funding history
+                                   # (dYdX primary + Lighter hedge only) instead of the first poll
             "entry_confirm_h": 6.0,   # the carry's sign must have held this long before an entry ...
             "flip_confirm_h": 4.0,    # ... and before an exit
             "reentry_cooldown_h": 12.0,   # a market just left is not re-entered for this long
@@ -114,7 +119,9 @@ DN_DEFAULTS: dict = {
             "mode": "maker",       # maker: post-only at the touch (TxFlow) | taker: IOCs within taker_slip_bps of the
                                    # touch, sized to the depth there (dYdX: maker fills are unsupported on its books)
             "taker_slip_bps": 40.0,
-            "taker_depth_frac": 0.5,   # a taker slice takes at most this share of the depth within its limit
+            "taker_depth_frac": 0.5,   # a taker slice takes at most this share of the size quoted ...
+            "taker_touch_bps": 5.0,    # ... within this of the touch (the quotes that set the premium)
+            "taker_gap_s": 0.0,    # least time between two taker slices on one market (the quotes refill)
             "reprice_ticks": 2,    # follow the touch when it moved this many ticks away
             "min_rest_s": 3.0,     # least time between two modifies of the resting order
             "basis_tau_s": 3600.0,    # EMA of TxFlow mid / hedge mid
@@ -300,8 +307,9 @@ def _core_view(cfg: dict) -> dict:
     c = copy.deepcopy(cfg)
     c["risk"].update({"leverage_cap": 1.0, "max_gross_usd": c["capital_usd"], "max_inventory_usd": c["capital_usd"],
                       "min_liq_distance_pct": 0.0})
-    for m in c["markets"]:                           # the core wants a quoting reference per market; the pair has none
-        c["ref"]["symbols"].setdefault(m, {"hyperliquid": m})
+    if c["dn"].get("primary_env") in DYDX_ENVS:      # the core wants a quoting reference per market; a dYdX pair
+        for m in c["markets"]:                       # has none (a TxFlow pair keeps the core check; audit 8, L3)
+            c["ref"]["symbols"].setdefault(m, {"hyperliquid": m})
     return c
 
 
@@ -327,8 +335,24 @@ def validate_dn(cfg: dict) -> None:
         raise core.ConfigError("dn.carry.directions must be a non-empty subset of [1, -1]")
     if d["entry"].get("mode", "maker") not in ("maker", "taker"):
         raise core.ConfigError("dn.entry.mode must be maker | taker")
+    if d["entry"].get("mode") == "taker" and pe is None:
+        raise core.ConfigError("dn.entry.mode taker is for a dYdX primary leg only (TxFlow entries rest as makers)")
+    if pe is None and d["hedge_env"] in ("mainnet", "testnet"):
+        raise core.ConfigError("a TxFlow primary hedges on Lighter-RH (rh | rh_testnet) or Hyperliquid; Lighter "
+                               "mainnet/testnet hedges are for a dYdX primary")
     if not (0 < float(d["entry"]["taker_slip_bps"]) <= 200 and 0 < float(d["entry"]["taker_depth_frac"]) <= 1):
         raise core.ConfigError("dn.entry.taker_slip_bps must be in (0, 200], taker_depth_frac in (0, 1]")
+    if not (0 < float(d["entry"]["taker_touch_bps"]) <= float(d["entry"]["taker_slip_bps"])
+            and 0 <= float(d["entry"]["taker_gap_s"]) <= 600):
+        raise core.ConfigError("dn.entry.taker_touch_bps must be in (0, taker_slip_bps], taker_gap_s in [0, 600]")
+    cp = d["carry"]
+    if cp.get("exit_tau_h") is not None and not 0 < float(cp["exit_tau_h"]) <= float(cp["tau_h"]):
+        raise core.ConfigError("dn.carry.exit_tau_h must be in (0, tau_h] (or null: the tau_h EMA)")
+    if cp.get("exit_shortfall_pct") is not None and (cp.get("exit_below_pct_h") is None
+                                                     or not float(cp["exit_shortfall_pct"]) > 0):
+        raise core.ConfigError("dn.carry.exit_shortfall_pct must be > 0 and needs exit_below_pct_h")
+    if not 0 <= float(cp.get("seed_h") or 0) <= 24 * 60:
+        raise core.ConfigError("dn.carry.seed_h must be in [0, 1440]")
     for leg in ("txflow", "hedge"):
         lev = d["leverage"].get(leg) if leg == "hedge" else d["leverage"].get("primary", d["leverage"].get("txflow"))
         if lev is None or not 1.0 <= float(lev) <= 50.0:

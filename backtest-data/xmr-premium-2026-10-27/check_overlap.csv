@@ -1,0 +1,4 @@
+venue,research_rows,fetched_rows,common_hours,differing_hours(>1e-9),max_abs_diff,research_first,research_last
+dydx,4442,20276,4442,0,0.00e+00,2026-04-24 16:00,2026-10-26 17:00
+lighter,4434,9929,4434,0,0.00e+00,2026-04-24 17:00,2026-10-26 16:00
+hl,4442,6838,4442,0,0.00e+00,2026-04-24 16:00,2026-10-26 17:00

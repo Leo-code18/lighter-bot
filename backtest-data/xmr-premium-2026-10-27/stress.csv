@@ -1,0 +1,16 @@
+variant,lighter: WF OOS net $,lighter: WF $/month,lighter: WF net w/o top-3 $,lighter: WF trades,lighter: WF liq,lighter: hold-90 p50 $,lighter: hold-90 p10 $,lighter: hold-90 %pos,lighter: hold-90 liq starts,hl: WF OOS net $,hl: WF $/month,hl: WF net w/o top-3 $,hl: WF trades,hl: WF liq,hl: hold-90 p50 $,hl: hold-90 p10 $,hl: hold-90 %pos,hl: hold-90 liq starts
+"base (2x, $1,000, slippage x1, 45-min transfer)",365,34.3,137,14,0,129,31,100,0,166,25.9,-18,9,0,72,20,100,0
+slippage x2,286,26.9,76,14,0,124,26,100,0,145,22.7,-50,7,0,68,15,99,0
+slippage x4,146,13.7,-30,13,0,110,15,97,0,125,19.5,-24,4,0,58,5,95,0
+entry delayed 1 h,363,34.1,135,14,0,129,31,100,0,165,25.7,-19,9,0,72,20,100,0
+entry delayed 6 h,344,32.3,131,13,0,129,31,100,0,161,25.1,-19,9,0,73,20,100,0
+entry delayed 24 h,292,27.5,84,15,0,129,31,100,0,139,21.8,-26,10,0,72,20,100,0
+transfer delay 12 h (wick marking),365,34.3,137,14,0,124,28,99,17,168,26.2,-18,9,0,72,20,99,1
+no top-ups at all,366,34.4,138,14,0,75,18,94,154,171,26.7,-17,9,0,61,22,98,57
+leverage 1.5x,365,34.3,137,14,0,133,33,100,0,170,26.5,-17,9,0,73,22,100,0
+leverage 3x,358,33.7,131,14,0,109,26,98,6,160,25.0,-20,9,0,66,14,98,2
+auto-deleverage on,325,30.6,56,11,0,92,12,94,0,115,17.9,-13,8,0,64,-3,87,0
+venue wick add-on 1.5% on both legs,364,34.2,137,14,0,125,31,100,0,166,25.9,-18,9,0,72,20,99,0
+venue wick add-on 3% on both legs,364,34.2,137,14,0,121,31,100,0,166,25.9,-18,9,0,72,19,99,0
+dYdX funding = rolling 30-day median,0,0.0,0,0,0,-66,-98,0,11,0,0.0,0,0,0,-74,-95,0,0
+"notional $1,500 per leg",548,51.5,205,14,0,198,47,100,0,251,39.2,-27,9,0,109,32,100,0

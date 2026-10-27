@@ -9,8 +9,9 @@ gate refuses testnet/live; dn_config.check_pair_gate). Endpoints (all public, no
         v4_trades (side = the TAKER's side)
 
 dYdX's indexer book is a mirror of the chain's matching engine and can briefly show crossed or stale levels; the
-feed uncrosses by dropping the levels on the side that was not just updated, and re-reads the full book from REST
-every `resync_s`. Funding on dYdX has no interest floor and is set by the premium of its own (often thin) book.
+feed holds a crossed book briefly, then drops the crossing levels updated least recently, and resubscribes the book
+every `resync_s` for a fresh snapshot (see DydxFeed). Funding on dYdX has no interest floor and is set by the
+premium of its own (often thin) book.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Callable
 
@@ -62,6 +64,10 @@ def ticker(sym: str) -> str:
     return f"{sym}-USD"
 
 
+def _iso_s(s: str) -> float:
+    return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+
+
 def _dec(s: str) -> int:
     """Decimal places of a step string ('0.01' -> 2, '1' -> 0)."""
     d = Decimal(str(s)).normalize()
@@ -88,8 +94,28 @@ class DydxRest:
             r.raise_for_status()
             return await r.json(content_type=None)
 
-    async def markets(self) -> dict:
-        return (await self.get("/perpetualMarkets")).get("markets", {})
+    async def markets(self, sym: str | None = None) -> dict:
+        return (await self.get("/perpetualMarkets", {"ticker": ticker(sym)} if sym else None)).get("markets", {})
+
+    async def funding_history(self, sym: str, since: float) -> dict[int, float]:
+        """Settled hourly funding since `since` (unix s): {hour (unix s): PERCENT per hour, + = longs pay}.
+        The indexer returns 100 rows a page, newest first; paged back with effectiveBeforeOrAt."""
+        out: dict[int, float] = {}
+        before = None
+        for _ in range(60):
+            p: dict = {"limit": 100}
+            if before:
+                p["effectiveBeforeOrAt"] = before
+            rows = (await self.get(f"/historicalFunding/{ticker(sym)}", p)).get("historicalFunding") or []
+            if not rows:
+                break
+            ts = [_iso_s(x["effectiveAt"]) for x in rows]
+            for t, x in zip(ts, rows):
+                out[int(round(t / 3600.0)) * 3600] = float(x["rate"]) * 100.0
+            if min(ts) <= since or len(rows) < 100:
+                break
+            before = datetime.fromtimestamp(min(ts) - 0.001, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        return {t: v for t, v in sorted(out.items()) if t >= since}
 
 
 async def load_specs_dydx(rest: DydxRest, symbols: list[str]) -> tuple[dict[str, MarketSpec], dict[str, dict]]:
@@ -111,23 +137,39 @@ async def load_specs_dydx(rest: DydxRest, symbols: list[str]) -> tuple[dict[str,
 
 
 class DydxFeed:
-    """Same surface as LighterFeed: books, specs, stats, connected, last_msg, on_trades, on_book, ready(), run()."""
+    """Same surface as LighterFeed: books, specs, stats, connected, last_msg, on_trades, on_book, ready(), run().
+
+    The mirror is the WebSocket's alone (audit 8, M2: a REST re-read every 2 min replaced it with an older,
+    truncated snapshot and dropped the deltas received meanwhile; ghost levels stayed up to 28 s). Every
+    `resync_s` the feed unsubscribes and resubscribes v4_orderbook: the new snapshot arrives on the same socket,
+    in order, so it replaces the mirror atomically (catches deltas the indexer itself dropped). A crossed mirror
+    is held `cross_hold_s` (the next message usually clears it; the gate refuses a taker order meanwhile), then
+    the crossing levels updated LEAST recently are dropped (audit 8, L1: dropping the side not just updated
+    deleted good levels when the update was the transient one). `oracle` holds the last polled oracle price
+    (dYdX margins on it, not on the book)."""
 
     def __init__(self, env: DydxEnv, specs: dict[str, MarketSpec], clock: Callable[[], float] = time.time,
-                 resync_s: float = 120.0):
+                 resync_s: float = 300.0, idle_s: float = 300.0, cross_hold_s: float = 2.0):
         self.env = env
         self.specs = specs
         self.clock = clock
         self.resync_s = resync_s
+        self.idle_s = idle_s            # no message for this long on an open socket: reconnect (>= feed_silent_s)
+        self.cross_hold_s = cross_hold_s
         self.books = {s: Book(sp) for s, sp in specs.items()}
         self.stats: dict[str, dict] = {}
+        self.oracle: dict[str, tuple[float, float]] = {}      # sym -> (oracle price, polled at)
         self.connected = False
         self.last_msg = 0.0
         self.reconnects = 0
         self.uncrossed = 0
+        self.resubscribes = 0
         self.on_trades: list[Callable[[str, list[Trade]], None]] = []
         self.on_book: list[Callable[[str], None]] = []
         self._seen: dict[str, set[str]] = {s: set() for s in specs}
+        self._lt: dict[str, dict[tuple[str, int], int]] = {s: {} for s in specs}   # level -> seq of last update
+        self._seq = 0
+        self._crossed_since: dict[str, float] = {}
         self._tid = 0
         self._stop = False
         self.by_ticker = {ticker(s): s for s in specs}
@@ -142,16 +184,26 @@ class DydxFeed:
                 out.append({"price": r[0], "size": r[1]})
         return out
 
-    def _uncross(self, bk: Book, updated: str) -> None:
-        """A crossed mirror: the side NOT just updated holds stale levels; drop them."""
+    def _uncross(self, sym: str, now: float) -> None:
+        """Crossed for cross_hold_s: drop the crossing level updated least recently (a tie drops the ask)."""
+        bk, lt = self.books[sym], self._lt[sym]
         bk._refresh()
+        if not (bk.bids and bk.asks and max(bk.bids) >= min(bk.asks)):
+            self._crossed_since.pop(sym, None)
+            return
+        if now - self._crossed_since.setdefault(sym, now) < self.cross_hold_s:
+            return
         while bk.bids and bk.asks and max(bk.bids) >= min(bk.asks):
             self.uncrossed += 1
-            if updated == "bids":
-                bk.asks.pop(min(bk.asks))
+            bb, ba = max(bk.bids), min(bk.asks)
+            if lt.get(("bids", bb), 0) < lt.get(("asks", ba), 0):
+                bk.bids.pop(bb)
+                lt.pop(("bids", bb), None)
             else:
-                bk.bids.pop(max(bk.bids))
+                bk.asks.pop(ba)
+                lt.pop(("asks", ba), None)
             bk._dirty = True
+        self._crossed_since.pop(sym, None)
 
     def handle(self, msg: dict) -> None:
         now = self.clock()
@@ -161,15 +213,28 @@ class DydxFeed:
             return
         ch, t, c = msg.get("channel"), msg.get("type"), msg.get("contents") or {}
         if ch == "v4_orderbook":
-            bk = self.books[sym]
+            bk, lt = self.books[sym], self._lt[sym]
             if t == "subscribed":
                 bk.snapshot({"bids": self._levels(c.get("bids")), "asks": self._levels(c.get("asks")), "nonce": 1}, now)
+                self._seq += 1
+                lt.clear()
+                lt.update({("bids", p): self._seq for p in bk.bids})
+                lt.update({("asks", p): self._seq for p in bk.asks})
             elif t == "channel_data" and bk.nonce is not None:
+                self._seq += 1
                 for side in ("bids", "asks"):
-                    if c.get(side):
-                        bk._merge(getattr(bk, side), self._levels(c[side]))
-                        self._uncross(bk, side)
+                    rows = self._levels(c.get(side))
+                    if rows:
+                        bk._merge(getattr(bk, side), rows)
+                        for r in rows:
+                            k = (side, bk.spec.px_i(r["price"]))
+                            if bk.spec.sz_i(r["size"]) > 0:
+                                lt[k] = self._seq
+                            else:
+                                lt.pop(k, None)
                 bk.updated = now
+            # "unsubscribed" (a resync): the mirror stays until the new snapshot replaces it
+            self._uncross(sym, now)
             for cb in self.on_book:
                 cb(sym)
         elif ch == "v4_trades":
@@ -187,6 +252,7 @@ class DydxFeed:
             if len(seen) > 5000:
                 for old in list(seen)[:2500]:
                     seen.discard(old)
+            self._uncross(sym, now)
             if t == "channel_data" and fresh:            # the subscribe snapshot is history
                 for cb in self.on_trades:
                     cb(sym, fresh)
@@ -203,54 +269,49 @@ class DydxFeed:
         return False
 
     # ------------------------------------------------------------------ loops
-    async def _resync(self, rest: DydxRest) -> None:
-        """Every resync_s: the full book from REST replaces the mirror (catches dropped deltas); market stats too."""
+    async def _resubscribe(self, ws) -> None:
+        """Every resync_s: unsubscribe + subscribe v4_orderbook; the snapshot that follows replaces the mirror."""
         while not self._stop:
             await asyncio.sleep(self.resync_s)
-            try:
-                for s in self.specs:
-                    ob = await rest.get(f"/orderbooks/perpetualMarket/{ticker(s)}")
-                    self.books[s].snapshot({"bids": self._levels(ob.get("bids")), "asks": self._levels(ob.get("asks")),
-                                            "nonce": 1}, self.clock())
-                    self._uncross(self.books[s], "asks")
-            except asyncio.CancelledError:
-                raise
-            except Exception as e:  # noqa: BLE001
-                log.warning("dYdX book re-sync failed: %r", e)
+            for s in self.specs:
+                for typ in ("unsubscribe", "subscribe"):
+                    await ws.send(json.dumps({"type": typ, "channel": "v4_orderbook", "id": ticker(s)}))
+            self.resubscribes += 1
 
     async def run(self) -> None:
         backoff = 1.0
-        async with DydxRest(self.env) as rest:
-            rs = asyncio.create_task(self._resync(rest))
+        while not self._stop:
+            t_conn = time.monotonic()
+            rs = None
             try:
-                while not self._stop:
-                    try:
-                        async with websockets.connect(self.env.ws, max_size=None, ping_interval=20, proxy=None) as ws:
-                            self.connected = True
-                            backoff = 1.0
-                            for b in self.books.values():
-                                b.reset()
-                            for s in self.specs:
-                                for chan in ("v4_orderbook", "v4_trades"):
-                                    await ws.send(json.dumps({"type": "subscribe", "channel": chan, "id": ticker(s)}))
-                            while not self._stop:
-                                raw = await asyncio.wait_for(ws.recv(), timeout=30.0)
-                                self.handle(json.loads(raw))
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as e:  # noqa: BLE001 - any failure means reconnect
-                        log.warning("dYdX ws down (%r); reconnect in %.0fs", e, backoff)
-                    finally:
-                        self.connected = False
-                        for b in self.books.values():
-                            b.reset()
-                    if self._stop:
-                        break
-                    self.reconnects += 1
-                    await asyncio.sleep(backoff)
-                    backoff = min(backoff * 2, 30.0)
+                async with websockets.connect(self.env.ws, max_size=None, ping_interval=20, proxy=None) as ws:
+                    self.connected = True
+                    for b in self.books.values():
+                        b.reset()
+                    for s in self.specs:
+                        for chan in ("v4_orderbook", "v4_trades"):
+                            await ws.send(json.dumps({"type": "subscribe", "channel": chan, "id": ticker(s)}))
+                    rs = asyncio.create_task(self._resubscribe(ws))
+                    while not self._stop:
+                        raw = await asyncio.wait_for(ws.recv(), timeout=self.idle_s)
+                        self.handle(json.loads(raw))
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - any failure means reconnect
+                log.warning("dYdX ws down (%r); reconnect in %.0fs", e, backoff)
             finally:
-                rs.cancel()
+                if rs is not None:
+                    rs.cancel()
+                self.connected = False
+                for b in self.books.values():
+                    b.reset()
+            if self._stop:
+                break
+            self.reconnects += 1
+            if time.monotonic() - t_conn > 60.0:        # only a connection that lived resets the back-off (L4)
+                backoff = 1.0
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 30.0)
 
     def stop(self) -> None:
         self._stop = True

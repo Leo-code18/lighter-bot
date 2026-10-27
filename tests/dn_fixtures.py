@@ -113,7 +113,7 @@ def build_pair(tmp_path: Path, clock: Clock, cfg: dict | None = None, carry: flo
     hl_risk = LegRisk(dncfg.leg_risk_params(cfg, HEDGE), hl_cap, HS, root, leg=HEDGE, dn=cfg["dn"], clock=clock)
     pair = RiskManager(dncfg.leg_risk_params(cfg), cap + hl_cap, TX_SPECS, root,
                        day_store=DayStore(root / "state" / "day.json"), clock=clock)
-    fb = FundingBook(cfg["dn"]["carry"]["tau_h"], clock)
+    fb = FundingBook(cfg["dn"]["carry"]["tau_h"], clock, cfg["dn"]["carry"].get("exit_tau_h"))
     for s in TX_SPECS:
         fb.update(TX, s, -carry / 2)
         fb.update(HEDGE, s, carry / 2)

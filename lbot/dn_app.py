@@ -36,6 +36,7 @@ from .envs import EnvError, get_env
 from .hyperliquid import HlFeed, HlRest, get_hl_env, load_specs_hl
 from .journal import Journal
 from .marketdata import LighterFeed, Rest, load_specs
+from .orders import Fill, LiveOrder
 from .paper import PaperExchange
 from .ratelimit import SlidingWindow
 from .risk import DayStore, RiskManager
@@ -54,21 +55,80 @@ WALLET_KEY = re.compile(r"^(PRIVATE_?KEY|PK)$|(ETH|EVM|L1|WALLET|MASTER|OWNER|AC
 
 class DnPaperExchange(PaperExchange):
     """PaperExchange with a maintenance margin per market (Lighter-RH: 1.2% BTC/ETH, 2.4% SOL), so the paper
-    liquidation distance matches the venue's cross-margin rule: (equity - sum mmr_i x notional_i) / notional."""
+    liquidation distance matches the venue's cross-margin rule: (equity - sum mmr_i x notional_i) / notional.
 
-    def __init__(self, *a, mmr_by_sym: dict[str, float], **kw):
+    eat_s > 0: an IOC's fills leave the mirrored levels they took short by that size for eat_s seconds, so the
+    next slice cannot take the same quotes again (the real book would show them gone; the mirror never shows our
+    own fills; audit 8, L5a). 0 keeps the core paper fill (the TxFlow pair runs)."""
+
+    def __init__(self, *a, mmr_by_sym: dict[str, float], eat_s: float = 0.0, **kw):
         super().__init__(*a, mmr=max(mmr_by_sym.values()), **kw)
         self.mmr_by_sym = mmr_by_sym
+        self.eat_s = eat_s
+        self._eaten: dict[str, dict[tuple[bool, int], tuple[float, float]]] = {}   # sym -> (ask side, px) -> (u, at)
+
+    def _liq_marks(self) -> dict[str, float]:
+        return self.marks()
 
     def liq_distance_pct(self, sym: str) -> float | None:
-        marks = self.marks()
-        mark, pos, eq = marks.get(sym), self.book.size(sym), self.equity()
-        if not pos or not mark or eq is None:
+        marks = self._liq_marks()
+        mark, pos = marks.get(sym), self.book.size(sym)
+        eq = self.capital + self.book.net_pnl(marks)
+        if not pos or not mark:
             return None
         mm = sum(abs(p.size) * marks.get(s, 0.0) * self.mmr_by_sym.get(s, self.mmr) for s, p in self.book.pos.items())
         return max(0.0, min(100.0, (eq - mm) / (abs(pos) * mark) * 100.0))
 
+    def _activate_ioc(self, o: LiveOrder, now: float) -> None:
+        if not self.eat_s:
+            return super()._activate_ioc(o, now)
+        sp, bk = self.specs[o.symbol], self.feed.books[o.symbol]
+        eaten = self._eaten.setdefault(o.symbol, {})
+        for k in [k for k, (_, at) in eaten.items() if now - at > self.eat_s]:
+            del eaten[k]
+        left, got, cost = o.size, 0.0, 0.0
+        if bk.ready:
+            levels = sorted(bk.bids.items(), reverse=True) if o.is_ask else sorted(bk.asks.items())
+            for p, sz in levels:
+                px = sp.px_f(p)
+                if left <= sp.step / 2 or (px < o.price - 1e-12 if o.is_ask else px > o.price + 1e-12):
+                    break
+                k = (not o.is_ask, p)                            # the side taken: asks for a buy
+                done = eaten.get(k, (0.0, now))[0]
+                take = min(left, sp.sz_f(sz) - done)
+                if take <= 0:
+                    continue
+                eaten[k] = (done + take, now)
+                got += take
+                cost += take * px
+                left -= take
+        del self.orders[o.cid]
+        if got > 0:
+            f = Fill(o.symbol, o.is_ask, cost / got, sp.floor_sz(got) or got, now, o.cid,
+                     fee_usd=cost * self.taker_fee_bps / 1e4, maker=False, mid=bk.mid)
+            self.book.apply(f)
+            self.fills.append(f)
+            if self.on_fill:
+                self.on_fill(f)
+        if self.on_order_event:
+            self.on_order_event("ioc-done", o, f"filled {got:.6f} of {o.size:.6f}")
 
+
+class DydxPaperExchange(DnPaperExchange):
+    """dYdX margins on its oracle price, not on its book (which carries the premium): the paper liquidation
+    distance takes, per position, the worse of the book mid and the last polled oracle (a short: the higher;
+    audit 8, L5b). Equity and P&L stay on the book mid, where the position would be closed."""
+
+    def _liq_marks(self) -> dict[str, float]:
+        marks = self.marks()
+        for s, ps in self.book.pos.items():
+            o = getattr(self.feed, "oracle", {}).get(s)
+            if o and s in marks and ps.size and self.clock() - o[1] < 300:
+                marks[s] = max(marks[s], o[0]) if ps.size < 0 else min(marks[s], o[0])
+        return marks
+
+
+PAPER_EAT_S = 30.0          # dYdX pair paper: how long a taken quote stays taken in the mirror (DnPaperExchange)
 TRADING_KEYS = {"LIGHTER_API_PRIVATE_KEY", "TXFLOW_AGENT_PRIVATE_KEY", "HL_AGENT_PRIVATE_KEY"}
 RAW_KEY = re.compile(r"^(0x)?[0-9a-f]{64}$", re.I)
 PHRASE = re.compile(r"^([a-z]+\s+){11,}[a-z]+$")
@@ -156,7 +216,9 @@ class DnApp:
                     raise EnvError(f"dn.leverage.{leg} leaves {room:.1f}% to liquidation on {s} at full size "
                                    f"(maintenance {m * 100:.1f}%), under the entry floor "
                                    f"{dl['min_pct'] * dl['entry_headroom']:.1f}%")
-        self.tx_feed = DydxFeed(self.denv, tx_specs) if self.primary == "dydx" else TxFlowFeed(tx_env, tx_specs)
+        idle = max(60.0, 2.0 * float(cfg["dn"]["outage"]["feed_silent_s"]))    # never before the outage rule (L4)
+        self.tx_feed = (DydxFeed(self.denv, tx_specs, idle_s=idle) if self.primary == "dydx"
+                        else TxFlowFeed(tx_env, tx_specs))
         self.hl_feed = self._hedge_feed(h_specs)
         cap = cfg["capital_usd"]                        # TxFlow collateral
         hl_cap = cfg["dn"]["hedge_capital_usd"]         # hedge-venue collateral
@@ -164,8 +226,9 @@ class DnApp:
                            if self.venue == "lighter" else None)
         if mode == "paper" and self.primary == "dydx":
             lat = (self.denv.block_ms + 200) / 1000          # an order reaches dYdX's book in about one block
-            tx_ex = DnPaperExchange(self.tx_feed, tx_specs, cap, lat, lat, self.denv.maker_fee_bps,
-                                    latency_taker_s=lat, taker_fee_bps=self.denv.taker_fee_bps, mmr_by_sym=tx_mmr)
+            tx_ex = DydxPaperExchange(self.tx_feed, tx_specs, cap, lat, lat, self.denv.maker_fee_bps,
+                                      latency_taker_s=lat, taker_fee_bps=self.denv.taker_fee_bps, mmr_by_sym=tx_mmr,
+                                      eat_s=PAPER_EAT_S)
         if mode == "paper":
             if self.primary != "dydx":
                 tx_ex = PaperExchange(self.tx_feed, tx_specs, cap, (tx_env.maker_delay_ms + 100) / 1000,
@@ -200,7 +263,7 @@ class DnApp:
                 self.extra_stoppers.append(ex.stop)
                 await ex.start()
             await self._check_keys(tx_ex, tx_creds, hl_ex, h_creds)
-        self.fb = FundingBook(cfg["dn"]["carry"]["tau_h"], time.time)
+        self.fb = FundingBook(cfg["dn"]["carry"]["tau_h"], time.time, cfg["dn"]["carry"].get("exit_tau_h"))
         tx_leg = Leg(TX, tx_ex, self.tx_feed, tx_specs, tx_risk, paper=(mode == "paper"), mmr=tx_mmr,
                      venue=self.primary)
         hl_leg = Leg(HEDGE, hl_ex, self.hl_feed, h_specs, hl_risk, paper=(mode == "paper"), mmr=h_mmr,
@@ -220,7 +283,8 @@ class DnApp:
         self.journal.write("start", mode=mode, env=cfg["dn"].get("primary_env") or cfg["env"], primary=self.primary,
                            hedge_env=cfg["dn"]["hedge_env"], hedge_venue=self.venue,
                            markets=cfg["markets"], capital_txflow=cap, capital_hedge=hl_cap,
-                           leverage=cfg["dn"]["leverage"], notional=dncfg.pair_notional(cfg),
+                           leverage={"primary": dncfg.leverage(cfg, TX), "hedge": dncfg.leverage(cfg, HEDGE)},
+                           notional=dncfg.pair_notional(cfg),
                            hedge_mmr=h_mmr, hedge_mode=cfg["dn"]["hedge"]["mode"], turnover=cfg["dn"]["turnover"],
                            alloc=cfg["dn"]["alloc"]["mode"], tuning=cfg["dn"]["tuning"]["enabled"],
                            activity_weekly_usd=cfg["dn"]["activity"]["weekly_usd"], config=cfg.get("_path"),
@@ -293,7 +357,7 @@ class DnApp:
             return DnPaperExchange(self.hl_feed, specs, cap, (env.maker_delay_ms + 100) / 1000,
                                    (env.cancel_delay_ms + 100) / 1000, mk,
                                    latency_taker_s=(env.taker_delay_ms + 100) / 1000, taker_fee_bps=tk,
-                                   mmr_by_sym=mmr)
+                                   mmr_by_sym=mmr, eat_s=PAPER_EAT_S if self.primary == "dydx" else 0.0)
         mk, tk = dncfg.hedge_fees(self.cfg)
         lat = self.cfg["paper"].get("latency_hedge_ms", 300) / 1000
         return DnPaperExchange(self.hl_feed, specs, cap, lat, lat, mk, latency_taker_s=lat, taker_fee_bps=tk,
@@ -360,11 +424,13 @@ class DnApp:
                         if self.primary == "dydx":
                             from .dydx import DydxRest, ticker
                             async with DydxRest(self.denv) as dr:
-                                mk = await dr.markets()
-                            for s in ids:
-                                f = (mk.get(ticker(s)) or {}).get("nextFundingRate")
-                                if f not in (None, ""):
-                                    self.fb.update(TX, s, float(f) * 100.0)      # dYdX: a fraction per hour
+                                for s in ids:
+                                    m = (await dr.markets(s)).get(ticker(s)) or {}
+                                    if m.get("oraclePrice") not in (None, ""):
+                                        self.tx_feed.oracle[s] = (float(m["oraclePrice"]), time.time())
+                                    f = m.get("nextFundingRate")
+                                    if f not in (None, ""):
+                                        self.fb.update(TX, s, float(f) * 100.0)  # dYdX: a fraction per hour
                         for s, i in ids.items():
                             if self.primary == "dydx":
                                 break
@@ -414,6 +480,7 @@ class DnApp:
                       asyncio.create_task(self.hl_feed.run(), name="feed-hedge")]
         if not (await self.tx_feed.wait_ready(40.0) and await self.hl_feed.wait_ready(40.0)):
             raise EnvError("order books did not arrive within 40 s on both venues; check connectivity")
+        await self._seed_carry()
         self.tasks.append(asyncio.create_task(self._poll_funding(), name="funding"))
         for _ in range(100):
             if all(self.fb.carry(s) is not None for s in self.cfg["markets"]):
@@ -440,6 +507,42 @@ class DnApp:
                     break
         finally:
             await self.shutdown()
+
+    async def _seed_carry(self) -> None:
+        """dn.carry.seed_h (dYdX primary, Lighter hedge): start the carry EMAs from that many hours of settled
+        hourly funding (dYdX historicalFunding, Lighter /api/v1/fundings), so the trailing mean exists from the
+        first minute instead of from one poll (audit 8, M4). A market restored from the state file keeps its EMA.
+        Best effort: a failed read leaves the EMAs to start from the first poll, as before, and says so."""
+        h = int(float(self.cfg["dn"]["carry"].get("seed_h") or 0))
+        if not h or self.primary != "dydx" or self.venue != "lighter":
+            return
+        from .dydx import DydxRest
+        now = time.time()
+        since = (int(now // 3600) - h) * 3600
+        env = get_env(self.cfg["dn"]["hedge_env"])
+        for s in self.cfg["markets"]:
+            if self.fb.carry(s) is not None:
+                continue
+            try:
+                async with DydxRest(self.denv) as dr:
+                    dy = await dr.funding_history(s, since)
+                async with Rest(env.rest) as rest:
+                    r = await rest.get("/api/v1/fundings", {"market_id": self.hl_feed.specs[s].market_id,
+                                                            "resolution": "1h", "start_timestamp": since,
+                                                            "end_timestamp": int(now), "count_back": min(750, h + 2)})
+                li = {int(round(int(x["timestamp"]) / 3600.0)) * 3600:
+                      (1.0 if x.get("direction") == "long" else -1.0) * float(x["rate"])   # PERCENT/h magnitude
+                      for x in r.get("fundings") or []}
+                rows = [(t, li[t] - dy[t]) for t in sorted(set(dy) & set(li))]     # carry = hedge - primary
+                self.fb.seed(s, rows)
+                self.journal.write("carry-seed", sym=s, hours=len(rows), dydx_hours=len(dy), hedge_hours=len(li),
+                                   carry_ema=self.fb.carry(s), carry_exit=self.fb.carry_exit(s),
+                                   mean=sum(c for _, c in rows) / len(rows) if rows else None)
+                log.info("carry seeded for %s from %d h of settled funding: EMA %.5f %%/h", s, len(rows),
+                         self.fb.carry(s) or 0.0)
+            except Exception as e:  # noqa: BLE001 - the poll starts the EMA instead
+                self.journal.write("carry-seed-failed", sym=s, error=repr(e))
+                log.warning("carry history for %s unavailable (%r): the EMA starts from the first poll", s, e)
 
     async def _summary_loop(self) -> None:
         from .strategies.dn_report import write_summary

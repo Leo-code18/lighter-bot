@@ -79,8 +79,10 @@ class LegRisk(RiskManager):
     def _approve_taker(self, op: Place, batch: list[Approved] | None) -> Approved:
         """entry.mode taker (dYdX primary leg): the core gate takes liquidity only to reduce, so this path re-applies
         its caps to an IOC entry or exit: STOP and every halt stop an entry (an exit stays possible, reduce-only),
-        the pair's entry/exit blockers, at most taker_slip_bps (+2) through the touch and max_dev_bps from the mid,
-        max order, and for an entry the inventory, gross, leverage and liquidation-distance caps; never a self-cross."""
+        the pair's entry/exit blockers, the primary book's guards (all for an entry; missing, crossed or stale for an
+        exit), one IOC in flight per market, at most taker_slip_bps (+2) through the touch and max_dev_bps from the
+        mid, max order, and for an entry the inventory, gross, leverage and liquidation-distance caps; never a
+        self-cross."""
         v = self.view
         if self.pair is None or v is None:
             raise self._veto("no-pair")
@@ -96,6 +98,18 @@ class LegRisk(RiskManager):
              else self.pair.exit_blockers(op.symbol))
         if b:
             raise self._veto(f"pair:{b[0]}")
+        # the primary book's own guards, as the core gate applies them to every opening order: an entry needs all of
+        # them clear; an exit at least a book that is there, uncrossed and fresh (a paper IOC on a ghost level would
+        # fill at a price the venue never had; audit 8, M1)
+        g = v.guard_reasons(op.symbol)
+        bad = g if entry else [r for r in g if r in ("book-not-ready", "book-crossed", "book-stale")]
+        if bad:
+            raise self._veto(f"guard:{bad[0]}")
+        busy = [o for o in v.live_orders(op.symbol) if o.tif == "ioc" and o.tag in ("entry", "exit")]
+        busy += [a for a in batch or [] if isinstance(a.op, Place) and a.op.symbol == op.symbol and a.op.tif == "ioc"
+                 and a.op.tag in ("entry", "exit")]
+        if busy:
+            raise self._veto("taker-in-flight")          # one IOC per market at a time (audit 8, L2)
         mid, touch = v.fair(op.symbol), v.touch(op.symbol, op.is_ask)
         if not mid or not touch:
             raise self._veto("no-fair")

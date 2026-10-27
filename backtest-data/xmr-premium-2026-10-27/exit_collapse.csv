@@ -1,0 +1,25 @@
+variant,collapse,n_dates,hours_to_exit_mean,hours_to_exit_median,hours_to_exit_max,exited_within_10d,paid_funding_bleed_until_exit_usd_mean,forgone_and_fees_usd_mean,total_cost_vs_no_collapse_30d_usd_mean,total_cost_vs_no_collapse_30d_usd_max
+"1 base: SMA168 entry + exit, N=48","a: dYdX funding = Lighter's, 10 d",20,165,180,209,20,0.00,20.18,20.18,53.79
+"2 EMA tau 84 h entry + exit, N=48","a: dYdX funding = Lighter's, 10 d",20,222,172,719,16,0.16,19.48,19.64,50.96
+"3a entry SMA168, exit SMA24, N=48","a: dYdX funding = Lighter's, 10 d",20,60,66,70,20,0.00,26.20,26.20,60.71
+"3b entry SMA168, exit SMA72, N=48","a: dYdX funding = Lighter's, 10 d",20,91,98,116,20,0.00,19.84,19.84,53.12
+4a variant 1 + shortfall budget B=0.096%,"a: dYdX funding = Lighter's, 10 d",20,164,180,209,20,0.00,20.71,20.71,53.83
+4b variant 1 + shortfall budget B=0.192%,"a: dYdX funding = Lighter's, 10 d",20,165,180,209,20,0.00,20.37,20.37,53.79
+4c variant 3a (24 h) + budget B=0.096%,"a: dYdX funding = Lighter's, 10 d",20,58,66,70,20,0.00,19.39,19.39,50.35
+4d variant 3a (24 h) + budget B=0.192%,"a: dYdX funding = Lighter's, 10 d",20,60,66,70,20,0.00,22.62,22.62,58.84
+"1 base: SMA168 entry + exit, N=48","b: dYdX funding -0.01 %/h, 10 d",20,96,92,161,20,13.66,21.64,35.30,76.88
+"2 EMA tau 84 h entry + exit, N=48","b: dYdX funding -0.01 %/h, 10 d",20,83,78,144,20,12.20,22.48,34.68,77.68
+"3a entry SMA168, exit SMA24, N=48","b: dYdX funding -0.01 %/h, 10 d",20,55,50,65,20,7.97,23.78,31.75,77.97
+"3b entry SMA168, exit SMA72, N=48","b: dYdX funding -0.01 %/h, 10 d",20,72,72,100,20,10.43,19.31,29.74,78.92
+4a variant 1 + shortfall budget B=0.096%,"b: dYdX funding -0.01 %/h, 10 d",20,85,80,136,20,12.05,22.23,34.28,73.47
+4b variant 1 + shortfall budget B=0.192%,"b: dYdX funding -0.01 %/h, 10 d",20,91,91,145,20,13.03,21.85,34.89,74.64
+4c variant 3a (24 h) + budget B=0.096%,"b: dYdX funding -0.01 %/h, 10 d",20,20,20,27,20,2.74,22.47,25.21,72.44
+4d variant 3a (24 h) + budget B=0.192%,"b: dYdX funding -0.01 %/h, 10 d",20,26,27,34,20,3.71,22.90,26.60,83.01
+"1 base: SMA168 entry + exit, N=48","c: dYdX funding -0.03 %/h, 10 d",20,76,71,122,20,26.44,22.08,48.52,95.79
+"2 EMA tau 84 h entry + exit, N=48","c: dYdX funding -0.03 %/h, 10 d",20,67,61,110,20,23.33,24.81,48.14,97.55
+"3a entry SMA168, exit SMA24, N=48","c: dYdX funding -0.03 %/h, 10 d",20,52,49,61,20,18.10,22.54,40.64,83.29
+"3b entry SMA168, exit SMA72, N=48","c: dYdX funding -0.03 %/h, 10 d",20,61,58,88,20,21.02,18.36,39.38,87.76
+4a variant 1 + shortfall budget B=0.096%,"c: dYdX funding -0.03 %/h, 10 d",20,56,49,101,20,19.31,22.61,41.91,87.74
+4b variant 1 + shortfall budget B=0.192%,"c: dYdX funding -0.03 %/h, 10 d",20,66,60,110,20,23.03,22.28,45.30,90.98
+4c variant 3a (24 h) + budget B=0.096%,"c: dYdX funding -0.03 %/h, 10 d",20,14,12,21,20,4.71,19.29,24.01,67.06
+4d variant 3a (24 h) + budget B=0.192%,"c: dYdX funding -0.03 %/h, 10 d",20,18,16,24,20,6.06,21.88,27.94,78.28

@@ -85,32 +85,56 @@ class FundingBook:
     """Latest funding per venue and market, in PERCENT PER HOUR (+ = longs pay), and the carry EMA.
 
     carry(sym) = hedge funding - TxFlow funding: what a long-TxFlow / short-hedge pair earns per hour, in %.
-    The EMA is time-weighted (tau `carry.tau_h`) so poll spacing does not matter."""
+    The EMA is time-weighted (tau `carry.tau_h`) so poll spacing does not matter. An optional faster EMA
+    (`carry.exit_tau_h`) times the level exit, which on the slow one lagged by days (audit 8, M4); `seed`
+    starts both from the venues' settled hourly history instead of the first poll."""
 
-    def __init__(self, tau_h: float, clock: Callable[[], float]):
+    def __init__(self, tau_h: float, clock: Callable[[], float], fast_tau_h: float | None = None):
         self.tau = tau_h * 3600.0
+        self.fast_tau = float(fast_tau_h) * 3600.0 if fast_tau_h else None
         self.clock = clock
         self.rate: dict[tuple[str, str], tuple[float, float]] = {}      # (venue, sym) -> (pct_h, at)
         self.ema: dict[str, float] = {}
         self._ema_t: dict[str, float] = {}
+        self.fast: dict[str, float] = {}
         self.sign_since: dict[str, tuple[int, float]] = {}
+        self.seeded: dict[str, int] = {}                 # sym -> hours of history the EMAs started from
 
-    def update(self, venue: str, sym: str, pct_h: float, at: float | None = None) -> None:
-        self.rate[(venue, sym)] = (pct_h, self.clock() if at is None else at)
-        c = self.carry_now(sym)
-        if c is None:
-            return
-        now = self.clock()
+    def _step(self, sym: str, c: float, now: float) -> None:
         if sym not in self.ema:
             self.ema[sym], self._ema_t[sym] = c, now
+            self.fast[sym] = c
         else:
             dt = max(0.0, now - self._ema_t[sym])
             a = 1.0 - math.exp(-dt / self.tau) if self.tau > 0 else 1.0
             self.ema[sym] += a * (c - self.ema[sym])
+            if self.fast_tau:
+                f = 1.0 - math.exp(-dt / self.fast_tau)
+                self.fast[sym] = self.fast.get(sym, c) + f * (c - self.fast.get(sym, c))
             self._ema_t[sym] = now
         s = sgn(self.ema[sym])
         if s and self.sign_since.get(sym, (0, 0.0))[0] != s:
             self.sign_since[sym] = (s, now)
+
+    def update(self, venue: str, sym: str, pct_h: float, at: float | None = None) -> None:
+        self.rate[(venue, sym)] = (pct_h, self.clock() if at is None else at)
+        c = self.carry_now(sym)
+        if c is not None:
+            self._step(sym, c, self.clock())
+
+    def seed(self, sym: str, rows: list[tuple[float, float]]) -> None:
+        """Start the EMAs (and the sign clock) from settled hourly carry [(ts, %/h)], oldest first, so the slow
+        EMA is a trailing mean from the first minute (one spiky first poll no longer sets it; audit 8, M4). Live
+        polls continue from the last row. The venues' latest rates stay unset: funding-stale holds until a poll."""
+        if sym in self.ema or not rows:
+            return
+        for t, c in rows:
+            self._step(sym, float(c), float(t))
+        self.seeded[sym] = len(rows)
+
+    def carry_exit(self, sym: str) -> float | None:
+        """The carry the level exit is timed on: the fast EMA when carry.exit_tau_h is set, else the slow one."""
+        return self.fast.get(sym) if self.fast_tau else self.ema.get(sym)
 
     def get(self, venue: str, sym: str) -> float | None:
         r = self.rate.get((venue, sym))
@@ -128,7 +152,8 @@ class FundingBook:
         return self.ema.get(sym)
 
     def dump(self) -> dict:
-        return {"ema": self.ema, "ema_t": self._ema_t, "sign_since": {s: list(v) for s, v in self.sign_since.items()}}
+        return {"ema": self.ema, "ema_t": self._ema_t, "fast": self.fast,
+                "sign_since": {s: list(v) for s, v in self.sign_since.items()}}
 
     def restore(self, d: dict, max_age_s: float = 2 * 3600) -> None:
         """A restart keeps the carry EMA and its sign clocks (audit-4 L9) when they are recent."""
@@ -136,6 +161,7 @@ class FundingBook:
         for s, t in (d.get("ema_t") or {}).items():
             if now - float(t) < max_age_s and s in (d.get("ema") or {}):
                 self.ema[s], self._ema_t[s] = float(d["ema"][s]), float(t)
+                self.fast[s] = float((d.get("fast") or {}).get(s, self.ema[s]))
                 if s in (d.get("sign_since") or {}):
                     sg, since = d["sign_since"][s]
                     self.sign_since[s] = (int(sg), float(since))
@@ -303,7 +329,7 @@ class Planner:
         return -self.one_way_pct / float(self.carry_p["exit_horizon_h"])
 
     def decide(self, sym: str, cur: MarketPlan, fb: FundingBook, now: float,
-               below_since: float | None = None) -> tuple[int, str]:
+               below_since: float | None = None, shortfall: float = 0.0) -> tuple[int, str]:
         c = fb.carry(sym)
         if c is None:
             return cur.dir, "no-carry"
@@ -321,9 +347,14 @@ class Planner:
             return best, "enter"
         held = c * cur.dir
         below = self.carry_p.get("exit_below_pct_h")
-        if below is not None and below_since is not None and held < float(below):
-            # the premium collapsed: out once it has stayed below the level flip_confirm_h, past the min hold
-            if now - below_since < self.carry_p["flip_confirm_h"] * 3600:
+        fast = fb.carry_exit(sym)
+        if below is not None and below_since is not None and fast is not None and fast * cur.dir < float(below):
+            # the premium collapsed: out once it has stayed below the level flip_confirm_h, or sooner once the
+            # carry given up under the level (%·h) reaches exit_shortfall_pct (paying, not just earning less, gets
+            # there in hours; audit 8, M4), past the min hold
+            budget = self.carry_p.get("exit_shortfall_pct")
+            if now - below_since < self.carry_p["flip_confirm_h"] * 3600 and (budget is None
+                                                                               or shortfall < float(budget)):
                 return cur.dir, "below-unconfirmed"
             if now - cur.changed_at < self.turn["min_hold_h"] * 3600:
                 return cur.dir, "exit-min-hold"
@@ -361,14 +392,15 @@ class Planner:
     def plan(self, plans: dict[str, MarketPlan], fb: FundingBook, total_usd: float, now: float,
              last_rebalance: float | None, mids: dict[str, float], cost_adj: dict[str, float] | None = None,
              hold_only: bool = False, cap_usd: dict[str, float] | None = None,
-             below_since: dict[str, float | None] | None = None) -> tuple[dict[str, MarketPlan], list[str], bool]:
+             below_since: dict[str, float | None] | None = None,
+             shortfall: dict[str, float] | None = None) -> tuple[dict[str, MarketPlan], list[str], bool]:
         """Returns (new plans, reasons, rebalanced). Hold-only (budget or taker cap hit): exits only. cap_usd: most
         notional one market may get (the hedge book's depth cap)."""
         cap_usd = cap_usd or {}
         reasons: list[str] = []
         dirs, why = {}, {}
         for s in self.markets:
-            dirs[s], why[s] = self.decide(s, plans[s], fb, now, (below_since or {}).get(s))
+            dirs[s], why[s] = self.decide(s, plans[s], fb, now, (below_since or {}).get(s), (shortfall or {}).get(s, 0.0))
             if hold_only and why[s] == "enter":
                 dirs[s], why[s] = 0, "hold-only"
         w = self.weights(dirs, fb, cost_adj)
@@ -632,6 +664,8 @@ class PairController:
         self._depth_at = 0.0
         self._budget_skip_said = 0.0
         self._below_since: dict[str, float | None] = {}   # held carry below carry.exit_below_pct_h since
+        self._shortfall: dict[str, tuple[float, float]] = {}  # sym -> (carry given up under the level, %·h; at)
+        self._last_take: dict[str, float] = {}           # sym -> last taker IOC sent (entry.taker_gap_s)
         self._loss_seen: float | None = None             # pair loss past the limit since (dn.loss_confirm_s)
         self._basis_wait: dict[tuple[str, int], float] = {}   # (sym, order sign) -> waiting for a timed basis since
         self.hedge_fail: dict[str, tuple[int, float]] = {}   # sym -> (venue refusals in a row, retry not before)
@@ -1716,10 +1750,15 @@ class PairController:
     def _book_funding(self) -> None:
         """One hourly funding payment per leg at the latest polled rate (+ = longs pay). Paper: it moves the
         simulated equity. Testnet/live: the venue moves the real equity; the ledger keeps this as an estimate."""
+        stale = float(self.d["funding"]["stale_s"])
         for leg, venue in ((self.tx, TX), (self.hl, HEDGE)):
             for s in self.markets:
                 u, r, mid = leg.exchange.pos_units(s), self.fb.get(venue, s), leg.mid(s)
                 if not u or r is None or not mid:
+                    continue
+                age = self.clock() - self.fb.rate[(venue, s)][1]
+                if age > stale:                          # polls failing: no rate to book (audit 8, L5c)
+                    self.journal.write("funding-skip", leg=leg.name, sym=s, units=u, rate_age_s=round(age))
                     continue
                 pay = -u * mid * r / 100.0
                 if leg.paper:
@@ -1761,15 +1800,19 @@ class PairController:
         adj = self.tuner.cost_adjustments(self.markets) if self.tuner.enabled else None
         below = self.d["carry"].get("exit_below_pct_h")
         for s in self.markets:
-            p, c = self.plans[s], self.fb.carry(s)
+            p, c = self.plans[s], self.fb.carry_exit(s)
             if below is not None and p.dir and c is not None and c * p.dir < float(below):
+                acc, at = self._shortfall.get(s, (0.0, now)) if self._below_since.get(s) else (0.0, now)
+                self._shortfall[s] = (acc + (float(below) - c * p.dir) * max(0.0, now - at) / 3600.0, now)
                 self._below_since[s] = self._below_since.get(s) or now
             else:
                 self._below_since[s] = None
+                self._shortfall.pop(s, None)
         new, reasons, rebalanced = self.planner.plan(self.plans, self.fb, self.total_target_usd(), now,
                                                      self.last_rebalance, mids, cost_adj=adj,
                                                      hold_only=bool(self.hold_only), cap_usd=self.depth_caps(),
-                                                     below_since=self._below_since)
+                                                     below_since=self._below_since,
+                                                     shortfall={s: v[0] for s, v in self._shortfall.items()})
         changed = any(new[s].changed_at != self.plans[s].changed_at for s in self.markets)
         if self.d["entry"].get("basis_exit_on_revert") and self.d["entry"].get("basis_k") is not None:
             hold = turnover(self.cfg)["min_hold_h"] * 3600
@@ -1893,26 +1936,33 @@ class PairController:
 
     async def _take(self, sym: str, buy: bool, size: float, reduce: bool, why: str, o) -> None:
         """entry.mode taker (dYdX: maker fills are unsupported on its thin books): an IOC within taker_slip_bps of
-        the touch, sized to at most taker_depth_frac of the book's depth up to that limit, so our own order never
-        walks the book or eats the whole top level (the premium is set by those few quotes). The hedge follows."""
+        the touch, sized to at most taker_depth_frac of the size quoted within taker_touch_bps of the touch, so our
+        own order never eats the top quotes that set the premium (audit 8, M3: the whole depth inside the 40 bps
+        limit let one slice take 12x the touch); slices on one market at least taker_gap_s apart, so the quotes
+        can refill. The hedge follows."""
         if o is not None and o.status != "cancelling":
             await self.send(self.tx, [Cancel(sym, o.cid)])       # no resting order in taker mode
             return
         if self.unwind_live(self.tx, sym) or now_busy(self, sym):
             return
         e, sp, bk = self.d["entry"], self.tx.specs[sym], self.tx.book(sym)
+        now = self.clock()
+        if now - self._last_take.get(sym, -1e18) < float(e["taker_gap_s"]):
+            return
         touch = bk.best_ask if buy else bk.best_bid
         if not touch:
             return
-        slip = float(e["taker_slip_bps"]) / 1e4
+        slip, near = float(e["taker_slip_bps"]) / 1e4, float(e["taker_touch_bps"]) / 1e4
         px = self.tx.px(sym, touch * (1 + slip) if buy else touch * (1 - slip), up=not buy)
+        lim = touch * (1 + near) if buy else touch * (1 - near)
         levels = sorted(bk.asks.items()) if buy else sorted(bk.bids.items(), reverse=True)
-        depth = sum(sp.sz_f(s) for p, s in levels if (sp.px_f(p) <= px if buy else sp.px_f(p) >= px))
+        depth = sum(sp.sz_f(s) for p, s in levels if (sp.px_f(p) <= lim if buy else sp.px_f(p) >= lim))
         size = sp.floor_sz(min(size, depth * float(e["taker_depth_frac"])))
         mid = self.tx.mid(sym) or touch
         if size <= 0 or size * mid < max(self.min_usd(self.tx, sym, mid), self.min_usd(self.hl, sym)):
             return
         cid = self.next_cid()
+        self._last_take[sym] = now
         await self.send(self.tx, [Place(sym, not buy, px, size, cid, tif="ioc", reduce_only=reduce,
                                         tag="exit" if reduce else "entry")], why=why)
 

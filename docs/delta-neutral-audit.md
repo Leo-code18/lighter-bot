@@ -178,3 +178,31 @@ HIGH or MED. LOW fixes after the audit (tests `test_a7_*`):
 | N-D | Lost cancels under STOP can take about 60 s to clear at a nearly spent budget | Accepted: bounded by the venue's 60 s cooldown |
 | N-E | A dirty-nonce urgent send at 59/60 leaves no budget for the adapter's nonce read; it is retried next tick | Accepted |
 | LOW-4 | The naked tolerance grows with price (max($15, venue minimum)) | Accepted; design note section 6 says so |
+
+---
+
+# Audit 8 (fresh-context Sonnet, read-only, commit 2bace6c, 27 Oct 2026): FAIL, fixed (dYdX primary leg, XMR)
+
+No HIGH; paper only, so no live exposure. Verified correct: the trade `side` is the taker (34 live trades vs the
+mirror), funding units and sign on both venues, the snapshot/delta/tick/step handling, the taker gate's halts and caps,
+the planner's direction, margin, level exit and cooldown, the paper-only gate. Repros
+`scratchpad\audit8\repro\test_audit8.py` (R1-R10). Fixes and tests (`tests/test_dn_dydx.py`):
+
+| # | Sev | Finding | Fix |
+|---|---|---|---|
+| M1 | MED | The taker gate never applied the primary book's guards: a 100 bps, crossed or 100 s stale dYdX book still let an IOC entry through (the post-only path vetoed it) | An entry needs every guard clear; an exit needs a book that is there, uncrossed and fresh (a wide book does not stop a reduce-only exit) |
+| M2 | MED | The 120 s REST re-sync overwrote the WebSocket mirror with an older, truncated snapshot and dropped the deltas received meanwhile: ghost top-of-book levels up to 55 bps, up to 28.5 s, ~15% of the time (live A/B) | No REST book at all. Every `resync_s` (300 s) the feed unsubscribes and resubscribes `v4_orderbook`: the snapshot arrives in order on the same socket and replaces the mirror atomically. Live A/B, 6 min, resubscribing every 45 s vs a pure-WS mirror: every top-of-book difference lasted 0.3 s or less (two sockets' delivery timing), and the REST top matched each mirror 17-18 times of 23 |
+| M3 | MED | "At most half the depth" summed every level inside the 40 bps limit: one slice could take 12x the touch, 27.6 bps through it | A slice takes at most `taker_depth_frac` of the size quoted within `taker_touch_bps` (5) of the touch; slices on one market at least `taker_gap_s` (10 s in the XMR config) apart |
+| M4 | MED | The carry EMA started from the first poll (one spike set it), and the level exit ran on the 84 h EMA: 199 h to leave a vanished premium, 99 h and $10.5 per $1,000 a leg when dYdX paid longs 0.01 %/h | `carry.seed_h` starts both EMAs from settled hourly history (dYdX `historicalFunding`, Lighter `/api/v1/fundings`; 336 h in the XMR config, journaled `carry-seed`). Optional `carry.exit_tau_h` (a faster EMA for the level) and `carry.exit_shortfall_pct` (leave once the carry given up under the level, summed over the hours, reaches a budget: paying exits in hours). The exit-variant backtest (README 6b) picked the budget at 0.096% on the slow EMA (free in normal times, out 11-20 h sooner in a collapse); a faster EMA cost $11 a month, so `exit_tau_h` stays off |
+| L1 | LOW | Uncross dropped the whole side not just updated, deleting good levels when the update was the transient one | A crossed book is held `cross_hold_s` (2 s, the gate refuses a taker order meanwhile); then the crossing level updated least recently goes, whichever side |
+| L2 | LOW | One IOC per market was enforced only by the controller | The gate refuses a second entry/exit IOC while one is live or in the same batch |
+| L3 | LOW | `entry.mode: taker` and Lighter mainnet/testnet hedges validated on a TxFlow pair; the dYdX reference placeholder dropped the core's "no reference symbols" check for every pair | Both refused unless the primary is dYdX; the placeholder applies to dYdX pairs only |
+| L4 | LOW | A 30 s receive timeout reconnected a healthy quiet socket (below `feed_silent_s`); the back-off reset on every connect | Timeout = 2 x `feed_silent_s` (at least 60 s); only a connection that lived 60 s resets the back-off |
+| L5a | LOW | Paper IOCs never depleted the mirror: the next slice took the same quote again | `DnPaperExchange(eat_s=30)` on both legs of a dYdX pair: a taken quote stays taken for 30 s |
+| L5b | LOW | dYdX paper liquidation used the book mid, not the oracle | The liquidation distance takes, per position, the worse of the mid and the oracle polled in the last 5 min (a short: the higher); P&L stays on the mid |
+| L5c | LOW | Hourly funding was booked at the last polled rate however old | Skipped and journaled `funding-skip` when the rate is older than `funding.stale_s` |
+| L5d | LOW | The start journal printed `leverage.txflow 5` beside `primary 2` | Prints the leverage each leg actually uses |
+
+Also measured by the auditor: Lighter XMR's top levels hold only 0.8-1.2 XMR ($500-700), and the dYdX mid sat 60-80
+bps above Lighter at 14:2x SGT. That basis is unhedged P&L (the backtest puts its sd at about $29 per $1,000 leg per
+round trip).
