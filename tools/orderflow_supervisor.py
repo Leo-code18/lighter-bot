@@ -54,13 +54,17 @@ def main():
     ap.add_argument("--results", default=str(ROOT / "research" / "daily"))
     ap.add_argument("--bootstrap-model", default=None, help="model fitted on earlier data, used for the first day")
     ap.add_argument("--markets", default="BTC,ETH,SOL")
+    ap.add_argument("--deadline", default=None, help="absolute UTC end (ISO, e.g. 2026-11-03T06:22:47); overrides --days so a restart keeps the original end")
     a = ap.parse_args()
     root, results = Path(a.root), Path(a.results)
     models = root / "models"
     for d in (root, results, models):
         d.mkdir(parents=True, exist_ok=True)
+    log = open(root / "supervisor.log", "a", buffering=1, encoding="utf-8")   # pythonw has no console: keep a trace
+    sys.stdout = sys.stderr = log
     stop_file = root / "STOP-SUPERVISOR"
-    deadline = utcnow() + timedelta(days=a.days)
+    deadline = (datetime.fromisoformat(a.deadline).replace(tzinfo=timezone.utc) if a.deadline
+                else utcnow() + timedelta(days=a.days))
     rec: subprocess.Popen | None = None
     rec_day: str | None = None
     ana: subprocess.Popen | None = None
@@ -78,6 +82,7 @@ def main():
         stopping = stop_file.exists() or now >= deadline
         # ---- recorder
         if rec is not None and rec.poll() is not None:
+            print(f"{utcnow():%Y-%m-%d %H:%M:%S} UTC recorder for {rec_day} exited with code {rec.returncode}", flush=True)
             rec = None
             rec_end = datetime.strptime(rec_day, "%Y-%m-%d").replace(tzinfo=timezone.utc) + timedelta(days=1)
             if not stopping and utcnow() < rec_end - timedelta(seconds=90):
@@ -153,4 +158,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException:  # noqa: BLE001  (a silent death hid the cause once: leave the traceback in supervisor.log)
+        import traceback
+        traceback.print_exc()
+        sys.stderr.flush()
+        raise
