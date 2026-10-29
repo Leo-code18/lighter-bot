@@ -1,8 +1,8 @@
 # Pair bot report: TxFlow + Lighter-RH, $250 + $250
 
-Status 28 Oct 2026, 02:45 SGT. Sections 1-3 are final; section 4 has the 24 h results (two paper bugs found and
-fixed; matrix restarted on 29e1ef1) and the clean 24 h on 29e1ef1 (no carry entry at any leverage); the 72 h tables
-follow after 01:45 SGT 30 Oct. Tags: **C** = measured or read today; **E** = estimate.
+Status 30 Oct 2026, 03:30 SGT. Final. Section 4 has the matrix at 24 h (two paper bugs, fixed in 29e1ef1), the
+clean 24 h and the 72 h on 29e1ef1: no configuration is net-positive before points, the entry bar's cost model is
+about half the realized cost, and IOC hedges cost the same as maker-first on Lighter-RH. Tags: **C** = measured or read today; **E** = estimate.
 
 ## 1. Is anything net-positive before points?
 
@@ -64,7 +64,7 @@ Whether any paced floor is "genuine trading" under TxFlow's terms and not "activ
 points" under Lighter's is Jenson's call (design note section 3). The paper run `dn-paper-rh-10x-floor` ($20k a
 week, no budget) measures the real cost.
 
-## 4. Paper matrix on live data (12.6 h, 24 h, clean 24 h; the 72 h tables after 01:45 SGT 30 Oct)
+## 4. Paper matrix on live data (12.6 h, 24 h, clean 24 h, 72 h)
 
 Runs: `dn-paper-rh-5x`, `-10x`, `-20x` (defaults: carry first, no floor), `-10x-floor` ($20k/week floor, no
 budget), all from 00:54 SGT 26 Oct on 2ff3dc4; `-10x-taker` (IOC hedges at once) from 13:30 SGT. $250 a venue.
@@ -156,7 +156,43 @@ Why nothing entered on carry: the entry bar is a maker round trip over 72 h, 2 x
 | Cost per TxFlow point by leverage (E) | Not measurable in this window (no carry-backed entry at any leverage). The estimate stays the first 24 h's clean rows: 5x $0.36, 10x $0.43 (before its false halt), 10x + floor $0.47. This window's floor row, $1.37, is one forced trade plus a flatten |
 | Net positive before points? | No. 9 of 10 runs flat at $0.00; the floor run -$0.88 |
 
-The 72 h tables follow after 01:45 SGT 30 Oct, when the runs end.
+### 72 h on 29e1ef1 (27 Oct 01:41 to 30 Oct 01:45 SGT, 71.2 h): the final matrix
+
+`tools\dn_matrix.py backtest-data\dn-pair-2026-10-30\paper-*-72h --until 2026-10-30T01:45:10+08:00` (journals,
+summaries and configs committed; platform $208M TxFlow volume a day, $97M OI). The laptop slept 12:16-13:01 SGT
+29 Oct (44 min): every bot froze, and four (IOC hedges, LIT 2x, LIT 3x on and off) stopped on the safety watchdog
+when it woke ("safety loop silent 2648 s") and restarted from flat (paper keeps no state). Their rows sum both parts
+("2 runs"; the tool now chains restarted runs instead of keeping only the last); they were stopped at the 72 h mark.
+
+| Run | Held | Avg notional per leg | TxFlow volume | Net carry (funding) | Fees + legging | Cost per $ traded | Net P&L | Trims | Forced flattens | Worst liq % (tx / hl) | TxFlow points/week (E) | $ per point (E) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 5x | SOL long TxFlow, from 13:02 29 Oct (12.4 h) | $122 | $714 | +$0.03 | $0.45 | 6.3 bps | -$0.42 | 0 | 0 | 33.2 / 29.1 | 1 | $0.79 |
+| 10x | the same | $239 | $1,427 | +$0.06 | $0.72 | 5.0 bps | -$0.65 | 0 | 0 | 15.6 / 12.0 | 2 | **$0.63** |
+| 20x | the same | $380 | $3,388 | +$0.10 | $1.93 (trim $0.54) | 5.7 bps | -$1.74 | 1 | 0 | 8.0 / 5.2 | 5 | $0.79 |
+| 10x + floor | SOL from 27 Oct 13:09 (59.7 h; grown by the resize gap) | $954 | $1,396 | +$0.27 | $1.14 | 8.2 bps | -$0.86 | 0 | 1 | 15.4 / 12.0 | 5 | $0.37 |
+| 10x, IOC hedges (2 runs) | ETH short + SOL long from 19:03 29 Oct (6.6 h) | $199 | $2,514 | -$0.00 | $1.29 | 5.1 bps | -$1.57 | 0 | 0 | 15.5 / 13.0 | 3 | $0.90 |
+| LIT 2x, guard off (2 runs) | LIT long 07:32-13:02, short from 19:03 29 Oct | $67 | $1,095 | -$0.04 | $0.52 | 4.8 bps | -$0.23 | 0 | 0 | 42.2 / 39.6 | 1 | $0.96 |
+| LIT 3x, guard off (2 runs) | the same | $94 | $1,705 | -$0.06 | $0.64 | 3.8 bps | -$0.10 | 0 | 2 | 26.8 / 21.8 | 2 | $0.79 |
+| LIT 3x, guard on (2 runs) | the same | $93 | $1,735 | -$0.06 | $0.64 | 3.7 bps | -$0.21 | 0 | 1 | 27.3 / 22.0 | 2 | $0.77 |
+| LIT 5x, guard off | LIT long 07:31-16:01 29 Oct | $98 | $2,540 | -$0.20 | $1.19 | 4.7 bps | -$0.92 | 0 | 1 | 16.7 / 9.3 | 3 | $1.10 |
+| LIT 5x, guard on | LIT long 07:31-17:07 29 Oct | $114 | $2,526 | -$0.21 | $1.20 | 4.7 bps | -$0.99 | 0 | 1 | 16.7 / 9.2 | 3 | $1.09 |
+
+Cost per $ traded = (fees + legging) / TxFlow volume, both legs, mostly one-way entries. Points are estimates
+(TxFlow publishes no formula) and small because every run held a position for 7-17 of its 71 h.
+
+| Finding (72 h) | |
+|---|---|
+| Net positive before points? | **No.** All ten runs lost $0.10-1.74 in 71 h. Carry paid +$0.03-0.27 where it was positive; one entry cost $0.45-1.93 |
+| The cost model is too low | Realized one-way cost 3.7-6.3 bps per $ (8.2 on the floor run) against the 2.65 the entry bar assumes: legging 2.2-4.8 bps measured vs 1.0 modelled, and 65-86% of maker-first hedges ended as IOCs (30% modelled). At about 5 bps one way the bar is about 0.0014 %/h, not 0.00074: the bot enters on carry that cannot repay the entry within its 72 h horizon. `dn.costs_bps.legging` 3.0 and `hedge_taker_share` 0.8 would encode what was measured (a config default, not changed here) |
+| Leverage | Points scale with held notional, cost with traded notional, so the cost per point is flat: 5x $0.79, 10x $0.63, 20x $0.79 on the same SOL entry. 20x is the only run that needed auto-deleverage: at 22:36 SGT 29 Oct, in a BTC/SOL jump, its Lighter SOL leg reached 5.47% from liquidation (trigger 5.5%) and one taker trim of 15% cost $0.54. 10x is the most points per $ of cost here; one entry is a small sample |
+| IOC hedges vs maker-first | Same cost (5.1 vs 5.0 bps per $; legging 3.6 vs 3.5), hedged in 0.5 s instead of 11-16 s. Waiting 15 s for a maker fill on Lighter (0 taker fee) saves nothing and leaves the leg naked longer: **`dn.hedge.mode: taker` for Lighter-RH** is the recommendation (a config default, not changed here) |
+| LIT carry | All five LIT runs entered long LIT at 07:31 on 29 Oct when the 12 h EMA reached the bar (0.00074 %/h); Lighter's LIT funding turned within hours (spot carry -0.0011 %/h by 13:02, the EMA -0.0012 by 16:00, when the 5x runs exited), and all five paid funding (-$0.04 to -$0.21). As at 24 h: LIT's funding moves faster than a 12 h EMA can follow |
+| LIT volatility guard on vs off | No measurable difference: 3x -$0.21 on vs -$0.10 off, 5x -$0.99 vs -$0.92, forced flattens 1 vs 2 and 1 vs 1. Each guard-on run tripped 8 times in 72 h, 7 of them between 18:33 SGT 29 Oct and 00:36 SGT 30 Oct (LIT jumps of 142-180 bps), without changing an entry or exit. Bug 2's fix holds: the guard-on runs entered at full size ($712, $1,188) |
+| Legging guard | 6 forced flattens, all real moves: LIT 16-26 bps against the open leg within 0.25-3.3 s of a fill (5 in LIT runs), SOL 24 bps on 27 Oct (floor run) |
+| Resize up under the bar, twice more | LIT 5x off grew back to $961 at carry 0.00024 %/h (11:32) and LIT 5x on to $982 at -0.00054 (13:07); the floor run's SOL grew to $1,410 on 28 Oct. All three are the gap fixed in 3e19810 (these runs predate it) |
+| Exit dust | LIT 5x on exited to 3 LIT a leg, under Lighter's 5-LIT minimum order: $9, hedged, held to the end (it inflates that run's hours in market). Low; the exit could round the TxFlow leg to the hedge venue's minimum |
+| Machine sleep | A 44-min sleep froze all bots. In paper four restarted flat; live, positions stay on the venues and a restart re-reads them, but nothing hedges, trims or alerts while the laptop sleeps. The bot blocks idle sleep, not lid-close or manual sleep: the live pilot needs a machine that stays awake (a power setting, Jenson's) |
+| Basis timing (section 6) | Timed carry at k = 1 improved the one SOL and one LIT entry by 1-2 bps; k = 1 stays the recommended setting (still off) |
 
 ## 5. LIT (Jenson's ask, 26 Oct): TxFlow LIT-USDC vs Lighter-RH LIT
 
@@ -185,7 +221,7 @@ without transfers the pair shrinks to 0.2 $ of open interest per $). Paper on li
 guard on/off, from 13:44 SGT 26 Oct, 72 h) measures fills, volume, fees, P&L, inventory, drawdown and liquidation
 distance; tables at 24 h and 72 h.
 
-## 6. Basis timing: is the venue gap an arbitrage? (interim 15.6 h, re-run at 24 h; 72 h follows)
+## 6. Basis timing: is the venue gap an arbitrage? (interim 15.6 h, re-run at 24 h and 72 h)
 
 `tools\dn_basis.py logs\archive\dn-paper-rh-10x-3025daf\bot-dn-paper-rh-10x.log
 logs\archive\dn-paper-rh-10x-1c67afa\bot-dn-paper-rh-10x.log logs\bot-dn-paper-rh-10x.log` reads the bots' 30 s
@@ -240,3 +276,25 @@ expected choice is timed carry with k = 1-1.5 and no reversion exit.
 Reading: the gap widened (BTC -11.3 to -13.2, SOL -12.5 to -15.2, LIT -19.2 to -28.6 bps) and is still a level plus
 1-2 bps of noise that reverts within 2 minutes. Trading the basis alone loses on the majors; LIT k = 2's +$0.34 a
 day is two trades. The timed-carry rows had nothing to time, so the k choice waits for the 72 h data.
+
+**Re-run at 72 h** (29e1ef1, 27 Oct 01:41 to 30 Oct 01:42 SGT; the rh-10x and LIT 5x-off logs, which ran the 72 h
+without a restart; `backtest-data\dn-pair-2026-10-30\basis-72h-*.md`):
+
+| Market | Hours | Mean (bps) | Std | Rolling std (60 min) | Half-life of reversion | Time beyond the 5.3 bps round trip from its mean |
+|---|---|---|---|---|---|---|
+| BTC | 72.0 | -11.0 | 2.31 | 0.84 | 5.1 min | 0.1% |
+| ETH | 72.0 | -10.2 | 2.39 | 1.16 | 1.9 min | 0.2% |
+| SOL | 72.0 | -13.2 | 2.21 | 1.04 | 2.3 min | 0.1% |
+| LIT | 72.0 | -24.6 | 5.02 | 2.86 | 1.9 min | 7.0% (about 116 short episodes a day) |
+
+| Rule, per $1,000 a leg | SOL entries / edge / net $/day | LIT entries / edge / net $/day |
+|---|---|---|
+| carry (current) | 1 / +0.64 bps / -0.15 | 1 / +1.55 bps / +0.08 |
+| carry, timed k = 1 | 1 / +2.72 bps / -0.08 | 1 / +2.60 bps / +0.15 |
+| k = 2, exit on reversion | 5 / +1.67 bps / -0.38 | 5 / +4.86 bps / +0.50 |
+
+Reading: on the majors the gap is a level (TxFlow 10-13 bps under Lighter-RH) plus noise of about 1 bp that reverts in
+2-5 minutes; trading it alone loses. Timing the carry entry 1 rolling std in our favour gained 1-2 bps on the one
+SOL and one LIT entry: **k = 1, no reversion exit** stays the recommendation (`dn.entry.basis_k`, off by default).
+LIT's wider gap (std 5 bps, 7% of the time past a round trip) made the reversion rule positive at k = 2 (+$0.50 a day
+per $1,000 on 5 trades): a lead for a LIT-only basis test, not a result.
