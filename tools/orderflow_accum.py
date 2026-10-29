@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PRIMARY, BASE = "w2_all_g1+shift1_pull95", "w2_all_g1"
 SECONDARY = ("w2_all_g1+pull95", "w2_all_g1+shift1")
 FULL_DAY_H = 18.0
+TICK_S = 0.2                              # replay tick of the bot's Engine (tick_ms 200)
 FINAL_HOURS = 150.0                       # about 7 days of data allowing for gaps
 
 
@@ -49,6 +50,10 @@ def main():
     days = []
     for f in files:
         r = json.loads(f.read_text())
+        # The day file's "hours" is the span from first to last sample, gaps included. Time actually replayed is the tick count
+        # per engine times the 200 ms tick (28 Oct: span 24.0 h, replayed 20.6 h after a 3.3 h recorder outage).
+        r["span_h"] = r["hours"]
+        r["hours"] = r["ticks"] / max(1, len(r["variants"])) * TICK_S / 3600.0 if r.get("ticks") else r["hours"]
         days.append((f.stem, r))
     if not days:
         print("no daily results yet")
@@ -58,11 +63,13 @@ def main():
     final = a.final or total_h >= FINAL_HOURS
     alpha = 0.05 if final else 0.01
     use = [str(Path(a.daily) / f"{d}.json") for d, _ in days]
-    m, hours = R.merge_mm(use)
+    m, _span_hours = R.merge_mm(use)
+    hours = total_h
     lines = [f"# Quote-skew out-of-sample accumulation", "",
              f"Days analysed: {len(days)} ({len(full)} full, at least {FULL_DAY_H:g} h); hours replayed: {total_h:.1f}; "
              f"confidence level used for the decision: {100 * (1 - alpha):.0f}% ({'final look' if final else 'interim look'}).", ""]
     # per-day table
+    lines += ["Hours = time actually replayed (recorder outages excluded; span incl. gaps in the day file is larger).", ""]
     lines += ["| day (UTC) | hours | gaps | w2 base fills | w2 base P&L $/day | primary: change in P&L $/day | alpha OOS IC 5 s (BTC / ETH / SOL) |",
               "|---|---|---|---|---|---|---|"]
     day_deltas = []
