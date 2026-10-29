@@ -38,23 +38,69 @@ LEVELS = (1, 3, 5, 10, 25)
 
 
 # ------------------------------------------------------------------ reading
+# The recorder appends a gzip member per run. A run that was killed leaves a member without its trailer, and
+# gzip.open then stops (or fails) at that point and never sees the members appended after it (28 Oct 2026: a kill
+# at 19:15 SGT hid the following 9.4 h from the replay). So members are located by their header and read one at a
+# time; a cut member just ends early, its last partial line is dropped, and the next member starts clean.
+# Python's gzip writer (compresslevel 5) emits 1f 8b 08 <flags 00|08> <mtime 4> 00 ff (then the file name if flags = 08).
+def _member_starts(path: Path) -> list[int]:
+    starts, off, tail = [], 0, b""
+    with open(path, "rb") as f:
+        while True:
+            block = f.read(1 << 22)
+            if not block:
+                break
+            buf = tail + block
+            base = off - len(tail)
+            i = buf.find(b"\x1f\x8b\x08")
+            while i != -1:
+                if i + 10 <= len(buf):
+                    if buf[i + 3] in (0, 8) and buf[i + 8] == 0 and buf[i + 9] == 0xFF:   # flags (FNAME when named), xfl, os
+                        starts.append(base + i)
+                    i = buf.find(b"\x1f\x8b\x08", i + 1)
+                else:
+                    break
+            tail = buf[-9:]                       # a header split across two blocks is found on the next pass
+            off += len(block)
+    return sorted(set(starts))
+
+
+def _member_text(f, start: int, end: int):
+    """Yield complete lines of one gzip member in [start, end); a cut member ends quietly."""
+    f.seek(start)
+    d = zlib.decompressobj(31)
+    left, carry = end - start, b""
+    while left > 0 and not d.eof:
+        raw = f.read(min(1 << 20, left))
+        if not raw:
+            break
+        left -= len(raw)
+        try:
+            data = d.decompress(raw)
+        except zlib.error:
+            break
+        if data:
+            parts = (carry + data).split(b"\n")
+            carry = parts.pop()
+            yield from parts
+    # `carry` is a partial line (member cut mid-line): dropped
+
+
 def read_lines(path: Path):
-    """Yield parsed JSON lines from a gzip file; a file still being written (or cut) ends quietly."""
+    """Yield parsed JSON lines from a recording, every gzip member in order; a file still being written ends quietly."""
     try:
-        with gzip.open(path, "rt", encoding="utf-8") as f:
-            while True:
-                try:
-                    line = f.readline()
-                except (EOFError, zlib.error, OSError):
-                    return
-                if not line:
-                    return
-                if not line.endswith("\n"):
-                    return
-                try:
-                    yield json.loads(line)
-                except ValueError:
-                    continue
+        starts = _member_starts(Path(path))
+        if not starts:
+            return
+        size = Path(path).stat().st_size
+        with open(path, "rb") as f:
+            for k, s in enumerate(starts):
+                e = starts[k + 1] if k + 1 < len(starts) else size
+                for line in _member_text(f, s, e):
+                    try:
+                        yield json.loads(line)
+                    except ValueError:
+                        continue
     except (FileNotFoundError, OSError):
         return
 
