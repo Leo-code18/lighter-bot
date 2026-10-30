@@ -57,12 +57,30 @@ The budget costs nothing in normal times and gets out 11-20 h sooner when dYdX s
 rule (24 h mean + budget) costs $11 a month, worth it only if such a collapse came about monthly. A collapse costs
 $19-26 in forgone carry and fees under every rule.
 
+Entry timing, `dn.entry.basis_k` (30 Oct; README section 6c, `tools/xmr_basis_timing.py`). The bot's rule: hold the
+taker order until the dYdX/hedge basis is k std (1 h EMA) in its favour, at most 60 min. It applies to entries and to
+voluntary exits. Gain = timed fill minus immediate fill, bps of one leg:
+
+| Test, k = 1 | Prices | Entry (sell dYdX) | Exit (buy it back) |
+|---|---|---|---|
+| 300 random hours, 13.6 months, dYdX mid / Binance (M) | mid | +23.7 +-11.3 | +22.3 +-10.5 |
+| The rule's 9 round trips (E) | mid | +52.8 +-33.9 | -2.4 +-62.9 |
+| Paper bot's own basis, 27-30 Oct, 353 decisions (M) | mid | +20.6 +-2.8 | +23.2 +-2.7 |
+| 4 h book capture, 30 Oct 17:46-21:46 SGT, 120 decisions, 0.42 XMR walked (M) | mid | +20.4 | +27.7 |
+| same capture | **executable** | **+9.5 +-7.9; +6.6 +-3.0 under the 60 bps entry guard** | **-2.6 +-3.1** |
+
+The mid gains are mostly dYdX quotes being pulled: at a k = 1 fill the dYdX book was 54 bps wide (entries) and 94 bps
+(exits) against 34 at the immediate fill; on exits the bid fell 58 bps while the ask we buy at moved 2 bps the wrong
+way. **Not adopted**: at executable prices timing gains about 4 bps a round trip as built (entry +6.6, exit -2.6),
+about $0.26 a month at $1,000 a leg (9 round trips in 13.6 months), inside the noise of one evening (decisions a minute apart share fills, so the CIs
+shown are too narrow). The config keeps the 500 bps band (no timing).
+
 ## 4. Plan
 
 | Step | State |
 |---|---|
 | dYdX public feed (books, trades, funding) and paper fills | built (`lbot/dydx.py`, tests `tests/test_dn_dydx.py`) |
 | Full-history backtest + walk-forward + stress + exit timing | done (section 3; `tools/xmr_backtest.py`) |
-| Live paper run, at least 14 days | `dn-paper-xmr.lnk` (1.5x) on 9cb2960 from ~21:27 SGT 27 Oct to ~21:27 SGT 10 Nov; entered 1.68 XMR ($997 a leg) for $1.41. Earlier starts (2x at 13:29, 1.5x at 15:36 and 15:55) were stopped for fixes. **Restarted 13:02 SGT 29 Oct** after a 44-min laptop sleep (safety watchdog, by design; paper keeps no state, so it began flat): the 14 days now run to ~13:02 SGT 12 Nov. The re-entry cost about $4.1 (fees $0.49, legging $3.65): it sold dYdX at ~588 and bought Lighter at ~590.2 while the venue gap sat about 20 bps under its mean (+3 bps; std 14.7, range -129 to +110 over 2.5 days). The config's basis band is 500 bps, i.e. no entry timing: a timed entry (`dn.entry.basis_k` 1) would have waited for the gap to come back. To test on the backtest before changing the paper run |
+| Live paper run, at least 14 days | `dn-paper-xmr.lnk` (1.5x) on 9cb2960 from ~21:27 SGT 27 Oct to ~21:27 SGT 10 Nov; entered 1.68 XMR ($997 a leg) for $1.41. Earlier starts (2x at 13:29, 1.5x at 15:36 and 15:55) were stopped for fixes. **Restarted 13:02 SGT 29 Oct** after a 44-min laptop sleep (safety watchdog, by design; paper keeps no state, so it began flat): the 14 days now run to ~13:02 SGT 12 Nov. The re-entry cost about $4.1 (fees $0.49, legging $3.65): it sold dYdX at ~588 and bought Lighter at ~590.2 while the venue gap sat about 20 bps under its mean (+3 bps; std 14.7, range -129 to +110 over 2.5 days). The config's basis band is 500 bps, i.e. no entry timing. A timed entry (`dn.entry.basis_k` 1) was tested on 30 Oct (section 3): about 4 bps a round trip at executable prices, not adopted; the paper run is unchanged |
 | dYdX testnet order adapter (signing) | not built: keys from Jenson only, after the paper verdict |
 | Independent audit | audit 8 FAIL (4 MED) and audit 9 FAIL (1 MED: stale-book limit) fixed; **audit 10 PASS** (45c3701; `docs/delta-neutral-audit.md`) |

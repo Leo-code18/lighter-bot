@@ -430,6 +430,24 @@ Synthetic collapse injected at 20 random held dates, 2x, $1,000/leg (hours from 
 | c: dYdX funding -0.03 %/h, 10 d | 4c variant 3a (24 h) + budget B=0.096% | 14 / 12 / 21 | 20 | 4.71 | 19.29 | 24.01 / 67.06 |
 | c: dYdX funding -0.03 %/h, 10 d | 4d variant 3a (24 h) + budget B=0.192% | 18 / 16 / 24 | 20 | 6.06 | 21.88 | 27.94 / 78.28 |
 
+## 6c. Entry timing, `dn.entry.basis_k` (follow-up, 30 Oct 2026) (M on the mid, E for the rule's trades)
+
+Question (Jenson, 30 Oct): does the bot's timed taker order (wait until the dYdX/hedge basis is k std of its 1 h EMA in
+the order's favour, at most 60 min; entries and voluntary exits alike) beat filling at once? `tools/xmr_basis_timing.py`.
+
+- `basis_timing.md`: the rule's 9 round trips and 300 random hours over the full history, basis = dYdX 1-minute
+  order-book mid / Binance close - 1; the paper bot's own 30 s dYdX/Lighter basis. Measured at the mid, k = 1 gains
+  about +20-24 bps on random entries and exits (+$3.34 a month for the rule's trades at $1,000 a leg).
+- `basis_timing_touch.md`: both books recorded once a second for 4 h (`tools/xmr_touch_record.py`, 30 Oct 17:46-21:46
+  SGT, 32,101 rows, CSV in data/cache/xmr), the same rule triggered on the mid and scored at the walked prices of a
+  0.42 XMR taker slice. k = 1: entry +9.5 +-7.9 bps (+6.6 +-3.0 when both fills wait for the 60 bps spread guard),
+  exit -2.6 +-3.1, against +20.4 / +27.7 at the mid.
+
+Why the mid misleads: the dYdX XMR book is thin (spread median 11 bps, p90 73), and the trigger fires mostly when a
+quote is pulled. The book was 54 bps wide at a timed entry fill and 94 bps at a timed exit fill, 34 at the immediate
+one; on exits the bid fell 58 bps while the ask moved 2 bps against. Verdict: about 4 bps a round trip as built, about
+$0.26 a month at $1,000 a leg (9 round trips in 13.6 months), from one evening with overlapping decisions. Not adopted; the band stays at 500 bps.
+
 ## 7. Liquidations on the 90-day and shorter holds, with and without auto-deleverage (E)
 
 | hedge | $/leg | lev | hold d | starts | liq, no ADL | liq, with ADL | starts needing a top-up | median net of liquidated $ |
