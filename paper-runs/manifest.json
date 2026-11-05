@@ -1,0 +1,2867 @@
+{
+ "snapshot_utc": "2026-11-05T11:14:47+00:00",
+ "git_head": "41bc1d3",
+ "files": {
+  "logs/archive/bot-dn-paper-ab-fixed-21c15e1.log": {
+   "gz": "paper-runs/runs/archive/bot-dn-paper-ab-fixed-21c15e1.log.gz",
+   "size": 123004,
+   "src_size": 123004,
+   "mtime": 1792934327.1489742
+  },
+  "logs/archive/bot-dn-paper-ab-fixed-53bc06d.log": {
+   "gz": "paper-runs/runs/archive/bot-dn-paper-ab-fixed-53bc06d.log.gz",
+   "size": 49212,
+   "src_size": 49212,
+   "mtime": 1792938093.4753458
+  },
+  "logs/archive/bot-dn-paper-ab-tuned-21c15e1.log": {
+   "gz": "paper-runs/runs/archive/bot-dn-paper-ab-tuned-21c15e1.log.gz",
+   "size": 122975,
+   "src_size": 122975,
+   "mtime": 1792934325.2246091
+  },
+  "logs/archive/bot-dn-paper-ab-tuned-53bc06d.log": {
+   "gz": "paper-runs/runs/archive/bot-dn-paper-ab-tuned-53bc06d.log.gz",
+   "size": 49223,
+   "src_size": 49223,
+   "mtime": 1792938092.5390408
+  },
+  "logs/archive/bot-dn-paper-active-preaudit.log": {
+   "gz": "paper-runs/runs/archive/bot-dn-paper-active-preaudit.log.gz",
+   "size": 59548,
+   "src_size": 59548,
+   "mtime": 1792924959.6987343
+  },
+  "logs/archive/bot-dn-paper-carry-548a50b.log": {
+   "gz": "paper-runs/runs/archive/bot-dn-paper-carry-548a50b.log.gz",
+   "size": 50254,
+   "src_size": 50254,
+   "mtime": 1792941780.1455898
+  },
+  "logs/archive/bot-dn-paper-carry-long-548a50b.log": {
+   "gz": "paper-runs/runs/archive/bot-dn-paper-carry-long-548a50b.log.gz",
+   "size": 50297,
+   "src_size": 50297,
+   "mtime": 1792941775.0977974
+  },
+  "logs/archive/bot-dn-paper-carry-taker-548a50b.log": {
+   "gz": "paper-runs/runs/archive/bot-dn-paper-carry-taker-548a50b.log.gz",
+   "size": 50251,
+   "src_size": 50251,
+   "mtime": 1792941779.8417964
+  },
+  "logs/archive/bot-dn-paper-daily-21c15e1.log": {
+   "gz": "paper-runs/runs/archive/bot-dn-paper-daily-21c15e1.log.gz",
+   "size": 122989,
+   "src_size": 122989,
+   "mtime": 1792934324.5674882
+  },
+  "logs/archive/bot-dn-paper-daily-53bc06d.log": {
+   "gz": "paper-runs/runs/archive/bot-dn-paper-daily-53bc06d.log.gz",
+   "size": 49219,
+   "src_size": 49219,
+   "mtime": 1792938093.0557313
+  },
+  "logs/archive/bot-dn-paper-daily-preaudit.log": {
+   "gz": "paper-runs/runs/archive/bot-dn-paper-daily-preaudit.log.gz",
+   "size": 62431,
+   "src_size": 62431,
+   "mtime": 1792924959.9030182
+  },
+  "logs/archive/bot-run1.log": {
+   "gz": "paper-runs/runs/archive/bot-run1.log.gz",
+   "size": 157966,
+   "src_size": 157966,
+   "mtime": 1792767017.623525
+  },
+  "logs/archive/bot-run2b-slept.log": {
+   "gz": "paper-runs/runs/archive/bot-run2b-slept.log.gz",
+   "size": 49214,
+   "src_size": 49214,
+   "mtime": 1792782654.0536177
+  },
+  "logs/archive/dn-paper-ab-fixed-21c15e1/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-ab-fixed-21c15e1/dn-20261025.jsonl.gz",
+   "size": 52399,
+   "src_size": 52399,
+   "mtime": 1792934062.9212859
+  },
+  "logs/archive/dn-paper-ab-fixed-21c15e1/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-ab-fixed-21c15e1/summary.md.gz",
+   "size": 1199,
+   "src_size": 1199,
+   "mtime": 1792934301.3491452
+  },
+  "logs/archive/dn-paper-ab-fixed-53bc06d/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-ab-fixed-53bc06d/dn-20261025.jsonl.gz",
+   "size": 21674,
+   "src_size": 21674,
+   "mtime": 1792938011.7213614
+  },
+  "logs/archive/dn-paper-ab-fixed-53bc06d/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-ab-fixed-53bc06d/summary.md.gz",
+   "size": 1198,
+   "src_size": 1198,
+   "mtime": 1792938069.8037655
+  },
+  "logs/archive/dn-paper-ab-tuned-21c15e1/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-ab-tuned-21c15e1/dn-20261025.jsonl.gz",
+   "size": 55772,
+   "src_size": 55772,
+   "mtime": 1792934065.5387444
+  },
+  "logs/archive/dn-paper-ab-tuned-21c15e1/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-ab-tuned-21c15e1/summary.md.gz",
+   "size": 1198,
+   "src_size": 1198,
+   "mtime": 1792934301.4191802
+  },
+  "logs/archive/dn-paper-ab-tuned-53bc06d/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-ab-tuned-53bc06d/dn-20261025.jsonl.gz",
+   "size": 21234,
+   "src_size": 21234,
+   "mtime": 1792938012.149381
+  },
+  "logs/archive/dn-paper-ab-tuned-53bc06d/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-ab-tuned-53bc06d/summary.md.gz",
+   "size": 1198,
+   "src_size": 1198,
+   "mtime": 1792938069.774445
+  },
+  "logs/archive/dn-paper-active-preaudit-20261025/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-active-preaudit-20261025/dn-20261025.jsonl.gz",
+   "size": 32904,
+   "src_size": 32904,
+   "mtime": 1792924844.148412
+  },
+  "logs/archive/dn-paper-active-preaudit-20261025/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-active-preaudit-20261025/summary.md.gz",
+   "size": 1200,
+   "src_size": 1200,
+   "mtime": 1792924962.8540986
+  },
+  "logs/archive/dn-paper-carry-548a50b/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-carry-548a50b/dn-20261025.jsonl.gz",
+   "size": 7626,
+   "src_size": 7626,
+   "mtime": 1792941781.6773539
+  },
+  "logs/archive/dn-paper-carry-548a50b/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-carry-548a50b/summary.md.gz",
+   "size": 1165,
+   "src_size": 1165,
+   "mtime": 1792941778.2142627
+  },
+  "logs/archive/dn-paper-carry-long-548a50b/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-carry-long-548a50b/dn-20261025.jsonl.gz",
+   "size": 7675,
+   "src_size": 7675,
+   "mtime": 1792941779.6357641
+  },
+  "logs/archive/dn-paper-carry-long-548a50b/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-carry-long-548a50b/summary.md.gz",
+   "size": 1165,
+   "src_size": 1165,
+   "mtime": 1792941777.9508052
+  },
+  "logs/archive/dn-paper-carry-taker-548a50b/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-carry-taker-548a50b/dn-20261025.jsonl.gz",
+   "size": 7621,
+   "src_size": 7621,
+   "mtime": 1792941780.8578749
+  },
+  "logs/archive/dn-paper-carry-taker-548a50b/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-carry-taker-548a50b/summary.md.gz",
+   "size": 1165,
+   "src_size": 1165,
+   "mtime": 1792941777.8861554
+  },
+  "logs/archive/dn-paper-daily-21c15e1/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-daily-21c15e1/dn-20261025.jsonl.gz",
+   "size": 52876,
+   "src_size": 52876,
+   "mtime": 1792934064.0184107
+  },
+  "logs/archive/dn-paper-daily-21c15e1/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-daily-21c15e1/summary.md.gz",
+   "size": 1199,
+   "src_size": 1199,
+   "mtime": 1792934301.4439309
+  },
+  "logs/archive/dn-paper-daily-53bc06d/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-daily-53bc06d/dn-20261025.jsonl.gz",
+   "size": 21699,
+   "src_size": 21699,
+   "mtime": 1792938011.7595768
+  },
+  "logs/archive/dn-paper-daily-53bc06d/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-daily-53bc06d/summary.md.gz",
+   "size": 1198,
+   "src_size": 1198,
+   "mtime": 1792938069.648267
+  },
+  "logs/archive/dn-paper-daily-preaudit-20261025/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-daily-preaudit-20261025/dn-20261025.jsonl.gz",
+   "size": 33385,
+   "src_size": 33385,
+   "mtime": 1792924843.694724
+  },
+  "logs/archive/dn-paper-daily-preaudit-20261025/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-daily-preaudit-20261025/summary.md.gz",
+   "size": 1200,
+   "src_size": 1200,
+   "mtime": 1792924963.1170387
+  },
+  "logs/archive/dn-paper-lit-2x-vgoff-24h/bot-dn-paper-lit-2x-vgoff.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-2x-vgoff-24h/bot-dn-paper-lit-2x-vgoff.log.gz",
+   "size": 512570,
+   "src_size": 512570,
+   "mtime": 1793036444.08895
+  },
+  "logs/archive/dn-paper-lit-2x-vgoff-24h/dn-paper-lit-2x-vgoff/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-2x-vgoff-24h/dn-paper-lit-2x-vgoff/dn-20261026.jsonl.gz",
+   "size": 134762,
+   "src_size": 134762,
+   "mtime": 1793036392.24139
+  },
+  "logs/archive/dn-paper-lit-2x-vgoff-24h/dn-paper-lit-2x-vgoff/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-2x-vgoff-24h/dn-paper-lit-2x-vgoff/summary.md.gz",
+   "size": 1037,
+   "src_size": 1037,
+   "mtime": 1793036425.551458
+  },
+  "logs/archive/dn-paper-lit-2x-vgon-dropped/bot-dn-paper-lit-2x-vgon.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-2x-vgon-dropped/bot-dn-paper-lit-2x-vgon.log.gz",
+   "size": 1997,
+   "src_size": 1997,
+   "mtime": 1792993572.8656542
+  },
+  "logs/archive/dn-paper-lit-2x-vgon-dropped/dn-paper-lit-2x-vgon/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-2x-vgon-dropped/dn-paper-lit-2x-vgon/dn-20261026.jsonl.gz",
+   "size": 1392,
+   "src_size": 1392,
+   "mtime": 1792993451.65188
+  },
+  "logs/archive/dn-paper-lit-2x-vgon-dropped/dn-paper-lit-2x-vgon/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-2x-vgon-dropped/dn-paper-lit-2x-vgon/summary.md.gz",
+   "size": 981,
+   "src_size": 981,
+   "mtime": 1792993571.1530702
+  },
+  "logs/archive/dn-paper-lit-3x-vgoff-24h/bot-dn-paper-lit-3x-vgoff.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-3x-vgoff-24h/bot-dn-paper-lit-3x-vgoff.log.gz",
+   "size": 524626,
+   "src_size": 524626,
+   "mtime": 1793036441.3631794
+  },
+  "logs/archive/dn-paper-lit-3x-vgoff-24h/dn-paper-lit-3x-vgoff/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-3x-vgoff-24h/dn-paper-lit-3x-vgoff/dn-20261026.jsonl.gz",
+   "size": 140176,
+   "src_size": 140176,
+   "mtime": 1793036390.3598895
+  },
+  "logs/archive/dn-paper-lit-3x-vgoff-24h/dn-paper-lit-3x-vgoff/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-3x-vgoff-24h/dn-paper-lit-3x-vgoff/summary.md.gz",
+   "size": 1070,
+   "src_size": 1070,
+   "mtime": 1793036428.7162492
+  },
+  "logs/archive/dn-paper-lit-3x-vgon-24h/bot-dn-paper-lit-3x-vgon.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-3x-vgon-24h/bot-dn-paper-lit-3x-vgon.log.gz",
+   "size": 504163,
+   "src_size": 504163,
+   "mtime": 1793036450.7772224
+  },
+  "logs/archive/dn-paper-lit-3x-vgon-24h/dn-paper-lit-3x-vgon/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-3x-vgon-24h/dn-paper-lit-3x-vgon/dn-20261026.jsonl.gz",
+   "size": 116060,
+   "src_size": 116060,
+   "mtime": 1793036388.4843652
+  },
+  "logs/archive/dn-paper-lit-3x-vgon-24h/dn-paper-lit-3x-vgon/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-3x-vgon-24h/dn-paper-lit-3x-vgon/summary.md.gz",
+   "size": 1020,
+   "src_size": 1020,
+   "mtime": 1793036427.5472379
+  },
+  "logs/archive/dn-paper-lit-5x-vgoff-24h/bot-dn-paper-lit-5x-vgoff.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-5x-vgoff-24h/bot-dn-paper-lit-5x-vgoff.log.gz",
+   "size": 525274,
+   "src_size": 525274,
+   "mtime": 1793036440.9100347
+  },
+  "logs/archive/dn-paper-lit-5x-vgoff-24h/dn-paper-lit-5x-vgoff/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-5x-vgoff-24h/dn-paper-lit-5x-vgoff/dn-20261026.jsonl.gz",
+   "size": 155709,
+   "src_size": 155709,
+   "mtime": 1793036242.2396395
+  },
+  "logs/archive/dn-paper-lit-5x-vgoff-24h/dn-paper-lit-5x-vgoff/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-5x-vgoff-24h/dn-paper-lit-5x-vgoff/summary.md.gz",
+   "size": 1077,
+   "src_size": 1077,
+   "mtime": 1793036398.7414796
+  },
+  "logs/archive/dn-paper-lit-5x-vgoff-429/bot-dn-paper-lit-5x-vgoff.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-5x-vgoff-429/bot-dn-paper-lit-5x-vgoff.log.gz",
+   "size": 943,
+   "src_size": 943,
+   "mtime": 1792993487.3675177
+  },
+  "logs/archive/dn-paper-lit-5x-vgoff-429/dn-paper-lit-5x-vgoff/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-5x-vgoff-429/dn-paper-lit-5x-vgoff/dn-20261026.jsonl.gz",
+   "size": 465,
+   "src_size": 465,
+   "mtime": 1792993453.9216037
+  },
+  "logs/archive/dn-paper-lit-5x-vgon-24h/bot-dn-paper-lit-5x-vgon.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-5x-vgon-24h/bot-dn-paper-lit-5x-vgon.log.gz",
+   "size": 504586,
+   "src_size": 504586,
+   "mtime": 1793036449.324887
+  },
+  "logs/archive/dn-paper-lit-5x-vgon-24h/dn-paper-lit-5x-vgon/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-5x-vgon-24h/dn-paper-lit-5x-vgon/dn-20261026.jsonl.gz",
+   "size": 115848,
+   "src_size": 115848,
+   "mtime": 1793036391.2440014
+  },
+  "logs/archive/dn-paper-lit-5x-vgon-24h/dn-paper-lit-5x-vgon/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-lit-5x-vgon-24h/dn-paper-lit-5x-vgon/summary.md.gz",
+   "size": 1027,
+   "src_size": 1027,
+   "mtime": 1793036429.432008
+  },
+  "logs/archive/dn-paper-rh-10x-1c67afa/bot-dn-paper-rh-10x.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-1c67afa/bot-dn-paper-rh-10x.log.gz",
+   "size": 44175,
+   "src_size": 44175,
+   "mtime": 1792947271.1876397
+  },
+  "logs/archive/dn-paper-rh-10x-1c67afa/dn-paper-rh-10x/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-1c67afa/dn-paper-rh-10x/dn-20261025.jsonl.gz",
+   "size": 7492,
+   "src_size": 7492,
+   "mtime": 1792947197.206369
+  },
+  "logs/archive/dn-paper-rh-10x-1c67afa/dn-paper-rh-10x/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-1c67afa/dn-paper-rh-10x/summary.md.gz",
+   "size": 1277,
+   "src_size": 1277,
+   "mtime": 1792947255.1291237
+  },
+  "logs/archive/dn-paper-rh-10x-24h/bot-dn-paper-rh-10x.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-24h/bot-dn-paper-rh-10x.log.gz",
+   "size": 1625585,
+   "src_size": 1625585,
+   "mtime": 1793036453.5305452
+  },
+  "logs/archive/dn-paper-rh-10x-24h/dn-paper-rh-10x/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-24h/dn-paper-rh-10x/dn-20261025.jsonl.gz",
+   "size": 145018,
+   "src_size": 145018,
+   "mtime": 1792972515.4029446
+  },
+  "logs/archive/dn-paper-rh-10x-24h/dn-paper-rh-10x/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-24h/dn-paper-rh-10x/dn-20261026.jsonl.gz",
+   "size": 179029,
+   "src_size": 179029,
+   "mtime": 1793036167.873729
+  },
+  "logs/archive/dn-paper-rh-10x-24h/dn-paper-rh-10x/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-24h/dn-paper-rh-10x/summary.md.gz",
+   "size": 1372,
+   "src_size": 1372,
+   "mtime": 1793036409.1098013
+  },
+  "logs/archive/dn-paper-rh-10x-3025daf/bot-dn-paper-rh-10x.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-3025daf/bot-dn-paper-rh-10x.log.gz",
+   "size": 49442,
+   "src_size": 49442,
+   "mtime": 1792944767.5514948
+  },
+  "logs/archive/dn-paper-rh-10x-3025daf/dn-paper-rh-10x/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-3025daf/dn-paper-rh-10x/dn-20261025.jsonl.gz",
+   "size": 8239,
+   "src_size": 8239,
+   "mtime": 1792944694.401647
+  },
+  "logs/archive/dn-paper-rh-10x-3025daf/dn-paper-rh-10x/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-3025daf/dn-paper-rh-10x/summary.md.gz",
+   "size": 1277,
+   "src_size": 1277,
+   "mtime": 1792944752.1877165
+  },
+  "logs/archive/dn-paper-rh-10x-floor-1c67afa/bot-dn-paper-rh-10x-floor.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-floor-1c67afa/bot-dn-paper-rh-10x-floor.log.gz",
+   "size": 45977,
+   "src_size": 45977,
+   "mtime": 1792947268.009551
+  },
+  "logs/archive/dn-paper-rh-10x-floor-1c67afa/dn-paper-rh-10x-floor/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-floor-1c67afa/dn-paper-rh-10x-floor/dn-20261025.jsonl.gz",
+   "size": 10670,
+   "src_size": 10670,
+   "mtime": 1792947197.8650548
+  },
+  "logs/archive/dn-paper-rh-10x-floor-1c67afa/dn-paper-rh-10x-floor/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-floor-1c67afa/dn-paper-rh-10x-floor/summary.md.gz",
+   "size": 1327,
+   "src_size": 1327,
+   "mtime": 1792947255.315639
+  },
+  "logs/archive/dn-paper-rh-10x-floor-24h/bot-dn-paper-rh-10x-floor.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-floor-24h/bot-dn-paper-rh-10x-floor.log.gz",
+   "size": 1626539,
+   "src_size": 1626539,
+   "mtime": 1793036451.004887
+  },
+  "logs/archive/dn-paper-rh-10x-floor-24h/dn-paper-rh-10x-floor/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-floor-24h/dn-paper-rh-10x-floor/dn-20261025.jsonl.gz",
+   "size": 106736,
+   "src_size": 106736,
+   "mtime": 1792972519.7582867
+  },
+  "logs/archive/dn-paper-rh-10x-floor-24h/dn-paper-rh-10x-floor/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-floor-24h/dn-paper-rh-10x-floor/dn-20261026.jsonl.gz",
+   "size": 222787,
+   "src_size": 222787,
+   "mtime": 1793036173.7380059
+  },
+  "logs/archive/dn-paper-rh-10x-floor-24h/dn-paper-rh-10x-floor/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-floor-24h/dn-paper-rh-10x-floor/summary.md.gz",
+   "size": 1334,
+   "src_size": 1334,
+   "mtime": 1793036410.4515436
+  },
+  "logs/archive/dn-paper-rh-10x-floor-3025daf/bot-dn-paper-rh-10x-floor.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-floor-3025daf/bot-dn-paper-rh-10x-floor.log.gz",
+   "size": 51210,
+   "src_size": 51210,
+   "mtime": 1792944770.0733707
+  },
+  "logs/archive/dn-paper-rh-10x-floor-3025daf/dn-paper-rh-10x-floor/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-floor-3025daf/dn-paper-rh-10x-floor/dn-20261025.jsonl.gz",
+   "size": 14060,
+   "src_size": 14060,
+   "mtime": 1792944695.013452
+  },
+  "logs/archive/dn-paper-rh-10x-floor-3025daf/dn-paper-rh-10x-floor/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-floor-3025daf/dn-paper-rh-10x-floor/summary.md.gz",
+   "size": 1325,
+   "src_size": 1325,
+   "mtime": 1792944752.1404827
+  },
+  "logs/archive/dn-paper-rh-10x-taker-24h/bot-dn-paper-rh-10x-taker.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-taker-24h/bot-dn-paper-rh-10x-taker.log.gz",
+   "size": 769142,
+   "src_size": 769142,
+   "mtime": 1793036432.5757816
+  },
+  "logs/archive/dn-paper-rh-10x-taker-24h/dn-paper-rh-10x-taker/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-taker-24h/dn-paper-rh-10x-taker/dn-20261026.jsonl.gz",
+   "size": 108664,
+   "src_size": 108664,
+   "mtime": 1793036180.0266144
+  },
+  "logs/archive/dn-paper-rh-10x-taker-24h/dn-paper-rh-10x-taker/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-10x-taker-24h/dn-paper-rh-10x-taker/summary.md.gz",
+   "size": 1277,
+   "src_size": 1277,
+   "mtime": 1793036456.5784829
+  },
+  "logs/archive/dn-paper-rh-20x-1c67afa/bot-dn-paper-rh-20x.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-20x-1c67afa/bot-dn-paper-rh-20x.log.gz",
+   "size": 44179,
+   "src_size": 44179,
+   "mtime": 1792947269.166781
+  },
+  "logs/archive/dn-paper-rh-20x-1c67afa/dn-paper-rh-20x/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-20x-1c67afa/dn-paper-rh-20x/dn-20261025.jsonl.gz",
+   "size": 7492,
+   "src_size": 7492,
+   "mtime": 1792947197.220663
+  },
+  "logs/archive/dn-paper-rh-20x-1c67afa/dn-paper-rh-20x/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-20x-1c67afa/dn-paper-rh-20x/summary.md.gz",
+   "size": 1277,
+   "src_size": 1277,
+   "mtime": 1792947255.256573
+  },
+  "logs/archive/dn-paper-rh-20x-24h/bot-dn-paper-rh-20x.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-20x-24h/bot-dn-paper-rh-20x.log.gz",
+   "size": 1684857,
+   "src_size": 1684857,
+   "mtime": 1793036440.6124394
+  },
+  "logs/archive/dn-paper-rh-20x-24h/dn-paper-rh-20x/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-20x-24h/dn-paper-rh-20x/dn-20261025.jsonl.gz",
+   "size": 167381,
+   "src_size": 167381,
+   "mtime": 1792972519.2258146
+  },
+  "logs/archive/dn-paper-rh-20x-24h/dn-paper-rh-20x/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-20x-24h/dn-paper-rh-20x/dn-20261026.jsonl.gz",
+   "size": 185363,
+   "src_size": 185363,
+   "mtime": 1793036175.0166728
+  },
+  "logs/archive/dn-paper-rh-20x-24h/dn-paper-rh-20x/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-20x-24h/dn-paper-rh-20x/summary.md.gz",
+   "size": 1428,
+   "src_size": 1428,
+   "mtime": 1793036408.115069
+  },
+  "logs/archive/dn-paper-rh-20x-3025daf/bot-dn-paper-rh-20x.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-20x-3025daf/bot-dn-paper-rh-20x.log.gz",
+   "size": 49440,
+   "src_size": 49440,
+   "mtime": 1792944767.3923192
+  },
+  "logs/archive/dn-paper-rh-20x-3025daf/dn-paper-rh-20x/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-20x-3025daf/dn-paper-rh-20x/dn-20261025.jsonl.gz",
+   "size": 8232,
+   "src_size": 8232,
+   "mtime": 1792944694.8983054
+  },
+  "logs/archive/dn-paper-rh-20x-3025daf/dn-paper-rh-20x/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-20x-3025daf/dn-paper-rh-20x/summary.md.gz",
+   "size": 1277,
+   "src_size": 1277,
+   "mtime": 1792944752.1404827
+  },
+  "logs/archive/dn-paper-rh-5x-1c67afa/bot-dn-paper-rh-5x.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-5x-1c67afa/bot-dn-paper-rh-5x.log.gz",
+   "size": 44013,
+   "src_size": 44013,
+   "mtime": 1792947270.0160024
+  },
+  "logs/archive/dn-paper-rh-5x-1c67afa/dn-paper-rh-5x/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-5x-1c67afa/dn-paper-rh-5x/dn-20261025.jsonl.gz",
+   "size": 7489,
+   "src_size": 7489,
+   "mtime": 1792947197.3127434
+  },
+  "logs/archive/dn-paper-rh-5x-1c67afa/dn-paper-rh-5x/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-5x-1c67afa/dn-paper-rh-5x/summary.md.gz",
+   "size": 1275,
+   "src_size": 1275,
+   "mtime": 1792947254.763514
+  },
+  "logs/archive/dn-paper-rh-5x-24h/bot-dn-paper-rh-5x.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-5x-24h/bot-dn-paper-rh-5x.log.gz",
+   "size": 1593502,
+   "src_size": 1593502,
+   "mtime": 1793036444.408896
+  },
+  "logs/archive/dn-paper-rh-5x-24h/dn-paper-rh-5x/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-5x-24h/dn-paper-rh-5x/dn-20261025.jsonl.gz",
+   "size": 105290,
+   "src_size": 105290,
+   "mtime": 1792972515.817097
+  },
+  "logs/archive/dn-paper-rh-5x-24h/dn-paper-rh-5x/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-5x-24h/dn-paper-rh-5x/dn-20261026.jsonl.gz",
+   "size": 172727,
+   "src_size": 172727,
+   "mtime": 1793036166.71016
+  },
+  "logs/archive/dn-paper-rh-5x-24h/dn-paper-rh-5x/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-5x-24h/dn-paper-rh-5x/summary.md.gz",
+   "size": 1302,
+   "src_size": 1302,
+   "mtime": 1793036408.3627577
+  },
+  "logs/archive/dn-paper-rh-5x-3025daf/bot-dn-paper-rh-5x.log": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-5x-3025daf/bot-dn-paper-rh-5x.log.gz",
+   "size": 49258,
+   "src_size": 49258,
+   "mtime": 1792944768.7033465
+  },
+  "logs/archive/dn-paper-rh-5x-3025daf/dn-paper-rh-5x/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-5x-3025daf/dn-paper-rh-5x/dn-20261025.jsonl.gz",
+   "size": 8233,
+   "src_size": 8233,
+   "mtime": 1792944694.6447904
+  },
+  "logs/archive/dn-paper-rh-5x-3025daf/dn-paper-rh-5x/summary.md": {
+   "gz": "paper-runs/runs/archive/dn-paper-rh-5x-3025daf/dn-paper-rh-5x/summary.md.gz",
+   "size": 1275,
+   "src_size": 1275,
+   "mtime": 1792944752.128499
+  },
+  "logs/archive/explore-err.txt": {
+   "gz": "paper-runs/runs/archive/explore-err.txt.gz",
+   "size": 23887,
+   "src_size": 23887,
+   "mtime": 1792764744.196792
+  },
+  "logs/archive/explore-out.txt": {
+   "gz": "paper-runs/runs/archive/explore-out.txt.gz",
+   "size": 0,
+   "src_size": 0,
+   "mtime": 1792763775.0183096
+  },
+  "logs/archive/paper-explore1/base-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-explore1/base-20261023.jsonl.gz",
+   "size": 101850,
+   "src_size": 101850,
+   "mtime": 1792764746.4052012
+  },
+  "logs/archive/paper-explore1/noskew-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-explore1/noskew-20261023.jsonl.gz",
+   "size": 103596,
+   "src_size": 103596,
+   "mtime": 1792764745.9850528
+  },
+  "logs/archive/paper-explore1/summary.json": {
+   "gz": "paper-runs/runs/archive/paper-explore1/summary.json.gz",
+   "size": 5222,
+   "src_size": 5222,
+   "mtime": 1792764745.7820973
+  },
+  "logs/archive/paper-explore1/summary.md": {
+   "gz": "paper-runs/runs/archive/paper-explore1/summary.md.gz",
+   "size": 4510,
+   "src_size": 4510,
+   "mtime": 1792764745.781091
+  },
+  "logs/archive/paper-explore1/tight2-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-explore1/tight2-20261023.jsonl.gz",
+   "size": 131752,
+   "src_size": 131752,
+   "mtime": 1792764746.0563066
+  },
+  "logs/archive/paper-explore1/wide12-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-explore1/wide12-20261023.jsonl.gz",
+   "size": 103689,
+   "src_size": 103689,
+   "mtime": 1792764746.966777
+  },
+  "logs/archive/paper-explore1/wide7-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-explore1/wide7-20261023.jsonl.gz",
+   "size": 101258,
+   "src_size": 101258,
+   "mtime": 1792764745.826846
+  },
+  "logs/archive/paper-litspot-smoke-20261026/summary.json": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/summary.json.gz",
+   "size": 13616,
+   "src_size": 13616,
+   "mtime": 1792993473.7385924
+  },
+  "logs/archive/paper-litspot-smoke-20261026/summary.md": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/summary.md.gz",
+   "size": 12044,
+   "src_size": 12044,
+   "mtime": 1792993473.7375152
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w12_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w12_all_g1-20261026.jsonl.gz",
+   "size": 16614,
+   "src_size": 16614,
+   "mtime": 1792993464.4388142
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w12_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w12_all_g1_vg-20261026.jsonl.gz",
+   "size": 16891,
+   "src_size": 16891,
+   "mtime": 1792993464.4388142
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w20_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w20_all_g1-20261026.jsonl.gz",
+   "size": 15061,
+   "src_size": 15061,
+   "mtime": 1792993464.4388142
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w2_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w2_all_g1-20261026.jsonl.gz",
+   "size": 21725,
+   "src_size": 21725,
+   "mtime": 1792993462.8596165
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w3-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w3-20261026.jsonl.gz",
+   "size": 18913,
+   "src_size": 18913,
+   "mtime": 1792993463.2440436
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w3_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w3_all_g1-20261026.jsonl.gz",
+   "size": 20009,
+   "src_size": 20009,
+   "mtime": 1792993463.2440436
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w3_fast_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w3_fast_g1-20261026.jsonl.gz",
+   "size": 20051,
+   "src_size": 20051,
+   "mtime": 1792993463.2440436
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w3_flow_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w3_flow_g1-20261026.jsonl.gz",
+   "size": 20645,
+   "src_size": 20645,
+   "mtime": 1792993463.6127079
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w3_pf_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w3_pf_g1-20261026.jsonl.gz",
+   "size": 21319,
+   "src_size": 21319,
+   "mtime": 1792993464.02592
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w5-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w5-20261026.jsonl.gz",
+   "size": 15919,
+   "src_size": 15919,
+   "mtime": 1792993464.4388142
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w5_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w5_all_g1-20261026.jsonl.gz",
+   "size": 18191,
+   "src_size": 18191,
+   "mtime": 1792993464.4388142
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w5_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w5_all_g1_vg-20261026.jsonl.gz",
+   "size": 18892,
+   "src_size": 18892,
+   "mtime": 1792993464.4388142
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w8_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w8_all_g1-20261026.jsonl.gz",
+   "size": 17368,
+   "src_size": 17368,
+   "mtime": 1792993464.4388142
+  },
+  "logs/archive/paper-litspot-smoke-20261026/w8_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-litspot-smoke-20261026/w8_all_g1_vg-20261026.jsonl.gz",
+   "size": 17652,
+   "src_size": 17652,
+   "mtime": 1792993464.4388142
+  },
+  "logs/archive/paper-run1-riskbug/summary.json": {
+   "gz": "paper-runs/runs/archive/paper-run1-riskbug/summary.json.gz",
+   "size": 13390,
+   "src_size": 13390,
+   "mtime": 1792766987.3960407
+  },
+  "logs/archive/paper-run1-riskbug/summary.md": {
+   "gz": "paper-runs/runs/archive/paper-run1-riskbug/summary.md.gz",
+   "size": 9461,
+   "src_size": 9461,
+   "mtime": 1792766987.3904872
+  },
+  "logs/archive/paper-run1-riskbug/w1-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run1-riskbug/w1-20261023.jsonl.gz",
+   "size": 3381067,
+   "src_size": 3381067,
+   "mtime": 1792767021.3795965
+  },
+  "logs/archive/paper-run1-riskbug/w2-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run1-riskbug/w2-20261023.jsonl.gz",
+   "size": 1107424,
+   "src_size": 1107424,
+   "mtime": 1792767019.941467
+  },
+  "logs/archive/paper-run1-riskbug/w2v-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run1-riskbug/w2v-20261023.jsonl.gz",
+   "size": 546842,
+   "src_size": 546842,
+   "mtime": 1792767015.4352686
+  },
+  "logs/archive/paper-run1-riskbug/w3-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run1-riskbug/w3-20261023.jsonl.gz",
+   "size": 885455,
+   "src_size": 885455,
+   "mtime": 1792767021.354078
+  },
+  "logs/archive/paper-run1-riskbug/w3_noskew-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run1-riskbug/w3_noskew-20261023.jsonl.gz",
+   "size": 2795999,
+   "src_size": 2795999,
+   "mtime": 1792767021.2695794
+  },
+  "logs/archive/paper-run1-riskbug/w4-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run1-riskbug/w4-20261023.jsonl.gz",
+   "size": 1960231,
+   "src_size": 1960231,
+   "mtime": 1792767021.2249973
+  },
+  "logs/archive/paper-run1-riskbug/w4v-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run1-riskbug/w4v-20261023.jsonl.gz",
+   "size": 333571,
+   "src_size": 333571,
+   "mtime": 1792767019.3203301
+  },
+  "logs/archive/paper-run1-riskbug/w6-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run1-riskbug/w6-20261023.jsonl.gz",
+   "size": 344339,
+   "src_size": 344339,
+   "mtime": 1792767014.390842
+  },
+  "logs/archive/paper-run1-riskbug/w9-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run1-riskbug/w9-20261023.jsonl.gz",
+   "size": 342266,
+   "src_size": 342266,
+   "mtime": 1792767017.6028492
+  },
+  "logs/archive/paper-run2-aborted-5min/summary.json": {
+   "gz": "paper-runs/runs/archive/paper-run2-aborted-5min/summary.json.gz",
+   "size": 12341,
+   "src_size": 12341,
+   "mtime": 1792767365.6347134
+  },
+  "logs/archive/paper-run2-aborted-5min/summary.md": {
+   "gz": "paper-runs/runs/archive/paper-run2-aborted-5min/summary.md.gz",
+   "size": 8898,
+   "src_size": 8898,
+   "mtime": 1792767365.6266525
+  },
+  "logs/archive/paper-run2-aborted-5min/w2_all-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2-aborted-5min/w2_all-20261023.jsonl.gz",
+   "size": 88068,
+   "src_size": 88068,
+   "mtime": 1792767402.0471277
+  },
+  "logs/archive/paper-run2-aborted-5min/w3-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2-aborted-5min/w3-20261023.jsonl.gz",
+   "size": 66656,
+   "src_size": 66656,
+   "mtime": 1792767400.4063797
+  },
+  "logs/archive/paper-run2-aborted-5min/w3_all-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2-aborted-5min/w3_all-20261023.jsonl.gz",
+   "size": 74623,
+   "src_size": 74623,
+   "mtime": 1792767402.0957983
+  },
+  "logs/archive/paper-run2-aborted-5min/w3_fast-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2-aborted-5min/w3_fast-20261023.jsonl.gz",
+   "size": 87857,
+   "src_size": 87857,
+   "mtime": 1792767400.166558
+  },
+  "logs/archive/paper-run2-aborted-5min/w3_flow-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2-aborted-5min/w3_flow-20261023.jsonl.gz",
+   "size": 67635,
+   "src_size": 67635,
+   "mtime": 1792767401.8735445
+  },
+  "logs/archive/paper-run2-aborted-5min/w3_pf-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2-aborted-5min/w3_pf-20261023.jsonl.gz",
+   "size": 67002,
+   "src_size": 67002,
+   "mtime": 1792767400.3241465
+  },
+  "logs/archive/paper-run2-aborted-5min/w5-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2-aborted-5min/w5-20261023.jsonl.gz",
+   "size": 32933,
+   "src_size": 32933,
+   "mtime": 1792767390.4195092
+  },
+  "logs/archive/paper-run2-aborted-5min/w5_all-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2-aborted-5min/w5_all-20261023.jsonl.gz",
+   "size": 55119,
+   "src_size": 55119,
+   "mtime": 1792767404.026121
+  },
+  "logs/archive/paper-run2-aborted-5min/w8_all-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2-aborted-5min/w8_all-20261023.jsonl.gz",
+   "size": 49355,
+   "src_size": 49355,
+   "mtime": 1792767401.933313
+  },
+  "logs/archive/paper-run2b-precount/summary.json": {
+   "gz": "paper-runs/runs/archive/paper-run2b-precount/summary.json.gz",
+   "size": 11385,
+   "src_size": 11385,
+   "mtime": 1792916142.1369925
+  },
+  "logs/archive/paper-run2b-precount/summary.md": {
+   "gz": "paper-runs/runs/archive/paper-run2b-precount/summary.md.gz",
+   "size": 9241,
+   "src_size": 9241,
+   "mtime": 1792916142.1123796
+  },
+  "logs/archive/paper-run2b-precount/w2_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-precount/w2_all_g1-20261025.jsonl.gz",
+   "size": 141337,
+   "src_size": 141337,
+   "mtime": 1792916162.3797548
+  },
+  "logs/archive/paper-run2b-precount/w3-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-precount/w3-20261025.jsonl.gz",
+   "size": 91302,
+   "src_size": 91302,
+   "mtime": 1792916138.5579944
+  },
+  "logs/archive/paper-run2b-precount/w3_all-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-precount/w3_all-20261025.jsonl.gz",
+   "size": 98721,
+   "src_size": 98721,
+   "mtime": 1792916162.3993704
+  },
+  "logs/archive/paper-run2b-precount/w3_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-precount/w3_all_g1-20261025.jsonl.gz",
+   "size": 102061,
+   "src_size": 102061,
+   "mtime": 1792916162.3917742
+  },
+  "logs/archive/paper-run2b-precount/w3_fast_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-precount/w3_fast_g1-20261025.jsonl.gz",
+   "size": 81682,
+   "src_size": 81682,
+   "mtime": 1792916162.4655454
+  },
+  "logs/archive/paper-run2b-precount/w3_flow_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-precount/w3_flow_g1-20261025.jsonl.gz",
+   "size": 109362,
+   "src_size": 109362,
+   "mtime": 1792916161.405226
+  },
+  "logs/archive/paper-run2b-precount/w3_pf_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-precount/w3_pf_g1-20261025.jsonl.gz",
+   "size": 87696,
+   "src_size": 87696,
+   "mtime": 1792916142.428571
+  },
+  "logs/archive/paper-run2b-precount/w5-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-precount/w5-20261025.jsonl.gz",
+   "size": 32291,
+   "src_size": 32291,
+   "mtime": 1792916138.3081064
+  },
+  "logs/archive/paper-run2b-precount/w5_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-precount/w5_all_g1-20261025.jsonl.gz",
+   "size": 62647,
+   "src_size": 62647,
+   "mtime": 1792916162.447521
+  },
+  "logs/archive/paper-run2b-precount/w8_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-precount/w8_all_g1-20261025.jsonl.gz",
+   "size": 60160,
+   "src_size": 60160,
+   "mtime": 1792916162.4385538
+  },
+  "logs/archive/paper-run2b-slept/summary.json": {
+   "gz": "paper-runs/runs/archive/paper-run2b-slept/summary.json.gz",
+   "size": 12572,
+   "src_size": 12572,
+   "mtime": 1792782668.9494753
+  },
+  "logs/archive/paper-run2b-slept/summary.md": {
+   "gz": "paper-runs/runs/archive/paper-run2b-slept/summary.md.gz",
+   "size": 9521,
+   "src_size": 9521,
+   "mtime": 1792782668.926269
+  },
+  "logs/archive/paper-run2b-slept/w2_all_g1-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-slept/w2_all_g1-20261023.jsonl.gz",
+   "size": 72310,
+   "src_size": 72310,
+   "mtime": 1792782654.9073825
+  },
+  "logs/archive/paper-run2b-slept/w3-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-slept/w3-20261023.jsonl.gz",
+   "size": 52355,
+   "src_size": 52355,
+   "mtime": 1792782650.9430296
+  },
+  "logs/archive/paper-run2b-slept/w3_all-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-slept/w3_all-20261023.jsonl.gz",
+   "size": 58139,
+   "src_size": 58139,
+   "mtime": 1792782651.635083
+  },
+  "logs/archive/paper-run2b-slept/w3_all_g1-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-slept/w3_all_g1-20261023.jsonl.gz",
+   "size": 61604,
+   "src_size": 61604,
+   "mtime": 1792782653.884137
+  },
+  "logs/archive/paper-run2b-slept/w3_fast_g1-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-slept/w3_fast_g1-20261023.jsonl.gz",
+   "size": 58455,
+   "src_size": 58455,
+   "mtime": 1792782656.4609768
+  },
+  "logs/archive/paper-run2b-slept/w3_flow_g1-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-slept/w3_flow_g1-20261023.jsonl.gz",
+   "size": 60899,
+   "src_size": 60899,
+   "mtime": 1792782657.0165136
+  },
+  "logs/archive/paper-run2b-slept/w3_pf_g1-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-slept/w3_pf_g1-20261023.jsonl.gz",
+   "size": 50194,
+   "src_size": 50194,
+   "mtime": 1792782657.5964417
+  },
+  "logs/archive/paper-run2b-slept/w5-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-slept/w5-20261023.jsonl.gz",
+   "size": 21964,
+   "src_size": 21964,
+   "mtime": 1792782651.6113775
+  },
+  "logs/archive/paper-run2b-slept/w5_all_g1-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-slept/w5_all_g1-20261023.jsonl.gz",
+   "size": 43348,
+   "src_size": 43348,
+   "mtime": 1792782655.8553462
+  },
+  "logs/archive/paper-run2b-slept/w8_all_g1-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-run2b-slept/w8_all_g1-20261023.jsonl.gz",
+   "size": 38973,
+   "src_size": 38973,
+   "mtime": 1792782655.8553462
+  },
+  "logs/archive/paper-testnet-precount/summary.json": {
+   "gz": "paper-runs/runs/archive/paper-testnet-precount/summary.json.gz",
+   "size": 1670,
+   "src_size": 1670,
+   "mtime": 1792916133.692357
+  },
+  "logs/archive/paper-testnet-precount/summary.md": {
+   "gz": "paper-runs/runs/archive/paper-testnet-precount/summary.md.gz",
+   "size": 1635,
+   "src_size": 1635,
+   "mtime": 1792916133.6799724
+  },
+  "logs/archive/paper-testnet-precount/tn_w3-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-testnet-precount/tn_w3-20261025.jsonl.gz",
+   "size": 54329,
+   "src_size": 54329,
+   "mtime": 1792916157.0134852
+  },
+  "logs/archive/paper-testnet-precount/tn_w3_all-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-testnet-precount/tn_w3_all-20261025.jsonl.gz",
+   "size": 55728,
+   "src_size": 55728,
+   "mtime": 1792916157.015487
+  },
+  "logs/archive/paper-testnet-slept/summary.json": {
+   "gz": "paper-runs/runs/archive/paper-testnet-slept/summary.json.gz",
+   "size": 2643,
+   "src_size": 2643,
+   "mtime": 1792782658.8800533
+  },
+  "logs/archive/paper-testnet-slept/summary.md": {
+   "gz": "paper-runs/runs/archive/paper-testnet-slept/summary.md.gz",
+   "size": 1998,
+   "src_size": 1998,
+   "mtime": 1792782658.8456612
+  },
+  "logs/archive/paper-testnet-slept/tn_w3-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-testnet-slept/tn_w3-20261023.jsonl.gz",
+   "size": 186109,
+   "src_size": 186109,
+   "mtime": 1792782647.8183446
+  },
+  "logs/archive/paper-testnet-slept/tn_w3_all-20261023.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-testnet-slept/tn_w3_all-20261023.jsonl.gz",
+   "size": 162370,
+   "src_size": 162370,
+   "mtime": 1792782648.5455647
+  },
+  "logs/archive/paper-txflow-smoke/summary.json": {
+   "gz": "paper-runs/runs/archive/paper-txflow-smoke/summary.json.gz",
+   "size": 4225,
+   "src_size": 4225,
+   "mtime": 1792918357.2744026
+  },
+  "logs/archive/paper-txflow-smoke/summary.md": {
+   "gz": "paper-runs/runs/archive/paper-txflow-smoke/summary.md.gz",
+   "size": 4085,
+   "src_size": 4085,
+   "mtime": 1792918357.2528925
+  },
+  "logs/archive/paper-txflow-smoke/tx_w3-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-txflow-smoke/tx_w3-20261025.jsonl.gz",
+   "size": 40620,
+   "src_size": 40620,
+   "mtime": 1792918342.1841786
+  },
+  "logs/archive/paper-txflow-smoke/tx_w3_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-txflow-smoke/tx_w3_all_g1-20261025.jsonl.gz",
+   "size": 32606,
+   "src_size": 32606,
+   "mtime": 1792918344.4893332
+  },
+  "logs/archive/paper-txflow-smoke/tx_w5-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-txflow-smoke/tx_w5-20261025.jsonl.gz",
+   "size": 13605,
+   "src_size": 13605,
+   "mtime": 1792918343.4862654
+  },
+  "logs/archive/paper-txflow-smoke/tx_w5_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-txflow-smoke/tx_w5_all_g1-20261025.jsonl.gz",
+   "size": 8412,
+   "src_size": 8412,
+   "mtime": 1792918345.1132526
+  },
+  "logs/archive/paper-txflow-smoke/tx_w8_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/paper-txflow-smoke/tx_w8_all_g1-20261025.jsonl.gz",
+   "size": 7593,
+   "src_size": 7593,
+   "mtime": 1792918346.038154
+  },
+  "logs/archive/smoke-lit-5x-vgon/bot-dn-paper-lit-5x-vgon.log": {
+   "gz": "paper-runs/runs/archive/smoke-lit-5x-vgon/bot-dn-paper-lit-5x-vgon.log.gz",
+   "size": 1446,
+   "src_size": 1446,
+   "mtime": 1792993434.7070768
+  },
+  "logs/archive/smoke-lit-5x-vgon/dn-paper-lit-5x-vgon/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/archive/smoke-lit-5x-vgon/dn-paper-lit-5x-vgon/dn-20261026.jsonl.gz",
+   "size": 1458,
+   "src_size": 1458,
+   "mtime": 1792993434.7070768
+  },
+  "logs/archive/smoke-lit-5x-vgon/dn-paper-lit-5x-vgon/summary.md": {
+   "gz": "paper-runs/runs/archive/smoke-lit-5x-vgon/dn-paper-lit-5x-vgon/summary.md.gz",
+   "size": 981,
+   "src_size": 981,
+   "mtime": 1792993434.708797
+  },
+  "logs/archive/smoke-rh-10x/bot-dn-paper-rh-10x.log": {
+   "gz": "paper-runs/runs/archive/smoke-rh-10x/bot-dn-paper-rh-10x.log.gz",
+   "size": 2515,
+   "src_size": 2515,
+   "mtime": 1792941958.5596764
+  },
+  "logs/archive/smoke-rh-10x/dn-paper-rh-10x/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/archive/smoke-rh-10x/dn-paper-rh-10x/dn-20261025.jsonl.gz",
+   "size": 1678,
+   "src_size": 1678,
+   "mtime": 1792941958.5596764
+  },
+  "logs/archive/smoke-rh-10x/dn-paper-rh-10x/summary.md": {
+   "gz": "paper-runs/runs/archive/smoke-rh-10x/dn-paper-rh-10x/summary.md.gz",
+   "size": 1275,
+   "src_size": 1275,
+   "mtime": 1792941958.5675476
+  },
+  "logs/archive/smoke-xmr-2x/bot-dn-paper-xmr-2x.log": {
+   "gz": "paper-runs/runs/archive/smoke-xmr-2x/bot-dn-paper-xmr-2x.log.gz",
+   "size": 1919,
+   "src_size": 1919,
+   "mtime": 1793078603.7526057
+  },
+  "logs/archive/smoke-xmr-2x/dn-paper-xmr-2x/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/archive/smoke-xmr-2x/dn-paper-xmr-2x/dn-20261027.jsonl.gz",
+   "size": 1497,
+   "src_size": 1497,
+   "mtime": 1793078603.7526057
+  },
+  "logs/archive/smoke-xmr-2x/dn-paper-xmr-2x/summary.md": {
+   "gz": "paper-runs/runs/archive/smoke-xmr-2x/dn-paper-xmr-2x/summary.md.gz",
+   "size": 983,
+   "src_size": 983,
+   "mtime": 1793078603.7569447
+  },
+  "logs/bot-dn-paper-dn-smoke2.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-dn-smoke2.log.gz",
+   "size": 3619,
+   "src_size": 3619,
+   "mtime": 1792937417.2125006
+  },
+  "logs/bot-dn-paper-lit-2x-vgoff.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-lit-2x-vgoff.log.gz",
+   "size": 3053758,
+   "src_size": 3053758,
+   "mtime": 1793299053.6564467
+  },
+  "logs/bot-dn-paper-lit-3x-vgoff.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-lit-3x-vgoff.log.gz",
+   "size": 3094531,
+   "src_size": 3094531,
+   "mtime": 1793299046.9247286
+  },
+  "logs/bot-dn-paper-lit-3x-vgon.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-lit-3x-vgon.log.gz",
+   "size": 3115874,
+   "src_size": 3115874,
+   "mtime": 1793299056.0913143
+  },
+  "logs/bot-dn-paper-lit-5x-vgoff.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-lit-5x-vgoff.log.gz",
+   "size": 3033011,
+   "src_size": 3033011,
+   "mtime": 1793295698.6592197
+  },
+  "logs/bot-dn-paper-lit-5x-vgon.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-lit-5x-vgon.log.gz",
+   "size": 3080926,
+   "src_size": 3080926,
+   "mtime": 1793295696.387175
+  },
+  "logs/bot-dn-paper-rh-10x-floor.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-rh-10x-floor.log.gz",
+   "size": 4737538,
+   "src_size": 4737538,
+   "mtime": 1793295690.4131415
+  },
+  "logs/bot-dn-paper-rh-10x-taker.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-rh-10x-taker.log.gz",
+   "size": 4641840,
+   "src_size": 4641840,
+   "mtime": 1793299038.7860155
+  },
+  "logs/bot-dn-paper-rh-10x.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-rh-10x.log.gz",
+   "size": 4583507,
+   "src_size": 4583507,
+   "mtime": 1793295689.8645556
+  },
+  "logs/bot-dn-paper-rh-20x.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-rh-20x.log.gz",
+   "size": 4646458,
+   "src_size": 4646458,
+   "mtime": 1793295690.1079016
+  },
+  "logs/bot-dn-paper-rh-5x.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-rh-5x.log.gz",
+   "size": 4557387,
+   "src_size": 4557387,
+   "mtime": 1793295689.6781392
+  },
+  "logs/bot-dn-paper-xmr-2x.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-xmr-2x.log.gz",
+   "size": 88760,
+   "src_size": 88760,
+   "mtime": 1793086653.6496081
+  },
+  "logs/bot-dn-paper-xmr.log": {
+   "gz": "paper-runs/runs/bot-dn-paper-xmr.log.gz",
+   "size": 7919553,
+   "src_size": 7919553,
+   "mtime": 1793877244.1467674
+  },
+  "logs/bot-dn-paper.log": {
+   "gz": "paper-runs/runs/bot-dn-paper.log.gz",
+   "size": 7774,
+   "src_size": 7774,
+   "mtime": 1792919617.7643647
+  },
+  "logs/bot-dn-testnet-selftest.log": {
+   "gz": "paper-runs/runs/bot-dn-testnet-selftest.log.gz",
+   "size": 3282500,
+   "src_size": 3282500,
+   "mtime": 1793368473.1256788
+  },
+  "logs/bot-paper-mainnet-litperp.log": {
+   "gz": "paper-runs/runs/bot-paper-mainnet-litperp.log.gz",
+   "size": 1278290,
+   "src_size": 1278290,
+   "mtime": 1793015105.1634085
+  },
+  "logs/bot-paper-mainnet-litspot.log": {
+   "gz": "paper-runs/runs/bot-paper-mainnet-litspot.log.gz",
+   "size": 1413861,
+   "src_size": 1413861,
+   "mtime": 1793015094.9090865
+  },
+  "logs/bot-paper-mainnet-litspot12d.log": {
+   "gz": "paper-runs/runs/bot-paper-mainnet-litspot12d.log.gz",
+   "size": 3272593,
+   "src_size": 3272593,
+   "mtime": 1793167175.1697972
+  },
+  "logs/bot-paper-mainnet-litspot12dlat.log": {
+   "gz": "paper-runs/runs/bot-paper-mainnet-litspot12dlat.log.gz",
+   "size": 24726658,
+   "src_size": 24726658,
+   "mtime": 1793877179.8784723
+  },
+  "logs/bot-paper-rh-lit.log": {
+   "gz": "paper-runs/runs/bot-paper-rh-lit.log.gz",
+   "size": 1275880,
+   "src_size": 1275880,
+   "mtime": 1793015095.9601483
+  },
+  "logs/bot-paper-rh.log": {
+   "gz": "paper-runs/runs/bot-paper-rh.log.gz",
+   "size": 646309,
+   "src_size": 646309,
+   "mtime": 1792926995.6078322
+  },
+  "logs/bot-paper-testnet.log": {
+   "gz": "paper-runs/runs/bot-paper-testnet.log.gz",
+   "size": 673511,
+   "src_size": 673511,
+   "mtime": 1792924115.3126504
+  },
+  "logs/bot-paper-txflow.log": {
+   "gz": "paper-runs/runs/bot-paper-txflow.log.gz",
+   "size": 222482,
+   "src_size": 222482,
+   "mtime": 1792927396.9610593
+  },
+  "logs/carry/baseline.json": {
+   "gz": "paper-runs/runs/carry/baseline.json.gz",
+   "size": 1511,
+   "src_size": 1511,
+   "mtime": 1793876725.8168542
+  },
+  "logs/carry/history.jsonl": {
+   "gz": "paper-runs/runs/carry/history.jsonl.gz",
+   "size": 75361,
+   "src_size": 75361,
+   "mtime": 1793876725.8297083
+  },
+  "logs/carry/status.json": {
+   "gz": "paper-runs/runs/carry/status.json.gz",
+   "size": 4075,
+   "src_size": 4075,
+   "mtime": 1793876725.8227258
+  },
+  "logs/carry/status.txt": {
+   "gz": "paper-runs/runs/carry/status.txt.gz",
+   "size": 1758,
+   "src_size": 1758,
+   "mtime": 1793876725.8254492
+  },
+  "logs/dn-paper-dn-smoke2/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-dn-smoke2/dn-20261025.jsonl.gz",
+   "size": 1430,
+   "src_size": 1430,
+   "mtime": 1792937417.2138202
+  },
+  "logs/dn-paper-dn-smoke2/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-dn-smoke2/summary.md.gz",
+   "size": 1167,
+   "src_size": 1167,
+   "mtime": 1792937417.2190294
+  },
+  "logs/dn-paper-lit-2x-vgoff/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-2x-vgoff/dn-20261026.jsonl.gz",
+   "size": 56788,
+   "src_size": 56788,
+   "mtime": 1793058927.207615
+  },
+  "logs/dn-paper-lit-2x-vgoff/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-2x-vgoff/dn-20261027.jsonl.gz",
+   "size": 213991,
+   "src_size": 213991,
+   "mtime": 1793145396.1628084
+  },
+  "logs/dn-paper-lit-2x-vgoff/dn-20261028.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-2x-vgoff/dn-20261028.jsonl.gz",
+   "size": 350490,
+   "src_size": 350490,
+   "mtime": 1793231999.030426
+  },
+  "logs/dn-paper-lit-2x-vgoff/dn-20261029.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-2x-vgoff/dn-20261029.jsonl.gz",
+   "size": 386299,
+   "src_size": 386299,
+   "mtime": 1793298799.964085
+  },
+  "logs/dn-paper-lit-2x-vgoff/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-lit-2x-vgoff/summary.md.gz",
+   "size": 1130,
+   "src_size": 1130,
+   "mtime": 1793299023.019034
+  },
+  "logs/dn-paper-lit-3x-vgoff/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-3x-vgoff/dn-20261026.jsonl.gz",
+   "size": 57661,
+   "src_size": 57661,
+   "mtime": 1793059011.8243117
+  },
+  "logs/dn-paper-lit-3x-vgoff/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-3x-vgoff/dn-20261027.jsonl.gz",
+   "size": 215116,
+   "src_size": 215116,
+   "mtime": 1793145481.566025
+  },
+  "logs/dn-paper-lit-3x-vgoff/dn-20261028.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-3x-vgoff/dn-20261028.jsonl.gz",
+   "size": 353350,
+   "src_size": 353350,
+   "mtime": 1793231999.1994138
+  },
+  "logs/dn-paper-lit-3x-vgoff/dn-20261029.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-3x-vgoff/dn-20261029.jsonl.gz",
+   "size": 426248,
+   "src_size": 426248,
+   "mtime": 1793298796.18656
+  },
+  "logs/dn-paper-lit-3x-vgoff/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-lit-3x-vgoff/summary.md.gz",
+   "size": 1130,
+   "src_size": 1130,
+   "mtime": 1793299023.3866556
+  },
+  "logs/dn-paper-lit-3x-vgon/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-3x-vgon/dn-20261026.jsonl.gz",
+   "size": 56969,
+   "src_size": 56969,
+   "mtime": 1793059006.2169912
+  },
+  "logs/dn-paper-lit-3x-vgon/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-3x-vgon/dn-20261027.jsonl.gz",
+   "size": 213330,
+   "src_size": 213330,
+   "mtime": 1793145480.3834395
+  },
+  "logs/dn-paper-lit-3x-vgon/dn-20261028.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-3x-vgon/dn-20261028.jsonl.gz",
+   "size": 359423,
+   "src_size": 359423,
+   "mtime": 1793231998.1110792
+  },
+  "logs/dn-paper-lit-3x-vgon/dn-20261029.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-3x-vgon/dn-20261029.jsonl.gz",
+   "size": 437635,
+   "src_size": 437635,
+   "mtime": 1793298798.4627354
+  },
+  "logs/dn-paper-lit-3x-vgon/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-lit-3x-vgon/summary.md.gz",
+   "size": 1131,
+   "src_size": 1131,
+   "mtime": 1793299023.47102
+  },
+  "logs/dn-paper-lit-5x-vgoff/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-5x-vgoff/dn-20261026.jsonl.gz",
+   "size": 57253,
+   "src_size": 57253,
+   "mtime": 1793059015.8234491
+  },
+  "logs/dn-paper-lit-5x-vgoff/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-5x-vgoff/dn-20261027.jsonl.gz",
+   "size": 213745,
+   "src_size": 213745,
+   "mtime": 1793145488.0870974
+  },
+  "logs/dn-paper-lit-5x-vgoff/dn-20261028.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-5x-vgoff/dn-20261028.jsonl.gz",
+   "size": 356034,
+   "src_size": 356034,
+   "mtime": 1793231999.0324323
+  },
+  "logs/dn-paper-lit-5x-vgoff/dn-20261029.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-5x-vgoff/dn-20261029.jsonl.gz",
+   "size": 600241,
+   "src_size": 600241,
+   "mtime": 1793295698.665272
+  },
+  "logs/dn-paper-lit-5x-vgoff/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-lit-5x-vgoff/summary.md.gz",
+   "size": 1062,
+   "src_size": 1062,
+   "mtime": 1793295698.6713185
+  },
+  "logs/dn-paper-lit-5x-vgon/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-5x-vgon/dn-20261026.jsonl.gz",
+   "size": 57256,
+   "src_size": 57256,
+   "mtime": 1793059015.3169653
+  },
+  "logs/dn-paper-lit-5x-vgon/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-5x-vgon/dn-20261027.jsonl.gz",
+   "size": 214444,
+   "src_size": 214444,
+   "mtime": 1793145493.985605
+  },
+  "logs/dn-paper-lit-5x-vgon/dn-20261028.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-5x-vgon/dn-20261028.jsonl.gz",
+   "size": 360291,
+   "src_size": 360291,
+   "mtime": 1793231999.1725278
+  },
+  "logs/dn-paper-lit-5x-vgon/dn-20261029.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-lit-5x-vgon/dn-20261029.jsonl.gz",
+   "size": 562926,
+   "src_size": 562926,
+   "mtime": 1793295696.387175
+  },
+  "logs/dn-paper-lit-5x-vgon/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-lit-5x-vgon/summary.md.gz",
+   "size": 1075,
+   "src_size": 1075,
+   "mtime": 1793295696.396254
+  },
+  "logs/dn-paper-rh-10x-floor/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x-floor/dn-20261026.jsonl.gz",
+   "size": 57941,
+   "src_size": 57941,
+   "mtime": 1793059012.6879468
+  },
+  "logs/dn-paper-rh-10x-floor/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x-floor/dn-20261027.jsonl.gz",
+   "size": 344538,
+   "src_size": 344538,
+   "mtime": 1793145483.854245
+  },
+  "logs/dn-paper-rh-10x-floor/dn-20261028.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x-floor/dn-20261028.jsonl.gz",
+   "size": 251041,
+   "src_size": 251041,
+   "mtime": 1793231957.1650972
+  },
+  "logs/dn-paper-rh-10x-floor/dn-20261029.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x-floor/dn-20261029.jsonl.gz",
+   "size": 177423,
+   "src_size": 177423,
+   "mtime": 1793295690.4101286
+  },
+  "logs/dn-paper-rh-10x-floor/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x-floor/summary.md.gz",
+   "size": 1349,
+   "src_size": 1349,
+   "mtime": 1793295690.4151587
+  },
+  "logs/dn-paper-rh-10x-taker/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x-taker/dn-20261026.jsonl.gz",
+   "size": 58026,
+   "src_size": 58026,
+   "mtime": 1793059009.687148
+  },
+  "logs/dn-paper-rh-10x-taker/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x-taker/dn-20261027.jsonl.gz",
+   "size": 213476,
+   "src_size": 213476,
+   "mtime": 1793145480.4512825
+  },
+  "logs/dn-paper-rh-10x-taker/dn-20261028.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x-taker/dn-20261028.jsonl.gz",
+   "size": 214654,
+   "src_size": 214654,
+   "mtime": 1793231950.3590615
+  },
+  "logs/dn-paper-rh-10x-taker/dn-20261029.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x-taker/dn-20261029.jsonl.gz",
+   "size": 297104,
+   "src_size": 297104,
+   "mtime": 1793298797.9760807
+  },
+  "logs/dn-paper-rh-10x-taker/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x-taker/summary.md.gz",
+   "size": 1375,
+   "src_size": 1375,
+   "mtime": 1793299023.6666987
+  },
+  "logs/dn-paper-rh-10x/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x/dn-20261026.jsonl.gz",
+   "size": 57619,
+   "src_size": 57619,
+   "mtime": 1793059007.866645
+  },
+  "logs/dn-paper-rh-10x/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x/dn-20261027.jsonl.gz",
+   "size": 214433,
+   "src_size": 214433,
+   "mtime": 1793145550.2161865
+  },
+  "logs/dn-paper-rh-10x/dn-20261028.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x/dn-20261028.jsonl.gz",
+   "size": 216179,
+   "src_size": 216179,
+   "mtime": 1793231957.9922645
+  },
+  "logs/dn-paper-rh-10x/dn-20261029.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x/dn-20261029.jsonl.gz",
+   "size": 253022,
+   "src_size": 253022,
+   "mtime": 1793295689.859741
+  },
+  "logs/dn-paper-rh-10x/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-rh-10x/summary.md.gz",
+   "size": 1364,
+   "src_size": 1364,
+   "mtime": 1793295689.8662832
+  },
+  "logs/dn-paper-rh-20x/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-20x/dn-20261026.jsonl.gz",
+   "size": 57607,
+   "src_size": 57607,
+   "mtime": 1793059010.2391813
+  },
+  "logs/dn-paper-rh-20x/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-20x/dn-20261027.jsonl.gz",
+   "size": 214705,
+   "src_size": 214705,
+   "mtime": 1793145483.3470917
+  },
+  "logs/dn-paper-rh-20x/dn-20261028.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-20x/dn-20261028.jsonl.gz",
+   "size": 215083,
+   "src_size": 215083,
+   "mtime": 1793231961.198622
+  },
+  "logs/dn-paper-rh-20x/dn-20261029.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-20x/dn-20261029.jsonl.gz",
+   "size": 325393,
+   "src_size": 325393,
+   "mtime": 1793295690.1063588
+  },
+  "logs/dn-paper-rh-20x/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-rh-20x/summary.md.gz",
+   "size": 1397,
+   "src_size": 1397,
+   "mtime": 1793295690.1103077
+  },
+  "logs/dn-paper-rh-5x/dn-20261026.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-5x/dn-20261026.jsonl.gz",
+   "size": 57327,
+   "src_size": 57327,
+   "mtime": 1793059008.3466673
+  },
+  "logs/dn-paper-rh-5x/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-5x/dn-20261027.jsonl.gz",
+   "size": 214570,
+   "src_size": 214570,
+   "mtime": 1793145488.3408477
+  },
+  "logs/dn-paper-rh-5x/dn-20261028.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-5x/dn-20261028.jsonl.gz",
+   "size": 215621,
+   "src_size": 215621,
+   "mtime": 1793231955.2791574
+  },
+  "logs/dn-paper-rh-5x/dn-20261029.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-rh-5x/dn-20261029.jsonl.gz",
+   "size": 214120,
+   "src_size": 214120,
+   "mtime": 1793295689.6741068
+  },
+  "logs/dn-paper-rh-5x/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-rh-5x/summary.md.gz",
+   "size": 1346,
+   "src_size": 1346,
+   "mtime": 1793295689.6801498
+  },
+  "logs/dn-paper-xmr-2x/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr-2x/dn-20261027.jsonl.gz",
+   "size": 21230,
+   "src_size": 21230,
+   "mtime": 1793086623.5109665
+  },
+  "logs/dn-paper-xmr-2x/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-xmr-2x/summary.md.gz",
+   "size": 982,
+   "src_size": 982,
+   "mtime": 1793086571.545402
+  },
+  "logs/dn-paper-xmr/dn-20261027.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261027.jsonl.gz",
+   "size": 184983,
+   "src_size": 184983,
+   "mtime": 1793145494.060994
+  },
+  "logs/dn-paper-xmr/dn-20261028.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261028.jsonl.gz",
+   "size": 245383,
+   "src_size": 245383,
+   "mtime": 1793231967.0138364
+  },
+  "logs/dn-paper-xmr/dn-20261029.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261029.jsonl.gz",
+   "size": 242578,
+   "src_size": 242578,
+   "mtime": 1793318312.7270348
+  },
+  "logs/dn-paper-xmr/dn-20261030.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261030.jsonl.gz",
+   "size": 203434,
+   "src_size": 203434,
+   "mtime": 1793404579.1433756
+  },
+  "logs/dn-paper-xmr/dn-20261031.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261031.jsonl.gz",
+   "size": 243722,
+   "src_size": 243722,
+   "mtime": 1793491055.7288759
+  },
+  "logs/dn-paper-xmr/dn-20261101.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261101.jsonl.gz",
+   "size": 244219,
+   "src_size": 244219,
+   "mtime": 1793577525.502397
+  },
+  "logs/dn-paper-xmr/dn-20261102.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261102.jsonl.gz",
+   "size": 236904,
+   "src_size": 236904,
+   "mtime": 1793663998.0777013
+  },
+  "logs/dn-paper-xmr/dn-20261103.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261103.jsonl.gz",
+   "size": 126332,
+   "src_size": 126332,
+   "mtime": 1793709939.0571456
+  },
+  "logs/dn-paper-xmr/dn-20261105.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261105.jsonl.gz",
+   "size": 67502,
+   "src_size": 67502,
+   "mtime": 1793876994.0463574
+  },
+  "logs/dn-paper-xmr/summary.md": {
+   "gz": "paper-runs/runs/dn-paper-xmr/summary.md.gz",
+   "size": 1029,
+   "src_size": 1029,
+   "mtime": 1793877240.7868347
+  },
+  "logs/dn-paper/dn-20261025.jsonl": {
+   "gz": "paper-runs/runs/dn-paper/dn-20261025.jsonl.gz",
+   "size": 29417,
+   "src_size": 29417,
+   "mtime": 1792919617.7643647
+  },
+  "logs/dn-paper/summary.md": {
+   "gz": "paper-runs/runs/dn-paper/summary.md.gz",
+   "size": 1201,
+   "src_size": 1201,
+   "mtime": 1792919617.765454
+  },
+  "logs/paper-mainnet-litperp/summary.json": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/summary.json.gz",
+   "size": 14843,
+   "src_size": 14843,
+   "mtime": 1793015141.3907762
+  },
+  "logs/paper-mainnet-litperp/summary.md": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/summary.md.gz",
+   "size": 12689,
+   "src_size": 12689,
+   "mtime": 1793015141.3709311
+  },
+  "logs/paper-mainnet-litperp/w12_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w12_all_g1-20261026.jsonl.gz",
+   "size": 2092605,
+   "src_size": 2092605,
+   "mtime": 1793015102.413334
+  },
+  "logs/paper-mainnet-litperp/w12_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w12_all_g1_vg-20261026.jsonl.gz",
+   "size": 2116227,
+   "src_size": 2116227,
+   "mtime": 1793015105.3867447
+  },
+  "logs/paper-mainnet-litperp/w20_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w20_all_g1-20261026.jsonl.gz",
+   "size": 2037854,
+   "src_size": 2037854,
+   "mtime": 1793015103.197391
+  },
+  "logs/paper-mainnet-litperp/w2_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w2_all_g1-20261026.jsonl.gz",
+   "size": 3519516,
+   "src_size": 3519516,
+   "mtime": 1793015096.4334455
+  },
+  "logs/paper-mainnet-litperp/w3-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w3-20261026.jsonl.gz",
+   "size": 3727399,
+   "src_size": 3727399,
+   "mtime": 1793015097.058317
+  },
+  "logs/paper-mainnet-litperp/w3_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w3_all_g1-20261026.jsonl.gz",
+   "size": 3194203,
+   "src_size": 3194203,
+   "mtime": 1793015097.838487
+  },
+  "logs/paper-mainnet-litperp/w3_fast_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w3_fast_g1-20261026.jsonl.gz",
+   "size": 3207722,
+   "src_size": 3207722,
+   "mtime": 1793015098.4430094
+  },
+  "logs/paper-mainnet-litperp/w3_flow_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w3_flow_g1-20261026.jsonl.gz",
+   "size": 3926118,
+   "src_size": 3926118,
+   "mtime": 1793015099.055372
+  },
+  "logs/paper-mainnet-litperp/w3_pf_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w3_pf_g1-20261026.jsonl.gz",
+   "size": 3831062,
+   "src_size": 3831062,
+   "mtime": 1793015099.63269
+  },
+  "logs/paper-mainnet-litperp/w5-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w5-20261026.jsonl.gz",
+   "size": 2430561,
+   "src_size": 2430561,
+   "mtime": 1793015100.3972547
+  },
+  "logs/paper-mainnet-litperp/w5_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w5_all_g1-20261026.jsonl.gz",
+   "size": 2457912,
+   "src_size": 2457912,
+   "mtime": 1793015101.012862
+  },
+  "logs/paper-mainnet-litperp/w5_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w5_all_g1_vg-20261026.jsonl.gz",
+   "size": 2482460,
+   "src_size": 2482460,
+   "mtime": 1793015103.9576538
+  },
+  "logs/paper-mainnet-litperp/w8_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w8_all_g1-20261026.jsonl.gz",
+   "size": 2167072,
+   "src_size": 2167072,
+   "mtime": 1793015101.8096194
+  },
+  "logs/paper-mainnet-litperp/w8_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litperp/w8_all_g1_vg-20261026.jsonl.gz",
+   "size": 2214358,
+   "src_size": 2214358,
+   "mtime": 1793015104.5555656
+  },
+  "logs/paper-mainnet-litspot/summary.json": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/summary.json.gz",
+   "size": 14870,
+   "src_size": 14870,
+   "mtime": 1793015141.3039272
+  },
+  "logs/paper-mainnet-litspot/summary.md": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/summary.md.gz",
+   "size": 12610,
+   "src_size": 12610,
+   "mtime": 1793015141.2661529
+  },
+  "logs/paper-mainnet-litspot/w12_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w12_all_g1-20261026.jsonl.gz",
+   "size": 2488696,
+   "src_size": 2488696,
+   "mtime": 1793015099.0031395
+  },
+  "logs/paper-mainnet-litspot/w12_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w12_all_g1_vg-20261026.jsonl.gz",
+   "size": 2520520,
+   "src_size": 2520520,
+   "mtime": 1793015100.6433048
+  },
+  "logs/paper-mainnet-litspot/w20_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w20_all_g1-20261026.jsonl.gz",
+   "size": 2440232,
+   "src_size": 2440232,
+   "mtime": 1793015099.4186058
+  },
+  "logs/paper-mainnet-litspot/w2_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w2_all_g1-20261026.jsonl.gz",
+   "size": 3651035,
+   "src_size": 3651035,
+   "mtime": 1793015095.3662333
+  },
+  "logs/paper-mainnet-litspot/w3-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w3-20261026.jsonl.gz",
+   "size": 3013490,
+   "src_size": 3013490,
+   "mtime": 1793015095.743034
+  },
+  "logs/paper-mainnet-litspot/w3_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w3_all_g1-20261026.jsonl.gz",
+   "size": 3491302,
+   "src_size": 3491302,
+   "mtime": 1793015096.151235
+  },
+  "logs/paper-mainnet-litspot/w3_fast_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w3_fast_g1-20261026.jsonl.gz",
+   "size": 3553701,
+   "src_size": 3553701,
+   "mtime": 1793015096.5569549
+  },
+  "logs/paper-mainnet-litspot/w3_flow_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w3_flow_g1-20261026.jsonl.gz",
+   "size": 3309356,
+   "src_size": 3309356,
+   "mtime": 1793015096.9810038
+  },
+  "logs/paper-mainnet-litspot/w3_pf_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w3_pf_g1-20261026.jsonl.gz",
+   "size": 3266953,
+   "src_size": 3266953,
+   "mtime": 1793015097.3938737
+  },
+  "logs/paper-mainnet-litspot/w5-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w5-20261026.jsonl.gz",
+   "size": 2318756,
+   "src_size": 2318756,
+   "mtime": 1793015097.8123085
+  },
+  "logs/paper-mainnet-litspot/w5_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w5_all_g1-20261026.jsonl.gz",
+   "size": 3119434,
+   "src_size": 3119434,
+   "mtime": 1793015098.2098927
+  },
+  "logs/paper-mainnet-litspot/w5_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w5_all_g1_vg-20261026.jsonl.gz",
+   "size": 3142512,
+   "src_size": 3142512,
+   "mtime": 1793015099.813984
+  },
+  "logs/paper-mainnet-litspot/w8_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w8_all_g1-20261026.jsonl.gz",
+   "size": 2641303,
+   "src_size": 2641303,
+   "mtime": 1793015098.623312
+  },
+  "logs/paper-mainnet-litspot/w8_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot/w8_all_g1_vg-20261026.jsonl.gz",
+   "size": 2668048,
+   "src_size": 2668048,
+   "mtime": 1793015100.230227
+  },
+  "logs/paper-mainnet-litspot12d/summary.json": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/summary.json.gz",
+   "size": 5405,
+   "src_size": 5405,
+   "mtime": 1793167145.1150956
+  },
+  "logs/paper-mainnet-litspot12d/summary.md": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/summary.md.gz",
+   "size": 4596,
+   "src_size": 4596,
+   "mtime": 1793167145.1150956
+  },
+  "logs/paper-mainnet-litspot12d/w3-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w3-20261026.jsonl.gz",
+   "size": 4553248,
+   "src_size": 4553248,
+   "mtime": 1793059199.798491
+  },
+  "logs/paper-mainnet-litspot12d/w3-20261027.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w3-20261027.jsonl.gz",
+   "size": 11716645,
+   "src_size": 11716645,
+   "mtime": 1793145599.9323487
+  },
+  "logs/paper-mainnet-litspot12d/w3-20261028.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w3-20261028.jsonl.gz",
+   "size": 2158756,
+   "src_size": 2158756,
+   "mtime": 1793167175.232404
+  },
+  "logs/paper-mainnet-litspot12d/w5-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w5-20261026.jsonl.gz",
+   "size": 3438127,
+   "src_size": 3438127,
+   "mtime": 1793059199.798491
+  },
+  "logs/paper-mainnet-litspot12d/w5-20261027.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w5-20261027.jsonl.gz",
+   "size": 8694843,
+   "src_size": 8694843,
+   "mtime": 1793145599.9323487
+  },
+  "logs/paper-mainnet-litspot12d/w5-20261028.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w5-20261028.jsonl.gz",
+   "size": 1594531,
+   "src_size": 1594531,
+   "mtime": 1793167175.2344255
+  },
+  "logs/paper-mainnet-litspot12d/w5_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w5_all_g1-20261026.jsonl.gz",
+   "size": 4606039,
+   "src_size": 4606039,
+   "mtime": 1793059199.606122
+  },
+  "logs/paper-mainnet-litspot12d/w5_all_g1-20261027.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w5_all_g1-20261027.jsonl.gz",
+   "size": 11796051,
+   "src_size": 11796051,
+   "mtime": 1793145599.7309177
+  },
+  "logs/paper-mainnet-litspot12d/w5_all_g1-20261028.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w5_all_g1-20261028.jsonl.gz",
+   "size": 2308990,
+   "src_size": 2308990,
+   "mtime": 1793167177.2510068
+  },
+  "logs/paper-mainnet-litspot12d/w5_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w5_all_g1_vg-20261026.jsonl.gz",
+   "size": 4656648,
+   "src_size": 4656648,
+   "mtime": 1793059199.6072006
+  },
+  "logs/paper-mainnet-litspot12d/w5_all_g1_vg-20261027.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w5_all_g1_vg-20261027.jsonl.gz",
+   "size": 11931642,
+   "src_size": 11931642,
+   "mtime": 1793145599.7309177
+  },
+  "logs/paper-mainnet-litspot12d/w5_all_g1_vg-20261028.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w5_all_g1_vg-20261028.jsonl.gz",
+   "size": 2335322,
+   "src_size": 2335322,
+   "mtime": 1793167177.2510068
+  },
+  "logs/paper-mainnet-litspot12d/w8_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w8_all_g1-20261026.jsonl.gz",
+   "size": 3962893,
+   "src_size": 3962893,
+   "mtime": 1793059198.9840236
+  },
+  "logs/paper-mainnet-litspot12d/w8_all_g1-20261027.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w8_all_g1-20261027.jsonl.gz",
+   "size": 10038280,
+   "src_size": 10038280,
+   "mtime": 1793145599.7309177
+  },
+  "logs/paper-mainnet-litspot12d/w8_all_g1-20261028.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12d/w8_all_g1-20261028.jsonl.gz",
+   "size": 2082344,
+   "src_size": 2082344,
+   "mtime": 1793167177.2510068
+  },
+  "logs/paper-mainnet-litspot12dlat/summary.json": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/summary.json.gz",
+   "size": 5927,
+   "src_size": 5927,
+   "mtime": 1793877258.132239
+  },
+  "logs/paper-mainnet-litspot12dlat/summary.md": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/summary.md.gz",
+   "size": 5036,
+   "src_size": 5036,
+   "mtime": 1793877258.132239
+  },
+  "logs/paper-mainnet-litspot12dlat/w3-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261026.jsonl.gz",
+   "size": 10535408,
+   "src_size": 10535408,
+   "mtime": 1793059199.7318869
+  },
+  "logs/paper-mainnet-litspot12dlat/w3-20261027.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261027.jsonl.gz",
+   "size": 28219177,
+   "src_size": 28219177,
+   "mtime": 1793145598.8741014
+  },
+  "logs/paper-mainnet-litspot12dlat/w3-20261028.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261028.jsonl.gz",
+   "size": 24414949,
+   "src_size": 24414949,
+   "mtime": 1793231999.9377742
+  },
+  "logs/paper-mainnet-litspot12dlat/w3-20261029.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261029.jsonl.gz",
+   "size": 10524624,
+   "src_size": 10524624,
+   "mtime": 1793318393.2587256
+  },
+  "logs/paper-mainnet-litspot12dlat/w3-20261030.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261030.jsonl.gz",
+   "size": 2692182,
+   "src_size": 2692182,
+   "mtime": 1793404788.484516
+  },
+  "logs/paper-mainnet-litspot12dlat/w3-20261031.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261031.jsonl.gz",
+   "size": 3269459,
+   "src_size": 3269459,
+   "mtime": 1793491183.4314775
+  },
+  "logs/paper-mainnet-litspot12dlat/w3-20261101.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261101.jsonl.gz",
+   "size": 17640146,
+   "src_size": 17640146,
+   "mtime": 1793577598.7840173
+  },
+  "logs/paper-mainnet-litspot12dlat/w3-20261102.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261102.jsonl.gz",
+   "size": 17664647,
+   "src_size": 17664647,
+   "mtime": 1793663994.2349527
+  },
+  "logs/paper-mainnet-litspot12dlat/w3-20261103.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261103.jsonl.gz",
+   "size": 9777678,
+   "src_size": 9777678,
+   "mtime": 1793710088.3186746
+  },
+  "logs/paper-mainnet-litspot12dlat/w3-20261105.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261105.jsonl.gz",
+   "size": 4828506,
+   "src_size": 4828506,
+   "mtime": 1793877258.2777023
+  },
+  "logs/paper-mainnet-litspot12dlat/w5-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261026.jsonl.gz",
+   "size": 6050107,
+   "src_size": 6050107,
+   "mtime": 1793059199.7318869
+  },
+  "logs/paper-mainnet-litspot12dlat/w5-20261027.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261027.jsonl.gz",
+   "size": 16584043,
+   "src_size": 16584043,
+   "mtime": 1793145598.8741014
+  },
+  "logs/paper-mainnet-litspot12dlat/w5-20261028.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261028.jsonl.gz",
+   "size": 13745501,
+   "src_size": 13745501,
+   "mtime": 1793231999.9395318
+  },
+  "logs/paper-mainnet-litspot12dlat/w5-20261029.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261029.jsonl.gz",
+   "size": 7813406,
+   "src_size": 7813406,
+   "mtime": 1793318393.2587256
+  },
+  "logs/paper-mainnet-litspot12dlat/w5-20261030.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261030.jsonl.gz",
+   "size": 8614474,
+   "src_size": 8614474,
+   "mtime": 1793404791.8917325
+  },
+  "logs/paper-mainnet-litspot12dlat/w5-20261031.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261031.jsonl.gz",
+   "size": 10941248,
+   "src_size": 10941248,
+   "mtime": 1793491198.8884206
+  },
+  "logs/paper-mainnet-litspot12dlat/w5-20261101.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261101.jsonl.gz",
+   "size": 10579974,
+   "src_size": 10579974,
+   "mtime": 1793577598.7840173
+  },
+  "logs/paper-mainnet-litspot12dlat/w5-20261102.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261102.jsonl.gz",
+   "size": 10602327,
+   "src_size": 10602327,
+   "mtime": 1793663994.2349527
+  },
+  "logs/paper-mainnet-litspot12dlat/w5-20261103.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261103.jsonl.gz",
+   "size": 5984491,
+   "src_size": 5984491,
+   "mtime": 1793710088.3186746
+  },
+  "logs/paper-mainnet-litspot12dlat/w5-20261105.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261105.jsonl.gz",
+   "size": 3243205,
+   "src_size": 3243205,
+   "mtime": 1793877269.9773655
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261026.jsonl.gz",
+   "size": 4762716,
+   "src_size": 4762716,
+   "mtime": 1793059199.9318213
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261027.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261027.jsonl.gz",
+   "size": 11852134,
+   "src_size": 11852134,
+   "mtime": 1793145598.8741014
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261028.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261028.jsonl.gz",
+   "size": 9547588,
+   "src_size": 9547588,
+   "mtime": 1793231999.734913
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261029.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261029.jsonl.gz",
+   "size": 8629179,
+   "src_size": 8629179,
+   "mtime": 1793318397.3924906
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261030.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261030.jsonl.gz",
+   "size": 7513113,
+   "src_size": 7513113,
+   "mtime": 1793404792.719522
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261031.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261031.jsonl.gz",
+   "size": 8370431,
+   "src_size": 8370431,
+   "mtime": 1793491199.7487643
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261101.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261101.jsonl.gz",
+   "size": 8577527,
+   "src_size": 8577527,
+   "mtime": 1793577598.597956
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261102.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261102.jsonl.gz",
+   "size": 8661201,
+   "src_size": 8661201,
+   "mtime": 1793663994.2476878
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261103.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261103.jsonl.gz",
+   "size": 4399388,
+   "src_size": 4399388,
+   "mtime": 1793710088.3186746
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261105.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261105.jsonl.gz",
+   "size": 2256299,
+   "src_size": 2256299,
+   "mtime": 1793877275.477221
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261026.jsonl.gz",
+   "size": 4852283,
+   "src_size": 4852283,
+   "mtime": 1793059199.9304042
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261027.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261027.jsonl.gz",
+   "size": 11996436,
+   "src_size": 11996436,
+   "mtime": 1793145598.8741014
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261028.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261028.jsonl.gz",
+   "size": 9127616,
+   "src_size": 9127616,
+   "mtime": 1793231999.7827325
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261029.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261029.jsonl.gz",
+   "size": 8684480,
+   "src_size": 8684480,
+   "mtime": 1793318397.2006228
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261030.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261030.jsonl.gz",
+   "size": 7606860,
+   "src_size": 7606860,
+   "mtime": 1793404792.719522
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261031.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261031.jsonl.gz",
+   "size": 8456043,
+   "src_size": 8456043,
+   "mtime": 1793491199.892403
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261101.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261101.jsonl.gz",
+   "size": 8655872,
+   "src_size": 8655872,
+   "mtime": 1793577598.597956
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261102.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261102.jsonl.gz",
+   "size": 8762270,
+   "src_size": 8762270,
+   "mtime": 1793663994.2349527
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261103.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261103.jsonl.gz",
+   "size": 4443252,
+   "src_size": 4443252,
+   "mtime": 1793710088.3186746
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261105.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261105.jsonl.gz",
+   "size": 2296113,
+   "src_size": 2296113,
+   "mtime": 1793877279.7469535
+  },
+  "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261026.jsonl.gz",
+   "size": 4001008,
+   "src_size": 4001008,
+   "mtime": 1793059199.931508
+  },
+  "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261027.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261027.jsonl.gz",
+   "size": 9831368,
+   "src_size": 9831368,
+   "mtime": 1793145598.8741014
+  },
+  "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261028.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261028.jsonl.gz",
+   "size": 8461239,
+   "src_size": 8461239,
+   "mtime": 1793231999.738026
+  },
+  "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261029.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261029.jsonl.gz",
+   "size": 8003780,
+   "src_size": 8003780,
+   "mtime": 1793318396.218609
+  },
+  "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261030.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261030.jsonl.gz",
+   "size": 6832923,
+   "src_size": 6832923,
+   "mtime": 1793404792.724262
+  },
+  "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261031.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261031.jsonl.gz",
+   "size": 7451037,
+   "src_size": 7451037,
+   "mtime": 1793491199.892403
+  },
+  "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261101.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261101.jsonl.gz",
+   "size": 7488780,
+   "src_size": 7488780,
+   "mtime": 1793577598.597956
+  },
+  "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261102.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261102.jsonl.gz",
+   "size": 7463564,
+   "src_size": 7463564,
+   "mtime": 1793663994.2349527
+  },
+  "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261103.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261103.jsonl.gz",
+   "size": 3609776,
+   "src_size": 3609776,
+   "mtime": 1793710088.3186746
+  },
+  "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261105.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261105.jsonl.gz",
+   "size": 1918304,
+   "src_size": 1918304,
+   "mtime": 1793877282.8302472
+  },
+  "logs/paper-rh-lit/summary.json": {
+   "gz": "paper-runs/runs/paper-rh-lit/summary.json.gz",
+   "size": 14738,
+   "src_size": 14738,
+   "mtime": 1793015137.8344128
+  },
+  "logs/paper-rh-lit/summary.md": {
+   "gz": "paper-runs/runs/paper-rh-lit/summary.md.gz",
+   "size": 12629,
+   "src_size": 12629,
+   "mtime": 1793015137.7878947
+  },
+  "logs/paper-rh-lit/w12_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w12_all_g1-20261026.jsonl.gz",
+   "size": 2090206,
+   "src_size": 2090206,
+   "mtime": 1793015102.8960743
+  },
+  "logs/paper-rh-lit/w12_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w12_all_g1_vg-20261026.jsonl.gz",
+   "size": 2118665,
+   "src_size": 2118665,
+   "mtime": 1793015105.3421438
+  },
+  "logs/paper-rh-lit/w20_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w20_all_g1-20261026.jsonl.gz",
+   "size": 2047383,
+   "src_size": 2047383,
+   "mtime": 1793015103.5140355
+  },
+  "logs/paper-rh-lit/w2_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w2_all_g1-20261026.jsonl.gz",
+   "size": 3206682,
+   "src_size": 3206682,
+   "mtime": 1793015096.5752058
+  },
+  "logs/paper-rh-lit/w3-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w3-20261026.jsonl.gz",
+   "size": 3415784,
+   "src_size": 3415784,
+   "mtime": 1793015097.185389
+  },
+  "logs/paper-rh-lit/w3_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w3_all_g1-20261026.jsonl.gz",
+   "size": 2978739,
+   "src_size": 2978739,
+   "mtime": 1793015097.810314
+  },
+  "logs/paper-rh-lit/w3_fast_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w3_fast_g1-20261026.jsonl.gz",
+   "size": 2940094,
+   "src_size": 2940094,
+   "mtime": 1793015098.3957553
+  },
+  "logs/paper-rh-lit/w3_flow_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w3_flow_g1-20261026.jsonl.gz",
+   "size": 3693070,
+   "src_size": 3693070,
+   "mtime": 1793015098.995076
+  },
+  "logs/paper-rh-lit/w3_pf_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w3_pf_g1-20261026.jsonl.gz",
+   "size": 3656674,
+   "src_size": 3656674,
+   "mtime": 1793015099.6024427
+  },
+  "logs/paper-rh-lit/w5-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w5-20261026.jsonl.gz",
+   "size": 2442800,
+   "src_size": 2442800,
+   "mtime": 1793015101.1692939
+  },
+  "logs/paper-rh-lit/w5_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w5_all_g1-20261026.jsonl.gz",
+   "size": 2390880,
+   "src_size": 2390880,
+   "mtime": 1793015101.718369
+  },
+  "logs/paper-rh-lit/w5_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w5_all_g1_vg-20261026.jsonl.gz",
+   "size": 2474621,
+   "src_size": 2474621,
+   "mtime": 1793015104.1135228
+  },
+  "logs/paper-rh-lit/w8_all_g1-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w8_all_g1-20261026.jsonl.gz",
+   "size": 2164702,
+   "src_size": 2164702,
+   "mtime": 1793015102.30567
+  },
+  "logs/paper-rh-lit/w8_all_g1_vg-20261026.jsonl": {
+   "gz": "paper-runs/runs/paper-rh-lit/w8_all_g1_vg-20261026.jsonl.gz",
+   "size": 2214275,
+   "src_size": 2214275,
+   "mtime": 1793015104.7106183
+  },
+  "logs/paper-testnet/summary.json": {
+   "gz": "paper-runs/runs/paper-testnet/summary.json.gz",
+   "size": 1668,
+   "src_size": 1668,
+   "mtime": 1792924124.6049623
+  },
+  "logs/paper-testnet/summary.md": {
+   "gz": "paper-runs/runs/paper-testnet/summary.md.gz",
+   "size": 1633,
+   "src_size": 1633,
+   "mtime": 1792924124.591169
+  },
+  "logs/paper-testnet/tn_w3-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper-testnet/tn_w3-20261025.jsonl.gz",
+   "size": 488499,
+   "src_size": 488499,
+   "mtime": 1792924115.3147037
+  },
+  "logs/paper-testnet/tn_w3_all-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper-testnet/tn_w3_all-20261025.jsonl.gz",
+   "size": 500349,
+   "src_size": 500349,
+   "mtime": 1792924115.3147037
+  },
+  "logs/paper-txflow/summary.json": {
+   "gz": "paper-runs/runs/paper-txflow/summary.json.gz",
+   "size": 6113,
+   "src_size": 6113,
+   "mtime": 1792927411.808508
+  },
+  "logs/paper-txflow/summary.md": {
+   "gz": "paper-runs/runs/paper-txflow/summary.md.gz",
+   "size": 4813,
+   "src_size": 4813,
+   "mtime": 1792927411.808508
+  },
+  "logs/paper-txflow/tx_w3-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper-txflow/tx_w3-20261025.jsonl.gz",
+   "size": 2929533,
+   "src_size": 2929533,
+   "mtime": 1792927397.7491722
+  },
+  "logs/paper-txflow/tx_w3_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper-txflow/tx_w3_all_g1-20261025.jsonl.gz",
+   "size": 2265473,
+   "src_size": 2265473,
+   "mtime": 1792927399.2731426
+  },
+  "logs/paper-txflow/tx_w5-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper-txflow/tx_w5-20261025.jsonl.gz",
+   "size": 781016,
+   "src_size": 781016,
+   "mtime": 1792927398.52027
+  },
+  "logs/paper-txflow/tx_w5_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper-txflow/tx_w5_all_g1-20261025.jsonl.gz",
+   "size": 842717,
+   "src_size": 842717,
+   "mtime": 1792927400.042859
+  },
+  "logs/paper-txflow/tx_w8_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper-txflow/tx_w8_all_g1-20261025.jsonl.gz",
+   "size": 663793,
+   "src_size": 663793,
+   "mtime": 1792927400.7971108
+  },
+  "logs/paper/summary.json": {
+   "gz": "paper-runs/runs/paper/summary.json.gz",
+   "size": 16315,
+   "src_size": 16315,
+   "mtime": 1792927014.2726438
+  },
+  "logs/paper/summary.md": {
+   "gz": "paper-runs/runs/paper/summary.md.gz",
+   "size": 11394,
+   "src_size": 11394,
+   "mtime": 1792927014.2661195
+  },
+  "logs/paper/w2_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper/w2_all_g1-20261025.jsonl.gz",
+   "size": 1586798,
+   "src_size": 1586798,
+   "mtime": 1792926998.5282443
+  },
+  "logs/paper/w3-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper/w3-20261025.jsonl.gz",
+   "size": 1102270,
+   "src_size": 1102270,
+   "mtime": 1792926996.2033856
+  },
+  "logs/paper/w3_all-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper/w3_all-20261025.jsonl.gz",
+   "size": 1302939,
+   "src_size": 1302939,
+   "mtime": 1792926997.384947
+  },
+  "logs/paper/w3_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper/w3_all_g1-20261025.jsonl.gz",
+   "size": 1334454,
+   "src_size": 1334454,
+   "mtime": 1792926997.9604352
+  },
+  "logs/paper/w3_fast_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper/w3_fast_g1-20261025.jsonl.gz",
+   "size": 1158183,
+   "src_size": 1158183,
+   "mtime": 1792927000.2420683
+  },
+  "logs/paper/w3_flow_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper/w3_flow_g1-20261025.jsonl.gz",
+   "size": 1361329,
+   "src_size": 1361329,
+   "mtime": 1792927000.8252947
+  },
+  "logs/paper/w3_pf_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper/w3_pf_g1-20261025.jsonl.gz",
+   "size": 1132532,
+   "src_size": 1132532,
+   "mtime": 1792927001.3832965
+  },
+  "logs/paper/w3_req-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper/w3_req-20261025.jsonl.gz",
+   "size": 1377340,
+   "src_size": 1377340,
+   "mtime": 1792927002.1170406
+  },
+  "logs/paper/w5-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper/w5-20261025.jsonl.gz",
+   "size": 554033,
+   "src_size": 554033,
+   "mtime": 1792926996.7812994
+  },
+  "logs/paper/w5_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper/w5_all_g1-20261025.jsonl.gz",
+   "size": 957390,
+   "src_size": 957390,
+   "mtime": 1792926999.106269
+  },
+  "logs/paper/w8_all_g1-20261025.jsonl": {
+   "gz": "paper-runs/runs/paper/w8_all_g1-20261025.jsonl.gz",
+   "size": 838269,
+   "src_size": 838269,
+   "mtime": 1792926999.6577957
+  },
+  "logs/supervisor-dn-paper-ab-fixed.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-ab-fixed.log.gz",
+   "size": 471,
+   "src_size": 471,
+   "mtime": 1792934402.989864
+  },
+  "logs/supervisor-dn-paper-ab-tuned.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-ab-tuned.log.gz",
+   "size": 472,
+   "src_size": 472,
+   "mtime": 1792934402.9877625
+  },
+  "logs/supervisor-dn-paper-active.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-active.log.gz",
+   "size": 234,
+   "src_size": 234,
+   "mtime": 1792920637.8161893
+  },
+  "logs/supervisor-dn-paper-carry-long.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-carry-long.log.gz",
+   "size": 238,
+   "src_size": 238,
+   "mtime": 1792938173.3423765
+  },
+  "logs/supervisor-dn-paper-carry-taker.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-carry-taker.log.gz",
+   "size": 238,
+   "src_size": 238,
+   "mtime": 1792938173.3403757
+  },
+  "logs/supervisor-dn-paper-carry.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-carry.log.gz",
+   "size": 234,
+   "src_size": 234,
+   "mtime": 1792938173.3423765
+  },
+  "logs/supervisor-dn-paper-daily.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-daily.log.gz",
+   "size": 701,
+   "src_size": 701,
+   "mtime": 1792934403.0685966
+  },
+  "logs/supervisor-dn-paper-lit-2x-vgoff.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-lit-2x-vgoff.log.gz",
+   "size": 946,
+   "src_size": 946,
+   "mtime": 1793250150.2370088
+  },
+  "logs/supervisor-dn-paper-lit-2x-vgon.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-lit-2x-vgon.log.gz",
+   "size": 239,
+   "src_size": 239,
+   "mtime": 1792993448.9348018
+  },
+  "logs/supervisor-dn-paper-lit-3x-vgoff.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-lit-3x-vgoff.log.gz",
+   "size": 640,
+   "src_size": 640,
+   "mtime": 1793250149.8590202
+  },
+  "logs/supervisor-dn-paper-lit-3x-vgon.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-lit-3x-vgon.log.gz",
+   "size": 637,
+   "src_size": 637,
+   "mtime": 1793250149.85263
+  },
+  "logs/supervisor-dn-paper-lit-5x-vgoff.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-lit-5x-vgoff.log.gz",
+   "size": 961,
+   "src_size": 961,
+   "mtime": 1793295703.451845
+  },
+  "logs/supervisor-dn-paper-lit-5x-vgon.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-lit-5x-vgon.log.gz",
+   "size": 600,
+   "src_size": 600,
+   "mtime": 1793295703.4451888
+  },
+  "logs/supervisor-dn-paper-rh-10x-floor.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-rh-10x-floor.log.gz",
+   "size": 1084,
+   "src_size": 1084,
+   "mtime": 1793295693.5294268
+  },
+  "logs/supervisor-dn-paper-rh-10x-taker.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-rh-10x-taker.log.gz",
+   "size": 639,
+   "src_size": 639,
+   "mtime": 1793250149.876704
+  },
+  "logs/supervisor-dn-paper-rh-10x.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-rh-10x.log.gz",
+   "size": 1060,
+   "src_size": 1060,
+   "mtime": 1793295693.596601
+  },
+  "logs/supervisor-dn-paper-rh-20x.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-rh-20x.log.gz",
+   "size": 1060,
+   "src_size": 1060,
+   "mtime": 1793295693.4567864
+  },
+  "logs/supervisor-dn-paper-rh-5x.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-rh-5x.log.gz",
+   "size": 1056,
+   "src_size": 1056,
+   "mtime": 1793295693.501399
+  },
+  "logs/supervisor-dn-paper-xmr-2x.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-xmr-2x.log.gz",
+   "size": 398,
+   "src_size": 398,
+   "mtime": 1793086620.6184013
+  },
+  "logs/supervisor-dn-paper-xmr.log": {
+   "gz": "paper-runs/runs/supervisor-dn-paper-xmr.log.gz",
+   "size": 1000,
+   "src_size": 1000,
+   "mtime": 1793345121.4435365
+  },
+  "logs/supervisor-paper.log": {
+   "gz": "paper-runs/runs/supervisor-paper.log.gz",
+   "size": 4094,
+   "src_size": 4094,
+   "mtime": 1793027744.9937353
+  },
+  "logs/trend-paper/run.log": {
+   "gz": "paper-runs/runs/trend-paper/run.log.gz",
+   "size": 789,
+   "src_size": 789,
+   "mtime": 1793085511.8197048
+  },
+  "logs/trend-paper/state.json": {
+   "gz": "paper-runs/runs/trend-paper/state.json.gz",
+   "size": 18037,
+   "src_size": 18037,
+   "mtime": 1793287942.9842596
+  },
+  "logs/trend-paper/trend-20261027.jsonl": {
+   "gz": "paper-runs/runs/trend-paper/trend-20261027.jsonl.gz",
+   "size": 46344,
+   "src_size": 46344,
+   "mtime": 1793145306.609952
+  },
+  "logs/trend-paper/trend-20261028.jsonl": {
+   "gz": "paper-runs/runs/trend-paper/trend-20261028.jsonl.gz",
+   "size": 62793,
+   "src_size": 62793,
+   "mtime": 1793231752.0667696
+  },
+  "logs/trend-paper/trend-20261029.jsonl": {
+   "gz": "paper-runs/runs/trend-paper/trend-20261029.jsonl.gz",
+   "size": 39334,
+   "src_size": 39334,
+   "mtime": 1793287942.9655325
+  }
+ },
+ "configs": {
+  "config.dn-ab-fixed.yaml": {
+   "path": "paper-runs/configs/config.dn-ab-fixed.yaml",
+   "mtime": 1793352898.0681634,
+   "channel": "dn-paper-ab-fixed"
+  },
+  "config.dn-ab-tuned.yaml": {
+   "path": "paper-runs/configs/config.dn-ab-tuned.yaml",
+   "mtime": 1793352898.0701673,
+   "channel": "dn-paper-ab-tuned"
+  },
+  "config.dn-active.yaml": {
+   "path": "paper-runs/configs/config.dn-active.yaml",
+   "mtime": 1793352898.0721672,
+   "channel": "dn-paper-active"
+  },
+  "config.dn-carry-long.yaml": {
+   "path": "paper-runs/configs/config.dn-carry-long.yaml",
+   "mtime": 1793352898.0751684,
+   "channel": "dn-paper-carry-long"
+  },
+  "config.dn-carry-taker.yaml": {
+   "path": "paper-runs/configs/config.dn-carry-taker.yaml",
+   "mtime": 1793352898.0770056,
+   "channel": "dn-paper-carry-taker"
+  },
+  "config.dn-carry.yaml": {
+   "path": "paper-runs/configs/config.dn-carry.yaml",
+   "mtime": 1793352898.0770056,
+   "channel": "dn-paper-carry"
+  },
+  "config.dn-daily.yaml": {
+   "path": "paper-runs/configs/config.dn-daily.yaml",
+   "mtime": 1793352898.0770056,
+   "channel": "dn-paper-daily"
+  },
+  "config.dn-lit-2x-vgoff.yaml": {
+   "path": "paper-runs/configs/config.dn-lit-2x-vgoff.yaml",
+   "mtime": 1793352898.0830126,
+   "channel": "dn-paper-lit-2x-vgoff"
+  },
+  "config.dn-lit-2x-vgon.yaml": {
+   "path": "paper-runs/configs/config.dn-lit-2x-vgon.yaml",
+   "mtime": 1793352898.0872965,
+   "channel": "dn-paper-lit-2x-vgon"
+  },
+  "config.dn-lit-3x-vgoff.yaml": {
+   "path": "paper-runs/configs/config.dn-lit-3x-vgoff.yaml",
+   "mtime": 1793352898.0895948,
+   "channel": "dn-paper-lit-3x-vgoff"
+  },
+  "config.dn-lit-3x-vgon.yaml": {
+   "path": "paper-runs/configs/config.dn-lit-3x-vgon.yaml",
+   "mtime": 1793352898.0937982,
+   "channel": "dn-paper-lit-3x-vgon"
+  },
+  "config.dn-lit-5x-vgoff.yaml": {
+   "path": "paper-runs/configs/config.dn-lit-5x-vgoff.yaml",
+   "mtime": 1793352898.0937982,
+   "channel": "dn-paper-lit-5x-vgoff"
+  },
+  "config.dn-lit-5x-vgon.yaml": {
+   "path": "paper-runs/configs/config.dn-lit-5x-vgon.yaml",
+   "mtime": 1793352898.099496,
+   "channel": "dn-paper-lit-5x-vgon"
+  },
+  "config.dn-rh-10x-floor.yaml": {
+   "path": "paper-runs/configs/config.dn-rh-10x-floor.yaml",
+   "mtime": 1793352898.1015153,
+   "channel": "dn-paper-rh-10x-floor"
+  },
+  "config.dn-rh-10x-taker.yaml": {
+   "path": "paper-runs/configs/config.dn-rh-10x-taker.yaml",
+   "mtime": 1793352898.103536,
+   "channel": "dn-paper-rh-10x-taker"
+  },
+  "config.dn-rh-10x.yaml": {
+   "path": "paper-runs/configs/config.dn-rh-10x.yaml",
+   "mtime": 1793352898.1092305,
+   "channel": "dn-paper-rh-10x"
+  },
+  "config.dn-rh-20x.yaml": {
+   "path": "paper-runs/configs/config.dn-rh-20x.yaml",
+   "mtime": 1793352898.111255,
+   "channel": "dn-paper-rh-20x"
+  },
+  "config.dn-rh-5x.yaml": {
+   "path": "paper-runs/configs/config.dn-rh-5x.yaml",
+   "mtime": 1793352898.1142535,
+   "channel": "dn-paper-rh-5x"
+  },
+  "config.dn-xmr-2x.yaml": {
+   "path": "paper-runs/configs/config.dn-xmr-2x.yaml",
+   "mtime": 1793110828.0980074,
+   "channel": "dn-paper-xmr-2x"
+  },
+  "config.dn-xmr.yaml": {
+   "path": "paper-runs/configs/config.dn-xmr.yaml",
+   "mtime": 1793089849.8142047,
+   "channel": "dn-paper-xmr"
+  },
+  "config.litperp-paper.yaml": {
+   "path": "paper-runs/configs/config.litperp-paper.yaml",
+   "mtime": 1792993322.35822,
+   "channel": "paper-mainnet-litperp"
+  },
+  "config.litrh-paper.yaml": {
+   "path": "paper-runs/configs/config.litrh-paper.yaml",
+   "mtime": 1792993322.3602245,
+   "channel": "paper-rh-lit"
+  },
+  "config.litspot-paper.yaml": {
+   "path": "paper-runs/configs/config.litspot-paper.yaml",
+   "mtime": 1792993322.3592193,
+   "channel": "paper-mainnet-litspot"
+  },
+  "config.litspot12d-paper.yaml": {
+   "path": "paper-runs/configs/config.litspot12d-paper.yaml",
+   "mtime": 1793027720.9980397,
+   "channel": "paper-mainnet-litspot12d"
+  },
+  "config.litspot12dlat-paper.yaml": {
+   "path": "paper-runs/configs/config.litspot12dlat-paper.yaml",
+   "mtime": 1793027720.9980397,
+   "channel": "paper-mainnet-litspot12dlat"
+  },
+  "config.testnet-paper.yaml": {
+   "path": "paper-runs/configs/config.testnet-paper.yaml",
+   "mtime": 1792767248.7884543,
+   "channel": "paper-testnet"
+  },
+  "config.txflow-paper.yaml": {
+   "path": "paper-runs/configs/config.txflow-paper.yaml",
+   "mtime": 1792918262.3685203,
+   "channel": "paper-txflow"
+  },
+  "config.yaml": {
+   "path": "paper-runs/configs/config.yaml",
+   "mtime": 1792916182.4839685,
+   "channel": "paper-rh"
+  }
+ },
+ "skipped": []
+}

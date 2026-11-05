@@ -1,0 +1,30 @@
+# LIT/USDC spot paper, 12 days (26 Oct - 7 Nov 2026): the audit's "real test" for the 26 Oct spot result.
+# Fill model capped at the taker order's size, counterparties journaled, 300 ms latency. PUBLIC data only.
+mode: paper
+env: mainnet
+markets: ["LIT/USDC"]
+limits: {tier: premium, requests_per_min: 600, reserve: 60}
+ref: {max_div_bps: 30.0}
+risk: {book_stale_s: 20.0}
+paper:
+  tag: litspot12dlat
+  lpp_markets: ["LIT/USDC"]
+  fee_bps: 0.4
+  taker_fee_bps: 2.8
+  latency_place_ms: 300
+  latency_cancel_ms: 300
+  variants:
+    - name: w3
+      quote: {half_spread_bps: 3.0}
+    - name: w5
+      quote: {half_spread_bps: 5.0}
+    - name: w5_all_g1
+      quote: {half_spread_bps: 5.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+    - name: w8_all_g1
+      quote: {half_spread_bps: 8.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+    - name: w5_all_g1_vg
+      quote: {half_spread_bps: 5.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+      volguard: {events: {enabled: true}, live: {enabled: true}}

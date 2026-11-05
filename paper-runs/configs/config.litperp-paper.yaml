@@ -1,0 +1,52 @@
+# LIT paper backtest (26 Oct 2026): PUBLIC data only, nothing is sent. Lighter mainnet LIT perp (market 120), Standard account (0/0 fees).
+mode: paper
+env: mainnet
+markets: [LIT]
+ref: {max_div_bps: 30.0}           # LIT on Binance vs Hyperliquid sits further apart than BTC/ETH
+risk: {book_stale_s: 20.0}          # a thin LIT book is quiet, not stale
+paper:
+  tag: litperp
+  variants:
+    - name: w2_all_g1
+      quote: {half_spread_bps: 2.0, min_edge_bps: 1.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+    - name: w3
+      quote: {half_spread_bps: 3.0}
+    - name: w3_all_g1
+      quote: {half_spread_bps: 3.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+    - name: w3_fast_g1
+      quote: {half_spread_bps: 3.0, fast_move_bps: 1.0}
+      limits: {min_batch_gap_s: 1.0}
+    - name: w3_flow_g1
+      quote: {half_spread_bps: 3.0, flow_k: 3.0}
+      limits: {min_batch_gap_s: 1.0}
+    - name: w3_pf_g1
+      quote: {half_spread_bps: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+    - name: w5
+      quote: {half_spread_bps: 5.0}
+    - name: w5_all_g1
+      quote: {half_spread_bps: 5.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+    - name: w8_all_g1
+      quote: {half_spread_bps: 8.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+    - name: w12_all_g1
+      quote: {half_spread_bps: 12.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+    - name: w20_all_g1
+      quote: {half_spread_bps: 20.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+    - name: w5_all_g1_vg
+      quote: {half_spread_bps: 5.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+      volguard: {events: {enabled: true}, live: {enabled: true}}
+    - name: w8_all_g1_vg
+      quote: {half_spread_bps: 8.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+      volguard: {events: {enabled: true}, live: {enabled: true}}
+    - name: w12_all_g1_vg
+      quote: {half_spread_bps: 12.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}
+      limits: {min_batch_gap_s: 1.0}
+      volguard: {events: {enabled: true}, live: {enabled: true}}

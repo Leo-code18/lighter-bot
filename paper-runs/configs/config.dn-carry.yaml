@@ -1,0 +1,5 @@
+# Paper (25 Oct 2026, 548a50b): the shipped defaults: carry first, maker-first hedges, 2x, $700/$1,300, 72 h horizon.
+mode: paper
+dn:
+  hedge: {mode: taker}     # 72 h matrix (30 Oct): IOC hedges cost the same as maker-first, hedged in 0.5 s
+  costs_bps: {legging: 3.0, hedge_taker_share: 0.8}   # measured 72 h: legging 2.2-4.8 bps, 65-86% IOC (entry bar 0.00139 %/h)

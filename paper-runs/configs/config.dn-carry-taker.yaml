@@ -1,0 +1,6 @@
+# Paper A/B arm (25 Oct 2026): same as config.dn-carry.yaml but every hedge is an IOC (taker).
+mode: paper
+dn:
+  legging: {max_s: 10}
+  hedge: {mode: taker}     # 72 h matrix (30 Oct): IOC hedges cost the same as maker-first, hedged in 0.5 s
+  costs_bps: {legging: 3.0, hedge_taker_share: 0.8}   # measured 72 h: legging 2.2-4.8 bps, 65-86% IOC (entry bar 0.00139 %/h)

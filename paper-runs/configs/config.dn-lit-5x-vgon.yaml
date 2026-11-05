@@ -1,0 +1,15 @@
+# LIT paper matrix (26 Oct 2026, Jenson's ask via the orchestrator): TxFlow LIT-USDC (index 150) vs Lighter-RH LIT
+# (market 5: 5x max, 12% maintenance, min 5 LIT). $250 a venue, 5x both legs, volatility guard on.
+# Guard thresholds for LIT = p99.9 of LITUSDT 1-minute range / move over 183 days (205.5 / 142.4 bps).
+mode: paper
+env: txflow
+markets: [LIT]
+capital_usd: 250
+volguard: {enabled: true, events: {enabled: true}, live: {enabled: true, by_market: {LIT: {max_range_bps: 205.5, max_jump_bps: 142.4}}}, pair: {enabled: true}}
+dn:
+  hedge_env: rh
+  hedge_capital_usd: 250
+  leverage: {txflow: 5, hedge: 5}
+  alloc: {mode: carry, min_weight: 0.0, max_weight: 1.0}
+  hedge: {mode: taker}     # 72 h matrix (30 Oct): IOC hedges cost the same as maker-first, hedged in 0.5 s
+  costs_bps: {legging: 3.0, hedge_taker_share: 0.8}   # measured 72 h: legging 2.2-4.8 bps, 65-86% IOC (entry bar 0.00139 %/h)

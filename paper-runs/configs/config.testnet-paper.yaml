@@ -1,0 +1,10 @@
+# Paper run on TESTNET public data (read-only, nothing sent). Variant names differ from the RH run.
+mode: paper
+env: testnet
+paper:
+  readonly_ws: false     # testnet has no regional restriction; plain public stream
+  variants:
+    - name: tn_w3
+      quote: {half_spread_bps: 3.0}
+    - name: tn_w3_all
+      quote: {half_spread_bps: 3.0, fast_move_bps: 1.0, flow_k: 3.0, post_fill_bps: 3.0, post_fill_s: 5.0}

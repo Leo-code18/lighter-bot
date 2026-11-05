@@ -1,0 +1,7 @@
+# Paper (25 Oct 2026): a lower entry bar (168 h holding horizon) so the pair trades when carry is thin and costs
+# get measured; everything else the shipped defaults.
+mode: paper
+dn:
+  carry: {horizon_h: 168}
+  hedge: {mode: taker}     # 72 h matrix (30 Oct): IOC hedges cost the same as maker-first, hedged in 0.5 s
+  costs_bps: {legging: 3.0, hedge_taker_share: 0.8}   # measured 72 h: legging 2.2-4.8 bps, 65-86% IOC (entry bar 0.00139 %/h)
