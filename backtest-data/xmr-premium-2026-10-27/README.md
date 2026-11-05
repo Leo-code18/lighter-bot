@@ -439,7 +439,7 @@ the order's favour, at most 60 min; entries and voluntary exits alike) beat fill
   order-book mid / Binance close - 1; the paper bot's own 30 s dYdX/Lighter basis. Measured at the mid, k = 1 gains
   about +20-24 bps on random entries and exits (+$3.34 a month for the rule's trades at $1,000 a leg).
 - `basis_timing_touch.md`: both books recorded once a second for 4 h (`tools/xmr_touch_record.py`, 30 Oct 17:46-21:46
-  SGT, 32,101 rows, CSV in data/cache/xmr), the same rule triggered on the mid and scored at the walked prices of a
+  SGT, 32,101 rows, `touch-20261030-0946.csv` in this folder), the same rule triggered on the mid and scored at the walked prices of a
   0.42 XMR taker slice. k = 1: entry +9.5 +-7.9 bps (+6.6 +-3.0 when both fills wait for the 60 bps spread guard),
   exit -2.6 +-3.1, against +20.4 / +27.7 at the mid.
 
