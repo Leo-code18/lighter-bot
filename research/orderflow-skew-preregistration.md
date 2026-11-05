@@ -34,6 +34,8 @@ A day is "full" if at least 18 h of it was recorded. Recorder gaps (laptop sleep
 
 - **30 Oct 2026, "hours" in the accumulation.** The day file's `hours` is the span from the first to the last sample, outages included, so the "full day (18 h)" test and the $/day columns overstated the time replayed on a day with a recorder outage (28 Oct: span 24.0 h, replayed 20.6 h). `orderflow_accum.py` now uses time replayed (ticks per engine x 200 ms). Both days so far are full either way (27 Oct 18.4 h, 28 Oct 20.6 h); the pooled P&L-change interval never used hours (it is a mean over the 10-minute blocks that exist x 144), so the decision statistics are unchanged.
 
+- **5 Nov 2026, final look.** The supervisor stopped at its deadline (3 Nov 06:22 UTC), leaving a 6.4 h partial day (3 Nov), which is pooled like any other day (all recorded data is replayed). Pooled: 8 day files, 160.1 h, 95% interval as the rule says. The tool returns PROVED with a P&L lower bound of +0.01 $/day; this depends on the hard-coded bootstrap seed (3) and on including the partial day, which the pre-registration left open. Sensitivity and the full reading are in `research/orderflow-skew-final.md`. The rule and its inputs were not changed.
+
 ## Resources
 
 Recorder at below-normal priority (about 50 MB). Daily replay (about 100 MB) at normal priority but capped at half a core by the job itself, one job at a time: a below-normal job was measured to get only 3 to 30% of a core on this busy machine (a 4 h bootstrap fit had used 34 CPU-seconds after 47 minutes), which cannot keep up with the data. The live bot keeps its room either way. Kill switch:
