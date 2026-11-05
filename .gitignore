@@ -14,6 +14,9 @@ config.dn.yaml
 config.dn-*.yaml
 data/cache/
 
+# paper-run snapshots (tools/paper_runs.py) are tracked on purpose; the config copies there match the patterns above
+!/paper-runs/configs/*.yaml
+
 # research: raw caches stay local (500+ MB); result tables are tracked
 research/data/*
 !research/data/results/

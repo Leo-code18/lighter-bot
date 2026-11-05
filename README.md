@@ -12,6 +12,7 @@ Paper first, testnet next, live last.
 | [docs/txflow-setup.md](docs/txflow-setup.md) | TxFlow: Terms flags, main and agent wallets, approving the agent, selftest, mainnet locks |
 | [docs/audit-1.md](docs/audit-1.md), [docs/audit-2.md](docs/audit-2.md), [docs/audit-txflow.md](docs/audit-txflow.md) | Independent audits and their fixes |
 | [docs/lighter-brief.md](docs/lighter-brief.md) | The research brief (venue, fees, API, eligibility) |
+| [MOVING.md](MOVING.md), [paper-runs/](paper-runs/README.md) | Moving to another laptop; the paper-run logs and configs as a snapshot on GitHub |
 
 ## Modes
 

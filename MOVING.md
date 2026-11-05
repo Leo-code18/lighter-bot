@@ -1,0 +1,113 @@
+# Moving the bots to another laptop
+
+The code, the run configs and the paper-run logs all travel through GitHub
+(`github.com/jensonrajawali10/lighter-bot`, private). The configs and logs live as a gzipped snapshot in
+[`paper-runs/`](paper-runs/README.md), made by `tools/paper_runs.py`. The Lighter market maker, the TxFlow
+adapter and the delta-neutral pair bot (`run_dn.py`) are all in this one repo.
+
+**Not on GitHub, on purpose:**
+
+| What | Why |
+|---|---|
+| `.env` | Holds keys. Make a new one on the new laptop yourself (paper runs need none) |
+| `logs/orderflow-*` (2.6 GB raw) | The order-flow test is over; its results are in `research/` |
+| `state/` | Empty for paper runs, which start flat every time |
+| `*.lnk` shortcuts | They hold this laptop's paths; step 6 rebuilds them |
+| `research/data/` caches | The research tools download them again |
+
+**Two rules:**
+
+- Never run the same bot on both laptops. A paper run would write the same logs twice; a live bot would fight
+  itself on the exchange.
+- Stop on the old laptop first, start on the new one second.
+
+## On the old laptop
+
+1. **Stop every bot.** In PowerShell, in the `lighter-bot` folder:
+
+   ```powershell
+   New-Item -ItemType File STOP
+   ```
+
+   With `STOP` in place no supervisor starts a bot again. Then list the bot processes, check the list, and end them
+   (all paper runs: nothing is on an exchange):
+
+   ```powershell
+   $bots = Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -match 'lighter-bot|-m lbot' }
+   $bots | Select-Object ProcessId, CommandLine
+   $bots | ForEach-Object { Stop-Process -Id $_.ProcessId }
+   ```
+
+   Leave `STOP` on the old laptop, so nothing there restarts by itself.
+
+2. **Take the final snapshot and push it:**
+
+   ```powershell
+   .venv\Scripts\python.exe tools\paper_runs.py snapshot
+   git add paper-runs
+   git commit -m "paper runs: final snapshot before the move"
+   git push
+   ```
+
+   `snapshot` only rewrites files that changed, and prints anything it skipped because the text looked like a key.
+
+## On the new laptop
+
+3. **Install** Git and Python 3.12 (python.org, tick "Add to PATH"), then clone. The repo is private, so Git asks
+   you to sign in to GitHub in the browser:
+
+   ```powershell
+   git clone https://github.com/jensonrajawali10/lighter-bot.git
+   cd lighter-bot
+   ```
+
+4. **Set up Python and run the tests** (about 300 offline tests, a few minutes):
+
+   ```powershell
+   py -3.12 -m venv .venv
+   .venv\Scripts\python.exe -m pip install -r requirements.txt
+   .venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
+   ```
+
+5. **Restore the runs:** this puts the logs back in `logs/` and the run configs back in the bot folder.
+   It never overwrites a file that already exists.
+
+   ```powershell
+   .venv\Scripts\python.exe tools\paper_runs.py restore
+   ```
+
+   Keys are only for testnet or live: copy `.env.example` to `.env` and fill it in yourself. Never commit it.
+
+6. **Restart the runs.** Rebuild each shortcut with the hours left, then start it through Explorer. Starting
+   through Explorer keeps the bot alive when the Claude app restarts.
+
+   ```powershell
+   .venv\Scripts\python.exe tools\paper_runs.py hours-until "2026-11-12 16:00"
+   ```
+
+   This prints the hours from now to that Singapore time. Use it as `<H>` below:
+
+   | Run | Planned end (SGT) | Rebuild the shortcut | Start |
+   |---|---|---|---|
+   | XMR pair, dYdX + Lighter (`dn-paper-xmr`) | 12 Nov 16:00 | `.venv\Scripts\python.exe tools\make_dn_shortcuts.py --paper-hours <H> --paper-config config.dn-xmr.yaml` | `explorer.exe dn-paper-xmr.lnk` |
+   | LIT spot, 12 days (`paper-mainnet-litspot12dlat`) | 7 Nov 23:15 | `.venv\Scripts\python.exe tools\make_shortcuts.py --paper-hours <H> --paper-config config.litspot12dlat-paper.yaml` | `explorer.exe lbot-paper-config.litspot12dlat-paper.lnk` |
+   | Carry monitor (read-only, hourly) | none | `.venv\Scripts\python.exe tools\make_shortcuts.py --carry` | `explorer.exe lbot-carry-monitor.lnk` |
+
+   Skip a run whose planned end has passed. A restarted paper run opens its positions again from flat, so the
+   XMR pair pays its entry costs once more (this already happened at each laptop sleep).
+
+7. **Check they are running** after a minute or two:
+
+   ```powershell
+   Get-Content logs\bot-dn-paper-xmr.log -Tail 5
+   Get-Content logs\bot-paper-mainnet-litspot12dlat.log -Tail 5
+   .venv\Scripts\python.exe tools\dn_status.py --channel dn-paper-xmr
+   ```
+
+## Afterwards
+
+- **Push results from the new laptop:** snapshot, commit, push, as in step 2.
+- **Laptop sleep:** the bots block idle sleep, but closing the lid or choosing Sleep still stops them. Keep the
+  machine plugged in with the lid open, or use an always-on machine. Changing the power settings is your call.
+- **What the snapshot holds:** [`paper-runs/README.md`](paper-runs/README.md) lists each run with its config, size
+  and last write.
