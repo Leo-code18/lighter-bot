@@ -1,0 +1,54 @@
+== tx_w3: start 2026-10-25 08:53:13.568000 stop 2026-10-25 11:23:17.749000 UTC  h=2.5012 uptime_s=9004
+  fills=36 buys=19 vol=2939.49 fees=0.4409 (=1.500 bps) maker_all=True
+  stop: pnl_net=-0.4976 realized=-0.0433 fees=0.4409 inv_usd={'BTC': 0.0, 'ETH': -27.96, 'SOL': 0.0} pos={'ETH': -0.012000000000000004, 'BTC': 2.168404344971009e-19}
+  recon pnl (cash-fees+inv_usd at stop)=-0.4998; gross before fees=-0.0589
+  per day net=-4.775 gross=-0.544 fees/day=4.231 vol/day=28206 per month(30d) net=-143.2
+  mean edge_bps=0.145
+  markout 1s n=30 mean=-0.693
+  markout 5s n=33 mean=-0.701
+  markout 30s n=36 mean=-0.459
+  ops={'place': 79, 'modify': 13690, 'cancel': 39, 'batches': 10404} modifies/min=91.2 up_pct={'BTC': 98.6, 'ETH': 94.9, 'SOL': 98.9}
+  fills by sym Counter({'ETH': 27, 'BTC': 9})
+== tx_w5: start 2026-10-25 08:53:13.575000 stop 2026-10-25 11:23:18.520000 UTC  h=2.5014 uptime_s=9005
+  fills=11 buys=6 vol=963.80 fees=0.1446 (=1.500 bps) maker_all=True
+  stop: pnl_net=-0.4844 realized=-0.4527 fees=0.1446 inv_usd={'BTC': 40.17, 'ETH': -18.64, 'SOL': 0.0} pos={'ETH': -0.008, 'BTC': 0.0005}
+  recon pnl (cash-fees+inv_usd at stop)=-0.4855; gross before fees=-0.3409
+  per day net=-4.648 gross=-3.261 fees/day=1.387 vol/day=9247 per month(30d) net=-139.4
+  mean edge_bps=1.523
+  markout 1s n=10 mean=-0.593
+  markout 5s n=10 mean=0.797
+  markout 30s n=11 mean=0.546
+  ops={'place': 60, 'modify': 2900, 'cancel': 44, 'batches': 2673} modifies/min=19.3 up_pct={'BTC': 99.2, 'ETH': 98.8, 'SOL': 98.9}
+  fills by sym Counter({'ETH': 8, 'BTC': 3})
+== tx_w3_all_g1: start 2026-10-25 08:53:13.583000 stop 2026-10-25 11:23:19.273000 UTC  h=2.5016 uptime_s=9006
+  fills=16 buys=7 vol=1271.39 fees=0.1907 (=1.500 bps) maker_all=True
+  stop: pnl_net=0.1677 realized=0.3896 fees=0.1907 inv_usd={'BTC': -40.17, 'ETH': 16.31, 'SOL': 0.0} pos={'ETH': 0.006999999999999999, 'BTC': -0.0004999999999999998}
+  recon pnl (cash-fees+inv_usd at stop)=0.1688; gross before fees=0.3595
+  per day net=1.609 gross=3.439 fees/day=1.830 vol/day=12198 per month(30d) net=48.3
+  mean edge_bps=0.184
+  markout 1s n=15 mean=-1.146
+  markout 5s n=16 mean=-1.536
+  markout 30s n=16 mean=-1.660
+  ops={'place': 1079, 'modify': 8082, 'cancel': 1055, 'batches': 8654} modifies/min=53.8 up_pct={'BTC': 79.1, 'ETH': 81.0, 'SOL': 90.7}
+  fills by sym Counter({'BTC': 11, 'ETH': 5})
+== tx_w5_all_g1: start 2026-10-25 08:53:13.606000 stop 2026-10-25 11:23:20.043000 UTC  h=2.5018 uptime_s=9006
+  fills=3 buys=1 vol=255.93 fees=0.0384 (=1.500 bps) maker_all=True
+  stop: pnl_net=0.5079 realized=0.5212 fees=0.0384 inv_usd={'BTC': 0.0, 'ETH': -65.23, 'SOL': 0.0} pos={'ETH': -0.028000000000000004}
+  recon pnl (cash-fees+inv_usd at stop)=0.5116; gross before fees=0.5500
+  per day net=4.872 gross=5.241 fees/day=0.368 vol/day=2455 per month(30d) net=146.2
+  mean edge_bps=2.708
+  markout 1s n=3 mean=1.032
+  markout 5s n=3 mean=-0.693
+  markout 30s n=3 mean=1.217
+  ops={'place': 1105, 'modify': 1080, 'cancel': 1093, 'batches': 2868} modifies/min=7.2 up_pct={'BTC': 85.4, 'ETH': 86.1, 'SOL': 93.3}
+  fills by sym Counter({'ETH': 3})
+== tx_w8_all_g1: start 2026-10-25 08:53:13.651000 stop 2026-10-25 11:23:20.797000 UTC  h=2.5020 uptime_s=9007
+  fills=0 buys=0 vol=0.00 fees=0.0000 (=0.000 bps) maker_all=True
+  stop: pnl_net=0.0 realized=0 fees=0 inv_usd={'BTC': 0.0, 'ETH': 0.0, 'SOL': 0.0} pos={}
+  recon pnl (cash-fees+inv_usd at stop)=0.0000; gross before fees=0.0000
+  per day net=0.000 gross=0.000 fees/day=0.000 vol/day=0 per month(30d) net=0.0
+  ops={'place': 1117, 'modify': 209, 'cancel': 1111, 'batches': 2152} modifies/min=1.4 up_pct={'BTC': 85.7, 'ETH': 85.7, 'SOL': 94.1}
+  fills by sym Counter()
+POOLED 1s n=58 mean=-0.704 sd=1.783 se=0.234 95%CI=[-1.16,-0.24]
+POOLED 5s n=62 mean=-0.674 sd=2.078 se=0.264 95%CI=[-1.19,-0.16]
+POOLED 30s n=66 mean=-0.507 sd=5.596 se=0.689 95%CI=[-1.86,0.84]

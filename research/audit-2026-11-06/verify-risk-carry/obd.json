@@ -1,0 +1,33 @@
+{
+ "t": 1793954813.8253586,
+ "order_book_details:0": {
+  "symbol": "ETH",
+  "market_id": 0,
+  "status": "active",
+  "last_trade_price": 2228.73,
+  "taker_fee": "0.0000",
+  "maker_fee": "0.0000",
+  "min_initial_margin_fraction": 200,
+  "maintenance_margin_fraction": 120,
+  "closeout_margin_fraction": 80,
+  "default_initial_margin_fraction": 500,
+  "open_interest": 29978.8757,
+  "daily_quote_token_volume": 686716442.038683,
+  "market_type": "perp"
+ },
+ "spot_order_book_details:2048": {
+  "symbol": "ETH/USDC",
+  "market_id": 2048,
+  "status": "active",
+  "last_trade_price": 2229.14,
+  "taker_fee": "0.0000",
+  "maker_fee": "0.0000",
+  "min_initial_margin_fraction": null,
+  "maintenance_margin_fraction": null,
+  "closeout_margin_fraction": null,
+  "default_initial_margin_fraction": null,
+  "open_interest": "0.000000",
+  "daily_quote_token_volume": 958847.130099,
+  "market_type": "spot"
+ }
+}

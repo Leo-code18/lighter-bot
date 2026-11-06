@@ -1,0 +1,13 @@
+== w5_all_g1
+w5_all_g1-20261026.jsonl 10-26 23:59 pnl_net 7.834 realized 10.2395 fees 2.4359 inv {'LIT/USDC': -90.06} fills 751
+w5_all_g1-20261027.jsonl 10-27 23:59 pnl_net 26.8821 realized 34.6272 fees 7.7706 inv {'LIT/USDC': 37.93} fills 2766
+w5_all_g1-20261028.jsonl 10-28 23:59 pnl_net 30.205 realized 39.2294 fees 8.9752 inv {'LIT/USDC': -15.83} fills 3519
+w5_all_g1-20261029.jsonl 10-29 23:59 pnl_net 28.5931 realized 39.5226 fees 10.9363 inv {'LIT/USDC': -0.68} fills 4312
+w5_all_g1-20261030.jsonl 10-30 23:59 pnl_net 27.5572 realized 40.096 fees 12.675 inv {'LIT/USDC': 9.04} fills 5254
+w5_all_g1-20261031.jsonl 10-31 23:59 pnl_net 28.1025 realized 41.452 fees 13.4978 inv {'LIT/USDC': -100.0} fills 6049
+w5_all_g1-20261101.jsonl 11-01 23:59 pnl_net 28.1613 realized 43.8186 fees 15.6694 inv {'LIT/USDC': -13.93} fills 7326
+w5_all_g1-20261102.jsonl 11-02 23:59 pnl_net 33.0019 realized 50.1495 fees 17.1645 inv {'LIT/USDC': -35.95} fills 8893
+w5_all_g1-20261103.jsonl 11-03 12:48 pnl_net 33.1652 realized 51.082 fees 18.0053 inv {'LIT/USDC': -37.74} fills 9884
+w5_all_g1-20261105.jsonl 11-05 23:59 pnl_net 39.0673 realized 57.8252 fees 19.0117 inv {'LIT/USDC': 135.48} fills 10964
+w5_all_g1-20261106.jsonl 11-06 09:07 pnl_net 39.1276 realized 58.9866 fees 19.278 inv {'LIT/USDC': -77.35} fills 11260
+ at 28Oct05:59Z ('10-28 05:59', 26.5286)  mdd 16.511  ioc fills 0 0 fills 11260

@@ -8,6 +8,7 @@ Paper first, testnet next, live last.
 |---|---|
 | [docs/design.md](docs/design.md) | Strategy, limits, kill conditions, points-terms compliance |
 | [docs/report.md](docs/report.md) | Paper results, risks, gaps, go-live checklist |
+| [docs/readiness-2026-11-06.md](docs/readiness-2026-11-06.md) | Real-cash readiness audit, 6 Nov 2026: per-bot verdict, costs vs a stable-yield benchmark, blockers, eligibility text, next checks |
 | [docs/testnet-setup.md](docs/testnet-setup.md) | Click-by-click Lighter testnet account, API key, `.env` |
 | [docs/txflow-setup.md](docs/txflow-setup.md) | TxFlow: Terms flags, main and agent wallets, approving the agent, selftest, mainnet locks |
 | [docs/audit-1.md](docs/audit-1.md), [docs/audit-2.md](docs/audit-2.md), [docs/audit-txflow.md](docs/audit-txflow.md) | Independent audits and their fixes |
@@ -25,7 +26,7 @@ Paper first, testnet next, live last.
 ## Run
 
 ```
-.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider     # about 300 offline tests
+.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider     # about 550 offline tests
 .venv\Scripts\python.exe -m lbot check                         # config sanity, touches nothing
 .venv\Scripts\python.exe -m lbot run --mode paper --hours 2    # in a terminal
 .venv\Scripts\python.exe tools\make_shortcuts.py               # creates lbot-paper/testnet/live.lnk

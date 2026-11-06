@@ -1,0 +1,6 @@
+tx_w3 5s n 33 mean -0.70 se 0.26 CI [-1.22,-0.19] after fee [-2.72,-1.69]
+tx_w5 5s n 10 mean 0.80 se 0.98 CI [-1.13,2.72] after fee [-2.63,1.22]
+tx_w3_all_g1 5s n 16 mean -1.54 se 0.47 CI [-2.45,-0.62] after fee [-3.95,-2.12]
+tx_w5_all_g1 5s n 3 mean -0.69 se 1.72 CI [-4.06,2.67] after fee [-5.56,1.17]
+fills with a same-sym same-side fill in another variant within 2 s: 19 of 66
+pooled 5s n 62 blocks 14 mean -0.674 block-bootstrap 95% [-1.22,-0.26]

@@ -1,0 +1,14 @@
+binance 1d 2022on: 2022-01-01..2026-10-26 months 57.9 mean%/mo 1.019 geo 0.751 sharpe 0.51 mdd -27.8 | 12w windows 1676 P(neg) 0.567 mean12w 3.49%
+binance 1d last24: 2024-10-26..2026-10-26 months 24.0 mean%/mo 0.588 geo 0.376 sharpe 0.31 mdd -27.8 | 12w windows 647 P(neg) 0.607 mean12w -0.08%
+binance 1d lighter_window: 2025-09-24..2026-10-26 months 13.1 mean%/mo -0.919 geo -1.133 sharpe -0.61 mdd -26.8 | 12w windows 314 P(neg) 0.745 mean12w -1.23%
+   components $ (per $2k book, summed) {'price_usd': -1521.12, 'funding_usd': -108.33, 'slip_usd': 13.84}
+binance 4h 2022on: 2022-01-01..2026-10-26 months 57.9 mean%/mo 1.530 geo 1.180 sharpe 0.72 mdd -30.6 | 12w windows 1676 P(neg) 0.578 mean12w 4.51%
+binance 4h last24: 2024-10-26..2026-10-26 months 24.0 mean%/mo 1.054 geo 0.788 sharpe 0.52 mdd -30.6 | 12w windows 647 P(neg) 0.628 mean12w 0.64%
+binance 4h lighter_window: 2025-09-24..2026-10-26 months 13.1 mean%/mo -0.304 geo -0.586 sharpe -0.21 mdd -29.4 | 12w windows 314 P(neg) 0.774 mean12w -0.41%
+   components $ (per $2k book, summed) {'price_usd': -831.99, 'funding_usd': -158.24, 'slip_usd': 70.26}
+lighter 1d from 2025-09-24: 2025-09-24..2026-10-26 months 13.1 mean%/mo -1.093 geo -1.305 sharpe -0.73 mdd -27.3 | 12w 314 P(neg) 0.745 mean12w -1.64%
+   components $ {'price_usd': -322.89, 'funding_usd': -35.69, 'slip_usd': 2.12}
+   lighter first bar 2025-01-17 n bars 648
+   BTC close-to-close lighter -29.44% binance -29.38% (2025-09-24..2026-10-26 / 2025-09-24..2026-10-26)
+   ETH close-to-close lighter -44.24% binance -44.22% (2025-09-24..2026-10-26 / 2025-09-24..2026-10-26)
+   SOL close-to-close lighter -52.17% binance -52.17% (2025-09-24..2026-10-26 / 2025-09-24..2026-10-26)

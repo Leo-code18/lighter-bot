@@ -1,0 +1,20 @@
+  binance avg funding %/yr 1d 2022-01-01 {'BTC': 6.55, 'ETH': 5.95, 'SOL': -4.83}
+binance_1d 2022-01-01: months 57.9 mean%/mo 1.02 $/mo 20.4 | funding $/mo -23.43 price $/mo +86.11 slip $/mo -0.69 | avg gross/eq 0.372 max gross/eq 0.946 | worst day 2025-10-10 -7.85% worst month -10.4 mdd -27.8
+  binance avg funding %/yr 1d 2024-10-26 {'BTC': 5.13, 'ETH': 4.75, 'SOL': 1.13}
+binance_1d 2024-10-26: months 24.0 mean%/mo 0.59 $/mo 11.8 | funding $/mo -20.12 price $/mo +57.72 slip $/mo -0.94 | avg gross/eq 0.387 max gross/eq 0.946 | worst day 2025-10-10 -7.85% worst month -10.2 mdd -27.8
+  binance avg funding %/yr 1d 2025-09-24 {'BTC': 3.43, 'ETH': 2.59, 'SOL': -1.31}
+binance_1d 2025-09-24: months 13.1 mean%/mo -0.92 $/mo -18.4 | funding $/mo -8.27 price $/mo -116.19 slip $/mo -1.06 | avg gross/eq 0.317 max gross/eq 0.874 | worst day 2025-10-10 -7.85% worst month -8.4 mdd -26.8
+binance_1d_CONST10.5 2022-01-01: months 57.9 mean%/mo 0.96 $/mo 19.3 | funding $/mo -32.17 price $/mo +97.79 slip $/mo -0.81 | avg gross/eq 0.373 max gross/eq 0.938 | worst day 2025-10-10 -7.93% worst month -11.0 mdd -29.3
+binance_1d_CONST10.5 2024-10-26: months 24.0 mean%/mo 0.44 $/mo 8.9 | funding $/mo -41.15 price $/mo +67.21 slip $/mo -1.09 | avg gross/eq 0.389 max gross/eq 0.938 | worst day 2025-10-10 -7.93% worst month -10.2 mdd -29.3
+binance_1d_ZEROFUND 2022-01-01: months 57.9 mean%/mo 1.28 $/mo 25.6 | funding $/mo +0.00 price $/mo +112.09 slip $/mo -0.96 | avg gross/eq 0.375 max gross/eq 0.942 | worst day 2025-10-10 -7.87% worst month -10.7 mdd -27.3
+  binance avg funding %/yr 4h 2022-01-01 {'BTC': 6.55, 'ETH': 5.95, 'SOL': -4.83}
+binance_4h 2022-01-01: months 57.9 mean%/mo 1.53 $/mo 30.6 | funding $/mo -25.63 price $/mo +142.15 slip $/mo -3.65 | avg gross/eq 0.371 max gross/eq 0.993 | worst day 2025-10-10 -5.51% worst month -9.6 mdd -30.6
+  binance avg funding %/yr 4h 2024-10-26 {'BTC': 5.14, 'ETH': 4.75, 'SOL': 1.13}
+binance_4h 2024-10-26: months 24.0 mean%/mo 1.05 $/mo 21.1 | funding $/mo -24.24 price $/mo +124.19 slip $/mo -5.14 | avg gross/eq 0.390 max gross/eq 0.950 | worst day 2025-10-10 -5.51% worst month -6.0 mdd -30.6
+  binance avg funding %/yr 4h 2025-09-24 {'BTC': 3.43, 'ETH': 2.59, 'SOL': -1.32}
+binance_4h 2025-09-24: months 13.1 mean%/mo -0.30 $/mo -6.1 | funding $/mo -12.10 price $/mo -63.60 slip $/mo -5.37 | avg gross/eq 0.365 max gross/eq 0.950 | worst day 2025-10-10 -5.51% worst month -6.0 mdd -29.4
+binance_4h_CONST10.5 2022-01-01: months 57.9 mean%/mo 1.48 $/mo 29.5 | funding $/mo -36.83 price $/mo +163.86 slip $/mo -4.21 | avg gross/eq 0.370 max gross/eq 0.994 | worst day 2025-10-10 -5.57% worst month -9.5 mdd -32.2
+binance_4h_CONST10.5 2024-10-26: months 24.0 mean%/mo 0.93 $/mo 18.6 | funding $/mo -50.28 price $/mo +146.41 slip $/mo -5.90 | avg gross/eq 0.390 max gross/eq 0.950 | worst day 2025-10-10 -5.57% worst month -6.2 mdd -32.2
+binance_4h_ZEROFUND 2022-01-01: months 57.9 mean%/mo 1.80 $/mo 36.0 | funding $/mo +0.00 price $/mo +190.70 slip $/mo -5.01 | avg gross/eq 0.372 max gross/eq 0.994 | worst day 2025-10-10 -5.54% worst month -9.3 mdd -29.8
+  lighter avg funding %/yr 2025-09-24 {'BTC': 5.54, 'ETH': 5.39, 'SOL': -0.78}
+lighter_1d 2025-09-24: months 13.1 mean%/mo -1.09 $/mo -21.9 | funding $/mo -2.73 price $/mo -24.66 slip $/mo -0.16 | avg gross/eq 0.304 max gross/eq 0.876 | worst day 2025-10-10 -7.97% worst month -8.8 mdd -27.3

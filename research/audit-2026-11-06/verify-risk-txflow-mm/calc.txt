@@ -1,0 +1,16 @@
+pooled 5s markout bps -0.674 n 62
+low points EV $/1M 4.9 breakeven gross $/pt w3 0.148 w5 0.44
+   tx_w3 net $/1M -164.1 $/month -138.8
+   tx_w5 net $/1M -498.1 $/month -138.2
+   tx_w3_all_g1 net $/1M 136.9 $/month 50.1
+   tx_w5_all_g1 net $/1M 1989.9 $/month 146.6
+base points EV $/1M 146.5 breakeven gross $/pt w3 0.148 w5 0.44
+   tx_w3 net $/1M -22.5 $/month -19.1
+   tx_w5 net $/1M -356.5 $/month -98.9
+   tx_w3_all_g1 net $/1M 278.5 $/month 101.9
+   tx_w5_all_g1 net $/1M 2131.5 $/month 157.0
+high points EV $/1M 2766.5 breakeven gross $/pt w3 0.148 w5 0.44
+   tx_w3 net $/1M 2597.5 $/month 2197.9
+   tx_w5 net $/1M 2263.5 $/month 627.9
+   tx_w3_all_g1 net $/1M 2898.5 $/month 1060.7
+   tx_w5_all_g1 net $/1M 4751.5 $/month 349.9

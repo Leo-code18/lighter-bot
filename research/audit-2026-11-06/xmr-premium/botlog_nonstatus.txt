@@ -1,0 +1,441 @@
+2026-10-27 15:36:48,158 INFO lbot.awake: idle sleep blocked while the bot runs (lid close / manual sleep still sleep)
+2026-10-27 15:36:53,961 INFO lbot.dn.app: carry seeded for XMR from 337 h of settled funding: EMA -0.01035 %/h
+2026-10-27 15:36:53,961 INFO lbot.dn.app: pair ready: ['XMR'] on txflow + mainnet (paper)
+2026-10-27 15:36:54,476 WARNING lbot.volguard: volguard: no live thresholds for XMR (volguard.live.by_market): not filtered
+2026-10-27 15:36:54,485 INFO lbot.dn: plan: XMR:enter->S$1000
+2026-10-27 15:42:06,221 ERROR lbot.dn: LEGGING: XMR naked -0.420000 units ($250) for 0.0 s, 24.2 bps adverse: flattening the excess
+2026-10-27 15:47:07,980 ERROR lbot.dn: LEGGING: XMR naked -0.410000 units ($245) for 0.0 s, 23.4 bps adverse: flattening the excess
+2026-10-27 15:51:52,576 INFO lbot.awake: idle sleep blocked while the bot runs (lid close / manual sleep still sleep)
+2026-10-27 15:51:54,878 INFO lbot.dn.app: carry seeded for XMR from 337 h of settled funding: EMA -0.01035 %/h
+2026-10-27 15:51:54,878 INFO lbot.dn.app: pair ready: ['XMR'] on txflow + mainnet (paper)
+2026-10-27 15:51:55,355 WARNING lbot.volguard: volguard: no live thresholds for XMR (volguard.live.by_market): not filtered
+2026-10-27 15:51:55,356 INFO lbot.dn: plan: XMR:enter->S$1000
+2026-10-27 19:17:05,344 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 1s
+2026-10-27 19:17:05,584 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-27 19:17:06,833 WARNING lbot.dn: txflow is back after 1 s
+2026-10-27 21:27:37,382 INFO lbot.awake: idle sleep blocked while the bot runs (lid close / manual sleep still sleep)
+2026-10-27 21:27:40,166 INFO lbot.dn.app: carry seeded for XMR from 337 h of settled funding: EMA -0.01074 %/h
+2026-10-27 21:27:40,167 INFO lbot.dn.app: pair ready: ['XMR'] on txflow + mainnet (paper)
+2026-10-27 21:27:40,671 WARNING lbot.volguard: volguard: no live thresholds for XMR (volguard.live.by_market): not filtered
+2026-10-27 21:27:40,672 INFO lbot.dn: plan: XMR:enter->S$1000
+2026-10-27 21:32:51,184 INFO lbot.dn: veto txflow entry guard:book-crossed
+2026-10-27 22:03:20,381 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-10-27 22:03:20,462 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-27 22:03:21,947 WARNING lbot.dn: hedge is back after 1 s
+2026-10-28 04:14:30,593 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 1s
+2026-10-28 04:14:30,849 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-28 04:14:32,208 WARNING lbot.dn: txflow is back after 1 s
+2026-10-28 05:18:14,913 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-10-28 05:18:15,109 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-28 05:18:15,274 WARNING lbot.dn: COLLATERAL: free margin txflow 10%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-10-28 05:18:16,388 WARNING lbot.dn: hedge is back after 1 s
+2026-10-28 05:18:16,780 WARNING lbot.dn: collateral back in balance (free margin txflow 10%, hedge 14%)
+2026-10-28 05:56:25,364 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-10-28 05:56:25,462 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-28 05:56:25,769 WARNING lbot.dn: COLLATERAL: free margin txflow 8%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-10-28 05:56:26,720 WARNING lbot.dn: hedge is back after 1 s
+2026-10-28 05:56:26,791 WARNING lbot.dn: collateral back in balance (free margin txflow 8%, hedge 14%)
+2026-10-28 11:31:54,379 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-10-28 11:31:54,593 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-28 11:31:56,079 WARNING lbot.dn: txflow is back after 1 s
+2026-10-28 12:01:13,974 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-28 12:01:14,230 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-28 12:01:17,538 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, Close(code=<CloseCode.INTERNAL_ERROR: 1011>, reason='keepalive ping timeout'), None)); reconnect in 2s
+2026-10-28 12:01:18,901 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-10-28 12:01:19,081 WARNING lbot.dn: txflow is back after 5 s
+2026-10-28 12:01:20,657 WARNING lbot.dn: hedge is back after 7 s
+2026-10-28 12:01:58,129 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-10-28 12:01:58,255 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-28 12:01:58,507 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-28 12:02:00,782 WARNING lbot.dn: txflow is back after 3 s
+2026-10-28 12:02:03,515 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-10-28 12:02:05,118 WARNING lbot.dn: hedge is back after 7 s
+2026-10-28 12:25:00,562 WARNING lbot.dydx: dYdX ws down (ConnectionClosedOK(Close(code=1001, reason='CloudFlare WebSocket proxy restarting'), Close(code=1001, reason='CloudFlare WebSocket proxy restarting'), True)); reconnect in 4s
+2026-10-28 12:25:00,715 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-28 12:25:02,317 WARNING lbot.dn: txflow is back after 2 s
+2026-10-28 12:33:40,711 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-28 12:33:41,221 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-28 12:33:43,771 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, Close(code=<CloseCode.INTERNAL_ERROR: 1011>, reason='keepalive ping timeout'), None)); reconnect in 2s
+2026-10-28 12:33:45,779 WARNING lbot.dn: txflow is back after 5 s
+2026-10-28 12:33:46,194 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-10-28 12:33:46,300 WARNING lbot.dn: COLLATERAL: free margin txflow 10%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-10-28 12:33:47,774 WARNING lbot.dn: hedge is back after 7 s
+2026-10-28 12:33:47,842 WARNING lbot.dn: collateral back in balance (free margin txflow 10%, hedge 14%)
+2026-10-28 18:10:24,584 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-10-28 18:10:24,842 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-28 18:10:26,193 WARNING lbot.dn: txflow is back after 1 s
+2026-10-28 22:43:34,877 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-10-28 22:43:35,092 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-28 22:43:36,582 WARNING lbot.dn: txflow is back after 1 s
+2026-10-29 05:10:38,954 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-10-29 05:10:39,005 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-29 05:10:40,533 WARNING lbot.dn: hedge is back after 2 s
+2026-10-29 11:02:24,700 WARNING lbot.md: market-data ws down (received 1012 (service restart) server shutting down; then sent 1012 (service restart) server shutting down); reconnect in 1s
+2026-10-29 11:02:24,914 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-29 11:02:26,183 WARNING lbot.dn: hedge is back after 1 s
+2026-10-29 11:26:06,318 ERROR lbot.dn: safety loop silent 5 s: no new orders until it is back
+2026-10-29 12:16:25,621 ERROR lbot.dn: safety loop silent 15 s: no new orders until it is back
+2026-10-29 12:16:30,155 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-29 12:16:35,609 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-10-29 12:16:37,281 WARNING lbot.dn: hedge is back after 7 s
+2026-10-29 13:01:44,222 CRITICAL lbot.dn: FATAL: safety loop silent 2651 s: stopping so the supervisor restarts the bot
+2026-10-29 13:01:44,575 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-10-29 13:01:44,839 ERROR lbot.dn.app: task engine-dn ended: None
+2026-10-29 13:01:44,840 INFO lbot.dn.app: shutting down
+2026-10-29 13:01:44,931 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-29 13:01:44,932 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-29 13:01:45,017 WARNING lbot.dn.app: shutdown: XMR stays open: txflow -1.680000, hedge +1.680000 (net +0.000000)
+2026-10-29 13:02:34,588 INFO lbot.awake: idle sleep blocked while the bot runs (lid close / manual sleep still sleep)
+2026-10-29 13:02:37,732 INFO lbot.dn.app: carry seeded for XMR from 337 h of settled funding: EMA -0.01177 %/h
+2026-10-29 13:02:37,732 INFO lbot.dn.app: pair ready: ['XMR'] on txflow + mainnet (paper)
+2026-10-29 13:02:38,245 WARNING lbot.volguard: volguard: no live thresholds for XMR (volguard.live.by_market): not filtered
+2026-10-29 13:02:38,247 INFO lbot.dn: plan: XMR:enter->S$1000
+2026-10-29 17:00:51,786 ERROR lbot.dn: safety loop silent 27 s: no new orders until it is back
+2026-10-29 17:00:51,986 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-29 17:00:52,111 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-10-29 17:00:52,128 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 1s
+2026-10-29 17:00:52,249 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-29 17:00:53,128 WARNING lbot.md: market-data ws down ([Errno 11001] getaddrinfo failed); reconnect in 2s
+2026-10-29 17:00:53,128 WARNING lbot.dydx: dYdX ws down (gaierror(11001, 'getaddrinfo failed')); reconnect in 2s
+2026-10-29 17:01:38,853 ERROR lbot.dn: safety loop silent 46 s: no new orders until it is back
+2026-10-29 17:01:44,020 WARNING lbot.dn: txflow is back after 52 s
+2026-10-29 17:01:44,021 WARNING lbot.dn: hedge is back after 52 s
+2026-10-29 17:10:09,451 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-29 17:10:49,396 WARNING lbot.dydx: dYdX ws down (TimeoutError()); reconnect in 4s
+2026-10-29 17:10:50,989 WARNING lbot.dn: txflow is back after 42 s
+2026-10-29 17:12:20,851 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, Close(code=<CloseCode.INTERNAL_ERROR: 1011>, reason='keepalive ping timeout'), None)); reconnect in 2s
+2026-10-29 17:12:20,898 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-29 17:12:25,016 WARNING lbot.dn: txflow is back after 4 s
+2026-10-29 17:13:12,667 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, Close(code=<CloseCode.INTERNAL_ERROR: 1011>, reason='keepalive ping timeout'), None)); reconnect in 2s
+2026-10-29 17:13:12,932 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-29 17:13:18,715 WARNING lbot.dn: txflow is back after 6 s
+2026-10-29 17:23:05,644 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 4s
+2026-10-29 17:23:05,765 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-29 17:23:07,547 WARNING lbot.dn: txflow is back after 2 s
+2026-10-29 17:23:17,630 WARNING lbot.dydx: dYdX ws down (ConnectionError('dYdX indexer error: Internal error, could not fetch data for subscription: v4_trades.')); reconnect in 2s
+2026-10-29 17:23:17,709 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-29 17:23:20,496 WARNING lbot.dn: txflow is back after 3 s
+2026-10-29 18:55:25,599 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 4s
+2026-10-29 18:55:25,669 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-29 18:55:27,459 WARNING lbot.dn: txflow is back after 2 s
+2026-10-29 20:56:16,664 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-10-29 20:56:16,898 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-29 20:56:18,437 WARNING lbot.dn: txflow is back after 2 s
+2026-10-30 00:02:08,292 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(Close(code=1011, reason='Heartbeat timeout'), Close(code=1011, reason='Heartbeat timeout'), True)); reconnect in 2s
+2026-10-30 00:02:08,473 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-30 00:02:09,959 WARNING lbot.dn: txflow is back after 1 s
+2026-10-30 00:02:54,456 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(Close(code=1011, reason='Heartbeat timeout'), Close(code=1011, reason='Heartbeat timeout'), True)); reconnect in 2s
+2026-10-30 00:02:54,559 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-30 00:02:57,106 WARNING lbot.dn: txflow is back after 3 s
+2026-10-30 02:04:36,340 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 4s
+2026-10-30 02:04:36,451 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-30 02:04:37,984 WARNING lbot.dn: txflow is back after 2 s
+2026-10-30 05:29:21,926 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-10-30 05:29:22,164 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-30 05:29:22,439 WARNING lbot.dn: COLLATERAL: free margin txflow -4%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-10-30 05:29:23,424 WARNING lbot.dn: hedge is back after 1 s
+2026-10-30 05:29:23,424 WARNING lbot.dn: collateral back in balance (free margin txflow -4%, hedge 16%)
+2026-10-30 05:37:09,554 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-10-30 05:37:09,758 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-30 05:37:11,292 WARNING lbot.dn: txflow is back after 2 s
+2026-10-30 05:47:43,131 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-30 05:47:47,943 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-10-30 05:47:48,256 WARNING lbot.dn: COLLATERAL: free margin txflow 5%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-10-30 05:47:49,415 WARNING lbot.dn: hedge is back after 6 s
+2026-10-30 05:47:49,760 WARNING lbot.dn: collateral back in balance (free margin txflow 5%, hedge 15%)
+2026-10-30 08:35:18,893 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-10-30 08:35:19,017 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-30 08:35:20,571 WARNING lbot.dn: txflow is back after 2 s
+2026-10-30 15:24:30,888 CRITICAL lbot.dn: FATAL: safety loop silent 16035 s: stopping so the supervisor restarts the bot
+2026-10-30 15:24:31,138 WARNING lbot.dydx: dYdX resubscribe failed (ConnectionClosedError(None, Close(code=<CloseCode.INTERNAL_ERROR: 1011>, reason=''), None)); reconnecting
+2026-10-30 15:24:31,145 WARNING lbot.dydx: dYdX ws down (TimeoutError()); reconnect in 2s
+2026-10-30 15:24:31,145 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-10-30 15:24:31,149 WARNING lbot.dn.app: funding poll failed: Cannot connect to host indexer.dydx.trade:443 ssl:default [getaddrinfo failed]
+2026-10-30 15:24:31,547 ERROR lbot.dn.app: task engine-dn ended: None
+2026-10-30 15:24:31,549 INFO lbot.dn.app: shutting down
+2026-10-30 15:24:31,605 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-30 15:24:31,605 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-30 15:24:31,607 WARNING lbot.dn.app: shutdown: XMR stays open: txflow -1.680000, hedge +1.680000 (net +0.000000)
+2026-10-30 15:25:25,755 INFO lbot.awake: idle sleep blocked while the bot runs (lid close / manual sleep still sleep)
+2026-10-30 15:25:29,697 INFO lbot.dn.app: carry seeded for XMR from 337 h of settled funding: EMA -0.00996 %/h
+2026-10-30 15:25:29,697 INFO lbot.dn.app: pair ready: ['XMR'] on txflow + mainnet (paper)
+2026-10-30 15:25:30,211 WARNING lbot.volguard: volguard: no live thresholds for XMR (volguard.live.by_market): not filtered
+2026-10-30 15:25:30,211 INFO lbot.dn: plan: XMR:enter->S$1000
+2026-10-30 15:27:24,509 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-30 15:27:24,521 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-30 15:27:24,645 WARNING lbot.dydx: dYdX ws down (TimeoutError()); reconnect in 1s
+2026-10-30 15:27:26,683 WARNING lbot.dn: txflow is back after 2 s
+2026-10-30 15:27:34,514 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-10-30 15:27:36,180 WARNING lbot.dn: hedge is back after 12 s
+2026-10-30 16:03:49,244 WARNING lbot.md: market-data ws down (received 1012 (service restart) server shutting down; then sent 1012 (service restart) server shutting down); reconnect in 1s
+2026-10-30 16:03:49,416 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-30 16:03:51,185 WARNING lbot.dn: hedge is back after 2 s
+2026-10-30 16:21:46,511 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-30 16:22:04,398 WARNING lbot.dn: txflow is back after 18 s
+2026-10-30 16:23:20,724 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, Close(code=<CloseCode.INTERNAL_ERROR: 1011>, reason='keepalive ping timeout'), None)); reconnect in 2s
+2026-10-30 16:23:20,840 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-30 16:23:27,652 WARNING lbot.dn: txflow is back after 7 s
+2026-10-30 19:05:27,673 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-10-30 19:05:27,913 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-30 19:05:29,452 WARNING lbot.dn: txflow is back after 2 s
+2026-10-30 19:42:42,328 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(Close(code=1011, reason='Heartbeat timeout'), Close(code=1011, reason='Heartbeat timeout'), True)); reconnect in 2s
+2026-10-30 19:42:42,582 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-30 19:42:43,946 WARNING lbot.dn: txflow is back after 1 s
+2026-10-31 02:31:21,271 WARNING lbot.md: market-data ws down (received 1012 (service restart) server shutting down; then sent 1012 (service restart) server shutting down); reconnect in 1s
+2026-10-31 02:31:21,295 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-31 02:31:22,593 WARNING lbot.md: market-data ws down (received 1012 (service restart) server shutting down; then sent 1012 (service restart) server shutting down); reconnect in 1s
+2026-10-31 02:31:24,090 WARNING lbot.dn: hedge is back after 3 s
+2026-10-31 02:32:21,016 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-10-31 02:32:21,260 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-31 02:32:22,766 WARNING lbot.dn: txflow is back after 2 s
+2026-10-31 02:40:24,208 WARNING lbot.md: market-data ws down (received 1012 (service restart) server shutting down; then sent 1012 (service restart) server shutting down); reconnect in 1s
+2026-10-31 02:40:24,248 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-31 02:40:25,777 WARNING lbot.dn: hedge is back after 2 s
+2026-10-31 05:50:19,496 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-10-31 05:50:19,579 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-10-31 05:50:21,114 WARNING lbot.dn: hedge is back after 2 s
+2026-10-31 09:08:48,874 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-10-31 09:08:48,901 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-31 09:08:50,611 WARNING lbot.dn: txflow is back after 2 s
+2026-10-31 21:09:13,196 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-10-31 21:09:13,260 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-10-31 21:09:14,807 WARNING lbot.dn: txflow is back after 2 s
+2026-11-01 00:11:56,073 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-01 00:11:56,199 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-01 00:11:57,696 WARNING lbot.dn: txflow is back after 1 s
+2026-11-01 02:14:56,494 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-01 02:14:56,742 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-01 02:14:58,018 WARNING lbot.dn: txflow is back after 1 s
+2026-11-01 02:15:08,103 WARNING lbot.dydx: dYdX ws down (ConnectionError('dYdX indexer error: Internal error, could not fetch data for subscription: v4_trades.')); reconnect in 2s
+2026-11-01 02:15:08,206 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-01 02:15:10,711 WARNING lbot.dn: txflow is back after 3 s
+2026-11-01 02:15:20,733 WARNING lbot.dydx: dYdX ws down (ConnectionError('dYdX indexer error: Internal error, could not fetch data for subscription: v4_trades.')); reconnect in 4s
+2026-11-01 02:15:20,845 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-01 02:15:25,414 WARNING lbot.dn: txflow is back after 5 s
+2026-11-01 02:15:35,314 WARNING lbot.dydx: dYdX ws down (ConnectionError('dYdX indexer error: Internal error, could not fetch data for subscription: v4_trades.')); reconnect in 8s
+2026-11-01 02:15:35,505 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-01 02:15:44,092 WARNING lbot.dn: txflow is back after 9 s
+2026-11-01 02:15:53,933 WARNING lbot.dydx: dYdX ws down (ConnectionError('dYdX indexer error: Internal error, could not fetch data for subscription: v4_trades.')); reconnect in 16s
+2026-11-01 02:15:54,184 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-01 02:16:10,704 WARNING lbot.dn: txflow is back after 17 s
+2026-11-01 02:16:30,507 WARNING lbot.dydx: dYdX ws down (ConnectionError('dYdX indexer error: Internal error, could not fetch data for subscription: v4_trades.')); reconnect in 30s
+2026-11-01 02:16:30,778 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-01 02:17:01,282 WARNING lbot.dn: txflow is back after 31 s
+2026-11-01 02:17:11,147 WARNING lbot.dydx: dYdX ws down (ConnectionError('dYdX indexer error: Internal error, could not fetch data for subscription: v4_trades.')); reconnect in 30s
+2026-11-01 02:17:11,290 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-01 02:17:41,804 WARNING lbot.dn: txflow is back after 31 s
+2026-11-01 02:32:20,920 WARNING lbot.dn.app: funding poll failed: 
+2026-11-01 03:30:19,898 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 30s
+2026-11-01 03:30:20,089 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-01 03:30:21,590 WARNING lbot.dn: txflow is back after 2 s
+2026-11-01 04:15:39,677 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-11-01 04:15:39,773 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-01 04:15:41,276 WARNING lbot.dn: hedge is back after 2 s
+2026-11-01 07:06:00,478 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-11-01 07:06:00,560 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-01 07:06:02,042 WARNING lbot.dn: hedge is back after 1 s
+2026-11-01 07:43:16,202 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-11-01 07:43:16,359 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-01 07:43:17,594 WARNING lbot.dn: hedge is back after 1 s
+2026-11-01 09:31:32,241 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-01 09:31:33,010 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-01 09:31:37,829 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-11-01 09:31:38,069 WARNING lbot.dn: COLLATERAL: free margin txflow 8%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-11-01 09:31:39,343 WARNING lbot.dn: hedge is back after 6 s
+2026-11-01 09:31:39,597 WARNING lbot.dn: collateral back in balance (free margin txflow 8%, hedge 14%)
+2026-11-01 09:31:43,412 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-01 09:31:44,965 WARNING lbot.dn: txflow is back after 13 s
+2026-11-01 09:32:05,267 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-01 09:32:10,026 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-11-01 09:32:10,297 WARNING lbot.dn: COLLATERAL: free margin txflow 8%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-11-01 09:32:11,635 WARNING lbot.dn: hedge is back after 6 s
+2026-11-01 09:32:11,824 WARNING lbot.dn: collateral back in balance (free margin txflow 8%, hedge 14%)
+2026-11-01 12:00:15,806 WARNING lbot.dn.app: funding poll failed: Cannot connect to host indexer.dydx.trade:443 ssl:default [getaddrinfo failed]
+2026-11-01 12:00:22,419 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-01 12:00:22,419 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-01 12:00:25,067 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-01 12:00:26,076 WARNING lbot.dydx: dYdX ws down (gaierror(11001, 'getaddrinfo failed')); reconnect in 2s
+2026-11-01 12:00:27,373 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-11-01 12:00:28,098 WARNING lbot.dydx: dYdX ws down (gaierror(11001, 'getaddrinfo failed')); reconnect in 4s
+2026-11-01 12:00:28,385 WARNING lbot.md: market-data ws down ([Errno 11001] getaddrinfo failed); reconnect in 2s
+2026-11-01 12:00:30,390 WARNING lbot.md: market-data ws down ([Errno 11001] getaddrinfo failed); reconnect in 4s
+2026-11-01 12:00:32,120 WARNING lbot.dydx: dYdX ws down (gaierror(11001, 'getaddrinfo failed')); reconnect in 8s
+2026-11-01 12:00:34,384 WARNING lbot.md: market-data ws down ([Errno 11001] getaddrinfo failed); reconnect in 8s
+2026-11-01 12:00:40,131 WARNING lbot.dydx: dYdX ws down (gaierror(11001, 'getaddrinfo failed')); reconnect in 16s
+2026-11-01 12:00:51,465 WARNING lbot.dn: hedge is back after 29 s
+2026-11-01 12:01:06,172 WARNING lbot.dydx: dYdX ws down (TimeoutError('timed out during opening handshake')); reconnect in 30s
+2026-11-01 12:01:17,357 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-01 12:01:22,294 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-11-01 12:01:24,884 WARNING lbot.dn: hedge is back after 8 s
+2026-11-01 12:01:36,837 WARNING lbot.dn: txflow is back after 74 s
+2026-11-01 19:59:56,640 WARNING lbot.md: market-data ws down (received 1012 (service restart) server shutting down; then sent 1012 (service restart) server shutting down); reconnect in 1s
+2026-11-01 19:59:56,671 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-01 19:59:56,800 WARNING lbot.dn: COLLATERAL: free margin txflow 9%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-11-01 19:59:57,965 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 2s
+2026-11-01 20:00:00,136 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 4s
+2026-11-01 20:00:04,441 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 8s
+2026-11-01 20:00:12,600 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 16s
+2026-11-01 20:00:28,775 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:00:58,970 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:01:29,151 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:01:59,337 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:02:29,510 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:02:59,833 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:03:29,971 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:04:00,164 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:04:30,355 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:05:00,609 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:05:30,766 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:06:00,954 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:06:31,136 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:07:01,288 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:07:31,494 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:08:01,669 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:08:31,829 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:09:02,007 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:09:32,195 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:10:02,389 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:10:32,576 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:11:02,754 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 503); reconnect in 30s
+2026-11-01 20:11:32,894 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 502); reconnect in 30s
+2026-11-01 20:12:03,062 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 502); reconnect in 30s
+2026-11-01 20:12:33,149 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 502); reconnect in 30s
+2026-11-01 20:13:03,302 WARNING lbot.md: market-data ws down (server rejected WebSocket connection: HTTP 502); reconnect in 30s
+2026-11-01 20:13:34,281 WARNING lbot.dn: hedge is back after 818 s
+2026-11-01 20:13:34,426 WARNING lbot.dn: collateral back in balance (free margin txflow 10%, hedge 14%)
+2026-11-01 20:16:30,549 WARNING lbot.md: market-data ws down (received 1012 (service restart) server shutting down; then sent 1012 (service restart) server shutting down); reconnect in 1s
+2026-11-01 20:16:30,662 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-01 20:16:30,662 WARNING lbot.dn: COLLATERAL: free margin txflow 10%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-11-01 20:16:31,935 WARNING lbot.dn: hedge is back after 1 s
+2026-11-01 20:16:32,190 WARNING lbot.dn: collateral back in balance (free margin txflow 10%, hedge 14%)
+2026-11-02 08:41:55,284 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-11-02 08:41:55,492 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-02 08:41:56,753 WARNING lbot.dn: hedge is back after 1 s
+2026-11-02 09:08:31,348 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-11-02 09:08:31,420 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-02 09:08:32,989 WARNING lbot.dn: hedge is back after 2 s
+2026-11-02 17:43:30,808 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-02 17:44:03,740 WARNING lbot.dn: txflow is back after 33 s
+2026-11-02 18:41:05,247 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 30s
+2026-11-02 18:41:05,407 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-02 18:41:06,896 WARNING lbot.dn: txflow is back after 1 s
+2026-11-02 18:47:46,562 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-02 18:47:46,721 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-02 18:47:48,469 WARNING lbot.dn: txflow is back after 2 s
+2026-11-03 01:06:41,703 WARNING lbot.md: market-data ws down (received 1012 (service restart) server shutting down; then sent 1012 (service restart) server shutting down); reconnect in 1s
+2026-11-03 01:06:41,735 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-03 01:06:43,296 WARNING lbot.dn: hedge is back after 2 s
+2026-11-03 02:37:16,098 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-03 02:37:16,353 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-03 02:37:21,037 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-11-03 02:37:22,605 WARNING lbot.dn: hedge is back after 7 s
+2026-11-03 02:37:35,062 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, Close(code=<CloseCode.INTERNAL_ERROR: 1011>, reason='keepalive ping timeout'), None)); reconnect in 2s
+2026-11-03 02:37:36,670 WARNING lbot.dn: txflow is back after 20 s
+2026-11-03 03:13:19,524 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-11-03 03:13:19,779 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-03 03:13:21,026 WARNING lbot.dn: hedge is back after 1 s
+2026-11-03 05:10:56,184 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-11-03 05:10:56,439 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-03 05:10:56,678 WARNING lbot.dn: COLLATERAL: free margin txflow 7%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-11-03 05:10:57,665 WARNING lbot.dn: hedge is back after 1 s
+2026-11-03 05:10:57,665 WARNING lbot.dn: collateral back in balance (free margin txflow 7%, hedge 14%)
+2026-11-03 05:23:17,049 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-11-03 05:23:17,209 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-03 05:23:17,526 WARNING lbot.dn: COLLATERAL: free margin txflow 8%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-11-03 05:23:18,485 WARNING lbot.dn: hedge is back after 1 s
+2026-11-03 05:23:18,565 WARNING lbot.dn: collateral back in balance (free margin txflow 8%, hedge 14%)
+2026-11-03 06:18:20,481 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-03 06:18:20,497 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-03 06:18:22,445 WARNING lbot.dn: txflow is back after 2 s
+2026-11-03 08:45:47,458 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-03 08:45:47,712 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-03 08:45:48,983 WARNING lbot.dn: txflow is back after 1 s
+2026-11-03 10:36:05,757 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-03 10:36:05,860 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-03 10:36:07,360 WARNING lbot.dn: txflow is back after 2 s
+2026-11-03 10:39:55,980 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-11-03 10:39:56,164 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-03 10:39:56,236 WARNING lbot.dn: COLLATERAL: free margin txflow 9%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-11-03 10:39:57,414 WARNING lbot.dn: hedge is back after 1 s
+2026-11-03 10:39:57,748 WARNING lbot.dn: collateral back in balance (free margin txflow 9%, hedge 14%)
+2026-11-03 13:16:38,786 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-03 13:16:43,718 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-11-03 13:16:44,020 WARNING lbot.dn: COLLATERAL: free margin txflow 10%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-11-03 13:16:45,135 WARNING lbot.dn: hedge is back after 6 s
+2026-11-03 13:16:45,534 WARNING lbot.dn: collateral back in balance (free margin txflow 10%, hedge 14%)
+2026-11-03 16:31:48,667 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-03 16:32:05,292 WARNING lbot.dn: txflow is back after 17 s
+2026-11-03 17:28:10,322 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-03 17:28:10,482 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-03 17:28:12,809 WARNING lbot.dn: txflow is back after 2 s
+2026-11-03 17:30:46,144 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-03 17:30:46,384 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-03 17:30:48,889 WARNING lbot.dn: txflow is back after 3 s
+2026-11-03 17:31:54,104 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-03 17:31:54,321 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-03 17:31:56,849 WARNING lbot.dn: txflow is back after 3 s
+2026-11-03 17:33:21,804 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-03 17:33:22,042 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-03 17:33:24,611 WARNING lbot.dn: txflow is back after 3 s
+2026-11-05 12:29:31,500 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-05 12:29:31,893 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-05 12:29:32,383 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-11-05 12:29:32,430 WARNING lbot.dydx: dYdX resubscribe failed (ConnectionClosedError(None, Close(code=<CloseCode.INTERNAL_ERROR: 1011>, reason=''), None)); reconnecting
+2026-11-05 12:29:32,513 WARNING lbot.dydx: dYdX ws down (TimeoutError()); reconnect in 2s
+2026-11-05 12:29:32,539 WARNING lbot.dn.app: funding poll failed: Cannot connect to host indexer.dydx.trade:443 ssl:default [getaddrinfo failed]
+2026-11-05 12:29:34,096 WARNING lbot.md: market-data ws down ([Errno 11001] getaddrinfo failed); reconnect in 2s
+2026-11-05 12:29:34,106 WARNING lbot.dydx: dYdX ws down (gaierror(11001, 'getaddrinfo failed')); reconnect in 2s
+2026-11-05 12:29:36,136 WARNING lbot.md: market-data ws down ([Errno 11001] getaddrinfo failed); reconnect in 4s
+2026-11-05 12:29:36,146 WARNING lbot.dydx: dYdX ws down (gaierror(11001, 'getaddrinfo failed')); reconnect in 4s
+2026-11-05 12:29:41,823 WARNING lbot.dn: txflow is back after 10 s
+2026-11-05 12:29:41,824 WARNING lbot.dn: hedge is back after 10 s
+2026-11-05 12:41:56,426 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-05 12:41:56,844 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-11-05 12:41:56,912 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 8s
+2026-11-05 12:41:56,942 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-05 12:41:59,375 WARNING lbot.dn: txflow is back after 2 s
+2026-11-05 12:41:59,378 WARNING lbot.dn: hedge is back after 3 s
+2026-11-05 17:40:05,542 WARNING lbot.md: market-data ws down (received 1012 (service restart) server shutting down; then sent 1012 (service restart) server shutting down); reconnect in 1s
+2026-11-05 17:40:05,754 WARNING lbot.dn: COLLATERAL: free margin txflow -3%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-11-05 17:40:05,785 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-05 17:40:07,075 WARNING lbot.dn: hedge is back after 1 s
+2026-11-05 17:40:07,269 WARNING lbot.dn: collateral back in balance (free margin txflow -4%, hedge 15%)
+2026-11-05 17:48:04,220 WARNING lbot.md: market-data ws down (received 1012 (service restart) server shutting down; then sent 1012 (service restart) server shutting down); reconnect in 1s
+2026-11-05 17:48:04,333 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-05 17:48:04,584 WARNING lbot.dn: COLLATERAL: free margin txflow -3%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-11-05 17:48:05,888 WARNING lbot.dn: hedge is back after 2 s
+2026-11-05 17:48:06,110 WARNING lbot.dn: collateral back in balance (free margin txflow -3%, hedge 15%)
+2026-11-05 19:26:19,639 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-05 19:26:19,849 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-05 19:26:21,120 WARNING lbot.dn: txflow is back after 1 s
+2026-11-06 05:13:08,063 WARNING lbot.md: market-data ws down (no close frame received or sent); reconnect in 1s
+2026-11-06 05:13:08,303 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-06 05:13:08,415 WARNING lbot.dn: COLLATERAL: free margin txflow 6%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-11-06 05:13:09,599 WARNING lbot.dn: hedge is back after 1 s
+2026-11-06 05:13:09,920 WARNING lbot.dn: collateral back in balance (free margin txflow 6%, hedge 14%)
+2026-11-06 06:17:34,527 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-06 06:17:39,355 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-11-06 06:17:39,691 WARNING lbot.dn: COLLATERAL: free margin txflow 6%, hedge 100%: move about $765 from lighter to dydx. Transfers are manual: `rebase -765` before sending, `rebase +765` once it arrives
+2026-11-06 06:17:40,976 WARNING lbot.dn: hedge is back after 6 s
+2026-11-06 06:17:41,232 WARNING lbot.dn: collateral back in balance (free margin txflow 5%, hedge 15%)
+2026-11-06 15:51:17,771 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 2s
+2026-11-06 15:51:17,986 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-06 15:51:18,781 WARNING lbot.dydx: dYdX ws down (FileNotFoundError(2, 'The network path was not found', None, 53, None)); reconnect in 2s
+2026-11-06 15:51:20,798 WARNING lbot.dydx: dYdX ws down (FileNotFoundError(2, 'The network path was not found', None, 53, None)); reconnect in 4s
+2026-11-06 15:55:04,887 CRITICAL lbot.dn: FATAL: safety loop silent 223 s: stopping so the supervisor restarts the bot
+2026-11-06 15:55:04,993 WARNING lbot.dydx: dYdX ws down (gaierror(11001, 'getaddrinfo failed')); reconnect in 8s
+2026-11-06 15:55:05,020 WARNING lbot.md: market-data ws down (no data for 15 s); reconnect in 1s
+2026-11-06 15:55:05,078 WARNING lbot.dn.app: funding poll failed: Cannot connect to host indexer.dydx.trade:443 ssl:default [getaddrinfo failed]
+2026-11-06 15:55:05,097 ERROR lbot.dn.app: task engine-dn ended: None
+2026-11-06 15:55:05,097 INFO lbot.dn.app: shutting down
+2026-11-06 15:55:05,151 WARNING lbot.dn: hedge down (stale book or account data): no new orders there
+2026-11-06 15:55:05,186 WARNING lbot.dn.app: shutdown: XMR stays open: txflow -1.680000, hedge +1.680000 (net +0.000000)
+2026-11-06 15:55:42,726 INFO lbot.awake: idle sleep blocked while the bot runs (lid close / manual sleep still sleep)
+2026-11-06 15:55:44,494 INFO lbot.dn.app: carry seeded for XMR from 337 h of settled funding: EMA -0.00702 %/h
+2026-11-06 15:55:44,494 INFO lbot.dn.app: pair ready: ['XMR'] on txflow + mainnet (paper)
+2026-11-06 15:55:44,993 WARNING lbot.volguard: volguard: no live thresholds for XMR (volguard.live.by_market): not filtered
+2026-11-06 15:55:44,994 INFO lbot.dn: plan: XMR:enter->S$1000
+2026-11-06 15:56:32,694 ERROR lbot.dn: safety loop silent 7 s: no new orders until it is back
+2026-11-06 16:18:33,562 WARNING lbot.dydx: dYdX ws down (ConnectionClosedError(None, None, None)); reconnect in 1s
+2026-11-06 16:18:33,752 WARNING lbot.dn: txflow down (stale book or account data): no new orders there
+2026-11-06 16:18:35,232 WARNING lbot.dn: txflow is back after 1 s

@@ -1,0 +1,53 @@
+C:\Users\JENSON~1\AppData\Local\Temp\claude\092ba7ceefda1d81\44a29265-4280-456b-b6c6-cd059c29cc9f\scratchpad\audit\verify-risk-lighter-mm\w3scan.py:29: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+  print("  ", dt.datetime.utcfromtimestamp(s["t"]).strftime("%m-%d %H:%M"), "halt",s.get("halted"), "inv",s.get("inv_usd"),"fills",s.get("fills"),"pnl",s.get("pnl_net"),"day",s.get("day_pnl"),"vet",s.get("vetoes"),"g",s.get("guards"))
+===  w3 20261029 kinds {'op': 34957, 'lpp_snap': 1254, 'fill': 842, 'markout': 2133, 'status': 1982, 'guard': 5169, 'volguard': 10, 'veto': 1075}
+ ops {('modify', 'modify-accepted'): 30756, ('place', 'accepted'): 2216, ('cancel', 'cancel-accepted'): 1985}
+ guards {'book-not-ready': 979, 'hold': 1357, 'book-stale': 966, 'ref-stale': 1305, 'ref-dislocation': 245, 'spread-blowout': 152, 'ref-conflict': 283}
+ halts {'daily loss -15.04 USD <= -15.00': 1074}
+   10-29 00:00 halt None inv {'LIT/USDC': -51.87} fills 8222 pnl -15.9461 day 0.0225 vet {} g {}
+   10-29 03:00 halt None inv {'LIT/USDC': -97.86} fills 8483 pnl -21.9647 day -5.9962 vet {} g {}
+   10-29 06:00 halt None inv {'LIT/USDC': -158.02} fills 8604 pnl -23.7045 day -7.7359 vet {} g {}
+   10-29 09:00 halt None inv {'LIT/USDC': -46.92} fills 8930 pnl -24.6956 day -8.7271 vet {} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   10-29 12:01 halt daily loss -15.04 USD <= -15.00 inv {'LIT/USDC': -188.61} fills 9062 pnl -24.1666 day -8.198 vet {'max-order-usd': 100} g {}
+   10-29 15:02 halt daily loss -15.04 USD <= -15.00 inv {'LIT/USDC': -198.18} fills 9062 pnl -33.7418 day -17.7733 vet {'max-order-usd': 342} g {}
+   10-29 18:02 halt daily loss -15.04 USD <= -15.00 inv {'LIT/USDC': -204.99} fills 9062 pnl -40.5429 day -24.5744 vet {'max-order-usd': 590} g {}
+   10-29 21:02 halt daily loss -15.04 USD <= -15.00 inv {'LIT/USDC': -191.93} fills 9062 pnl -27.4872 day -11.5187 vet {'max-order-usd': 823} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   10-29 23:59 halt daily loss -15.04 USD <= -15.00 inv {'LIT/USDC': -173.11} fills 9062 pnl -8.6692 day 7.2994 vet {'max-order-usd': 1075} g {}
+===  w3 20261030 kinds {'op': 7, 'guard': 3814, 'status': 1620, 'veto': 1617, 'lpp_snap': 1050, 'volguard': 1}
+ ops {('modify', 'modify-accepted'): 3, ('place', 'accepted'): 2, ('cancel', 'cancel-accepted'): 2}
+ guards {'book-stale': 808, 'ref-stale': 1864, 'book-not-ready': 807, 'hold': 920, 'spread-blowout': 106, 'ref-dislocation': 54, 'ref-conflict': 48}
+ halts {'daily loss -19.57 USD <= -15.00': 1619}
+   10-30 00:00 halt None inv {'LIT/USDC': -173.0} fills 9062 pnl -8.5541 day -0.1438 vet {'max-order-usd': 1075} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   10-30 07:24 halt daily loss -19.57 USD <= -15.00 inv {'LIT/USDC': -179.75} fills 9062 pnl -15.3105 day -6.9002 vet {'max-order-usd': 1321} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   10-30 10:25 halt daily loss -19.57 USD <= -15.00 inv {'LIT/USDC': -180.23} fills 9062 pnl -15.7835 day -7.3732 vet {'max-order-usd': 1548} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   10-30 13:25 halt daily loss -19.57 USD <= -15.00 inv {'LIT/USDC': -175.69} fills 9062 pnl -11.2484 day -2.838 vet {'max-order-usd': 1801} g {}
+   10-30 16:25 halt daily loss -19.57 USD <= -15.00 inv {'LIT/USDC': -180.89} fills 9062 pnl -16.4515 day -8.0411 vet {'max-order-usd': 2054} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   10-30 19:26 halt daily loss -19.57 USD <= -15.00 inv {'LIT/USDC': -176.05} fills 9062 pnl -11.6063 day -3.196 vet {'max-order-usd': 2309} g {}
+   10-30 22:26 halt daily loss -19.57 USD <= -15.00 inv {'LIT/USDC': -173.95} fills 9062 pnl -9.5065 day -1.0962 vet {'max-order-usd': 2563} g {}
+   10-30 23:59 halt daily loss -19.57 USD <= -15.00 inv {'LIT/USDC': -177.33} fills 9062 pnl -12.8911 day -4.4808 vet {'max-order-usd': 2691} g {}
+===  w3 20261031 kinds {'guard': 4382, 'status': 1974, 'veto': 1974, 'lpp_snap': 1298, 'volguard': 1}
+ ops {}
+ guards {'book-stale': 985, 'ref-stale': 2291, 'book-not-ready': 985, 'hold': 1026, 'ref-conflict': 25, 'ref-dislocation': 10, 'spread-blowout': 16}
+ halts {'daily loss -15.17 USD <= -15.00': 1973}
+   10-31 00:00 halt None inv {'LIT/USDC': -177.26} fills 9062 pnl -12.8144 day 0.0 vet {'max-order-usd': 2692} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   10-31 03:00 halt daily loss -15.17 USD <= -15.00 inv {'LIT/USDC': -176.97} fills 9062 pnl -12.5268 day 0.2876 vet {'max-order-usd': 2941} g {}
+   10-31 06:00 halt daily loss -15.17 USD <= -15.00 inv {'LIT/USDC': -174.62} fills 9062 pnl -10.1777 day 2.6367 vet {'max-order-usd': 3189} g {}
+   10-31 09:01 halt daily loss -15.17 USD <= -15.00 inv {'LIT/USDC': -173.47} fills 9062 pnl -9.024 day 3.7905 vet {'max-order-usd': 3438} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   10-31 12:01 halt daily loss -15.17 USD <= -15.00 inv {'LIT/USDC': -174.73} fills 9062 pnl -10.2832 day 2.5312 vet {'max-order-usd': 3687} g {}
+   10-31 15:01 halt daily loss -15.17 USD <= -15.00 inv {'LIT/USDC': -180.46} fills 9062 pnl -16.02 day -3.2056 vet {'max-order-usd': 3934} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   10-31 18:02 halt daily loss -15.17 USD <= -15.00 inv {'LIT/USDC': -188.81} fills 9062 pnl -24.3679 day -11.5535 vet {'max-order-usd': 4180} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   10-31 21:02 halt daily loss -15.17 USD <= -15.00 inv {'LIT/USDC': -197.75} fills 9062 pnl -33.3104 day -20.4959 vet {'max-order-usd': 4426} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   10-31 23:59 halt daily loss -15.17 USD <= -15.00 inv {'LIT/USDC': -201.71} fills 9062 pnl -37.2638 day -24.4494 vet {'max-order-usd': 4665} g {}
+===  w3 20261101 kinds {'op': 66071, 'guard': 4055, 'status': 1883, 'lpp_snap': 1232, 'fill': 3159, 'markout': 7168, 'volguard': 1}
+ ops {('modify', 'modify-accepted'): 57346, ('place', 'accepted'): 4816, ('cancel', 'cancel-accepted'): 3909}
+ guards {'book-stale': 930, 'ref-stale': 2068, 'book-not-ready': 932, 'hold': 974, 'ref-conflict': 14, 'ref-dislocation': 10, 'spread-blowout': 21}
+ halts {}
+   11-01 00:00 halt None inv {'LIT/USDC': -201.61} fills 9062 pnl -37.1679 day 0.0639 vet {'max-order-usd': 4666} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   11-01 03:01 halt None inv {'LIT/USDC': -50.03} fills 9316 pnl -38.1957 day -0.9638 vet {'max-order-usd': 4666} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   11-01 06:01 halt None inv {'LIT/USDC': -81.83} fills 9621 pnl -39.3883 day -2.1564 vet {'max-order-usd': 4666} g {}
+   11-01 09:01 halt None inv {'LIT/USDC': -81.23} fills 9934 pnl -38.3877 day -1.1559 vet {'max-order-usd': 4666} g {}
+   11-01 12:02 halt None inv {'LIT/USDC': 0.0} fills 10186 pnl -37.8126 day -0.5808 vet {'max-order-usd': 4666} g {'LIT/USDC': ['book-not-ready', 'ref-stale']}
+   11-01 15:03 halt None inv {'LIT/USDC': -133.7} fills 10477 pnl -41.7396 day -4.5077 vet {'max-order-usd': 4666} g {}
+   11-01 18:03 halt None inv {'LIT/USDC': -78.56} fills 11042 pnl -41.0345 day -3.8026 vet {'max-order-usd': 4666} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   11-01 21:04 halt None inv {'LIT/USDC': 164.32} fills 11636 pnl -43.4604 day -6.2286 vet {'max-order-usd': 4666} g {'LIT/USDC': ['book-stale', 'ref-stale']}
+   11-01 23:59 halt None inv {'LIT/USDC': -105.37} fills 12220 pnl -46.5199 day -9.288 vet {'max-order-usd': 4666} g {}

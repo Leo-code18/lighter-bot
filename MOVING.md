@@ -61,7 +61,7 @@ adapter and the delta-neutral pair bot (`run_dn.py`) are all in this one repo.
    cd lighter-bot
    ```
 
-4. **Set up Python and run the tests** (about 300 offline tests, a few minutes):
+4. **Set up Python and run the tests** (about 550 offline tests, about 5 minutes):
 
    ```powershell
    py -3.12 -m venv .venv
