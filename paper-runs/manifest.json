@@ -1,6 +1,6 @@
 {
- "snapshot_utc": "2026-11-05T11:14:47+00:00",
- "git_head": "41bc1d3",
+ "snapshot_utc": "2026-11-10T10:36:28+00:00",
+ "git_head": "348ef5e",
  "files": {
   "logs/archive/bot-dn-paper-ab-fixed-21c15e1.log": {
    "gz": "paper-runs/runs/archive/bot-dn-paper-ab-fixed-21c15e1.log.gz",
@@ -1234,9 +1234,9 @@
   },
   "logs/bot-dn-paper-xmr.log": {
    "gz": "paper-runs/runs/bot-dn-paper-xmr.log.gz",
-   "size": 7919553,
-   "src_size": 7919553,
-   "mtime": 1793877244.1467674
+   "size": 12517890,
+   "src_size": 12517890,
+   "mtime": 1794306946.6996121
   },
   "logs/bot-dn-paper.log": {
    "gz": "paper-runs/runs/bot-dn-paper.log.gz",
@@ -1270,9 +1270,9 @@
   },
   "logs/bot-paper-mainnet-litspot12dlat.log": {
    "gz": "paper-runs/runs/bot-paper-mainnet-litspot12dlat.log.gz",
-   "size": 24726658,
-   "src_size": 24726658,
-   "mtime": 1793877179.8784723
+   "size": 30819678,
+   "src_size": 30819678,
+   "mtime": 1794064546.8472853
   },
   "logs/bot-paper-rh-lit.log": {
    "gz": "paper-runs/runs/bot-paper-rh-lit.log.gz",
@@ -1302,25 +1302,25 @@
    "gz": "paper-runs/runs/carry/baseline.json.gz",
    "size": 1511,
    "src_size": 1511,
-   "mtime": 1793876725.8168542
+   "mtime": 1794305116.1948557
   },
   "logs/carry/history.jsonl": {
    "gz": "paper-runs/runs/carry/history.jsonl.gz",
-   "size": 75361,
-   "src_size": 75361,
-   "mtime": 1793876725.8297083
+   "size": 121848,
+   "src_size": 121848,
+   "mtime": 1794305116.2089202
   },
   "logs/carry/status.json": {
    "gz": "paper-runs/runs/carry/status.json.gz",
-   "size": 4075,
-   "src_size": 4075,
-   "mtime": 1793876725.8227258
+   "size": 4072,
+   "src_size": 4072,
+   "mtime": 1794305116.1948557
   },
   "logs/carry/status.txt": {
    "gz": "paper-runs/runs/carry/status.txt.gz",
    "size": 1758,
    "src_size": 1758,
-   "mtime": 1793876725.8254492
+   "mtime": 1794305116.203359
   },
   "logs/dn-paper-dn-smoke2/dn-20261025.jsonl": {
    "gz": "paper-runs/runs/dn-paper-dn-smoke2/dn-20261025.jsonl.gz",
@@ -1696,15 +1696,45 @@
   },
   "logs/dn-paper-xmr/dn-20261105.jsonl": {
    "gz": "paper-runs/runs/dn-paper-xmr/dn-20261105.jsonl.gz",
-   "size": 67502,
-   "src_size": 67502,
-   "mtime": 1793876994.0463574
+   "size": 192648,
+   "src_size": 192648,
+   "mtime": 1793922932.249067
+  },
+  "logs/dn-paper-xmr/dn-20261106.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261106.jsonl.gz",
+   "size": 263987,
+   "src_size": 263987,
+   "mtime": 1794009578.5113125
+  },
+  "logs/dn-paper-xmr/dn-20261107.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261107.jsonl.gz",
+   "size": 237036,
+   "src_size": 237036,
+   "mtime": 1794095834.2327456
+  },
+  "logs/dn-paper-xmr/dn-20261108.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261108.jsonl.gz",
+   "size": 248627,
+   "src_size": 248627,
+   "mtime": 1794182318.373736
+  },
+  "logs/dn-paper-xmr/dn-20261109.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261109.jsonl.gz",
+   "size": 140432,
+   "src_size": 140432,
+   "mtime": 1794227706.2111442
+  },
+  "logs/dn-paper-xmr/dn-20261110.jsonl": {
+   "gz": "paper-runs/runs/dn-paper-xmr/dn-20261110.jsonl.gz",
+   "size": 50197,
+   "src_size": 50197,
+   "mtime": 1794306743.72393
   },
   "logs/dn-paper-xmr/summary.md": {
    "gz": "paper-runs/runs/dn-paper-xmr/summary.md.gz",
-   "size": 1029,
-   "src_size": 1029,
-   "mtime": 1793877240.7868347
+   "size": 1199,
+   "src_size": 1199,
+   "mtime": 1794306920.6000545
   },
   "logs/dn-paper/dn-20261025.jsonl": {
    "gz": "paper-runs/runs/dn-paper/dn-20261025.jsonl.gz",
@@ -2014,15 +2044,15 @@
   },
   "logs/paper-mainnet-litspot12dlat/summary.json": {
    "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/summary.json.gz",
-   "size": 5927,
-   "src_size": 5927,
-   "mtime": 1793877258.132239
+   "size": 7053,
+   "src_size": 7053,
+   "mtime": 1794064606.9454021
   },
   "logs/paper-mainnet-litspot12dlat/summary.md": {
    "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/summary.md.gz",
-   "size": 5036,
-   "src_size": 5036,
-   "mtime": 1793877258.132239
+   "size": 5651,
+   "src_size": 5651,
+   "mtime": 1794064606.9431305
   },
   "logs/paper-mainnet-litspot12dlat/w3-20261026.jsonl": {
    "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261026.jsonl.gz",
@@ -2080,9 +2110,21 @@
   },
   "logs/paper-mainnet-litspot12dlat/w3-20261105.jsonl": {
    "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261105.jsonl.gz",
-   "size": 4828506,
-   "src_size": 4828506,
-   "mtime": 1793877258.2777023
+   "size": 9174071,
+   "src_size": 9174071,
+   "mtime": 1793923199.2099876
+  },
+  "logs/paper-mainnet-litspot12dlat/w3-20261106.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261106.jsonl.gz",
+   "size": 4721534,
+   "src_size": 4721534,
+   "mtime": 1794009569.9014707
+  },
+  "logs/paper-mainnet-litspot12dlat/w3-20261107.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w3-20261107.jsonl.gz",
+   "size": 10218449,
+   "src_size": 10218449,
+   "mtime": 1794064547.4462533
   },
   "logs/paper-mainnet-litspot12dlat/w5-20261026.jsonl": {
    "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261026.jsonl.gz",
@@ -2140,9 +2182,21 @@
   },
   "logs/paper-mainnet-litspot12dlat/w5-20261105.jsonl": {
    "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261105.jsonl.gz",
-   "size": 3243205,
-   "src_size": 3243205,
-   "mtime": 1793877269.9773655
+   "size": 8166744,
+   "src_size": 8166744,
+   "mtime": 1793923199.2099876
+  },
+  "logs/paper-mainnet-litspot12dlat/w5-20261106.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261106.jsonl.gz",
+   "size": 9169717,
+   "src_size": 9169717,
+   "mtime": 1794009581.9754016
+  },
+  "logs/paper-mainnet-litspot12dlat/w5-20261107.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5-20261107.jsonl.gz",
+   "size": 5973476,
+   "src_size": 5973476,
+   "mtime": 1794064548.0641985
   },
   "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261026.jsonl": {
    "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261026.jsonl.gz",
@@ -2200,9 +2254,21 @@
   },
   "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261105.jsonl": {
    "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261105.jsonl.gz",
-   "size": 2256299,
-   "src_size": 2256299,
-   "mtime": 1793877275.477221
+   "size": 6296843,
+   "src_size": 6296843,
+   "mtime": 1793923199.2099876
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261106.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261106.jsonl.gz",
+   "size": 7475907,
+   "src_size": 7475907,
+   "mtime": 1794009578.9443755
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1-20261107.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1-20261107.jsonl.gz",
+   "size": 4407029,
+   "src_size": 4407029,
+   "mtime": 1794064548.7060103
   },
   "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261026.jsonl": {
    "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261026.jsonl.gz",
@@ -2260,9 +2326,21 @@
   },
   "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261105.jsonl": {
    "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261105.jsonl.gz",
-   "size": 2296113,
-   "src_size": 2296113,
-   "mtime": 1793877279.7469535
+   "size": 6403036,
+   "src_size": 6403036,
+   "mtime": 1793923199.2099876
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261106.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261106.jsonl.gz",
+   "size": 7388488,
+   "src_size": 7388488,
+   "mtime": 1794009578.9443755
+  },
+  "logs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261107.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w5_all_g1_vg-20261107.jsonl.gz",
+   "size": 4520920,
+   "src_size": 4520920,
+   "mtime": 1794064549.9434464
   },
   "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261026.jsonl": {
    "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261026.jsonl.gz",
@@ -2320,9 +2398,21 @@
   },
   "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261105.jsonl": {
    "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261105.jsonl.gz",
-   "size": 1918304,
-   "src_size": 1918304,
-   "mtime": 1793877282.8302472
+   "size": 4307982,
+   "src_size": 4307982,
+   "mtime": 1793923199.2099876
+  },
+  "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261106.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261106.jsonl.gz",
+   "size": 6862861,
+   "src_size": 6862861,
+   "mtime": 1794009569.9014707
+  },
+  "logs/paper-mainnet-litspot12dlat/w8_all_g1-20261107.jsonl": {
+   "gz": "paper-runs/runs/paper-mainnet-litspot12dlat/w8_all_g1-20261107.jsonl.gz",
+   "size": 3674387,
+   "src_size": 3674387,
+   "mtime": 1794064549.333054
   },
   "logs/paper-rh-lit/summary.json": {
    "gz": "paper-runs/runs/paper-rh-lit/summary.json.gz",
@@ -2680,15 +2770,15 @@
   },
   "logs/supervisor-dn-paper-xmr.log": {
    "gz": "paper-runs/runs/supervisor-dn-paper-xmr.log.gz",
-   "size": 1000,
-   "src_size": 1000,
-   "mtime": 1793345121.4435365
+   "size": 1603,
+   "src_size": 1603,
+   "mtime": 1794284533.1072543
   },
   "logs/supervisor-paper.log": {
    "gz": "paper-runs/runs/supervisor-paper.log.gz",
-   "size": 4094,
-   "src_size": 4094,
-   "mtime": 1793027744.9937353
+   "size": 4216,
+   "src_size": 4216,
+   "mtime": 1794064611.6317842
   },
   "logs/trend-paper/run.log": {
    "gz": "paper-runs/runs/trend-paper/run.log.gz",
