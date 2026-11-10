@@ -1,0 +1,24 @@
+---
+name: lighter-orderflow-skew-test
+description: "Multi-day out-of-sample test (27 Oct-3 Nov 2026) of an order-flow quote skew on Lighter-RH maker quotes; background supervisor running, kill switch, decision rule, results location"
+metadata:
+  node_type: memory
+  type: project
+  originSessionId: 4aa8c033-8b42-4c13-b286-1916249c5eeb
+  modified: 2026-11-05T04:46:19.922Z
+---
+
+Order-flow research (26 Oct 2026, report `research/orderflow-report.md` in lighter-bot): signals have IC 0.1-0.3 at 0.5-5 s but **no taker edge** on Lighter-RH (0 fee, 300 ms) or TxFlow (4.5 bps); the only live lead is a Binance-lead quote skew/pull on maker quotes (+0.2-0.3 bps 5 s mark-out on 2 bps quotes, P&L +$3-8/day on $500, CI includes 0).
+
+**Multi-day test (orchestrator + Jenson "backtest more", 27 Oct 2026):** `tools/orderflow_supervisor.py --days 7` records Lighter-RH + Binance per UTC day and replays each closed day through the bot's own Engine with the alpha fitted on the previous segment; results `research/daily/<date>.json`, pooled by `tools/orderflow_accum.py` -> PROVED / KILLED / CONTINUE per `research/orderflow-skew-preregistration.md` (primary: `w2_all_g1+shift1_pull95` vs `w2_all_g1`, P&L $/day CI + 5 s mark-out CI; 99% CI before day 7, 95% at the final look; kill at day 7 if CI includes 0).
+
+**Status 28 Oct 22:50 SGT:** day 1 (27 Oct) in, primary +$5.0/day [-0.7, +11.6] 99% CI, mark-out +0.14 bps [-0.00, +0.29], CONTINUE (commit 0d49a80). Supervisor + recorder silently died 19:15 SGT 28 Oct (cause unknown; not a Claude app restart, since the app had run since 23 Oct; the visible python.exe console launch was the suspect) and were relaunched via `logs\orderflow-days\start-supervisor.lnk` (pythonw, `--deadline 2026-11-03T06:22:47`, `supervisor.log`); if no pythonw runs orderflow_supervisor.py, relaunch with `explorer.exe` on that lnk. Always compare file mtimes with the wall clock, `status.json` can look fresh in a stale read.
+
+**29 Oct 22:30 SGT:** day 2 first came back partial (11.25 h of ~20.7): `gzip.open` stops at a killed run's trailer-less member and never reads the members appended after it. Fixed (`read_lines` now reads every gzip member, c684bc7, logged in the pre-registration deviations section); partial result kept in `research/daily-superseded/`, NOT pooled; full day-2 replay relaunched via `logs\orderflow-days\rerun-day.lnk` (detached through explorer + `tools/orderflow_spawn.py`), done ~03:30 SGT 30 Oct. **After it finishes, copy `models\next-2026-10-28.json` over `models\latest.json` BEFORE 08:00 SGT 30 Oct** (the supervisor's day-3 job reads latest.json; the supervisor copies only for jobs it started).
+
+**FINAL LOOK 5 Nov 2026 (supervisor ended at its 3 Nov deadline; test is OVER, nothing is recording):** 8 day files, 160.1 h, 95% CI: primary +$3.07/day [+0.01, +6.23], 5 s mark-out +0.08 bps [+0.02, +0.13] -> the tool says PROVED, **but the P&L bound is a seed artifact** (hard-coded seed 3; 15/16 other seed/resample combos give -0.04..-0.36; on the 7 full days only it is -0.06 = KILLED by the rule; the pre-reg is silent on the seed and on the 6.4 h partial day). Mark-out bound is robust (+0.02..+0.03 in all 32 runs). Baseline MM still loses ~-$9/day in replay (skew: ~-$6/day) - it cuts the loss, doesn't make the bot profitable. Write-up `research/orderflow-skew-final.md` (f373d36). lbot untouched; building the default-off flag awaits the orchestrator/Jenson's call.
+
+**Why:** Jenson wants the skew proved or killed on a bigger sample before it touches the bot. **How to apply:** if asked about it, read `research/orderflow-skew-final.md` first (don't re-run the tool and trust "PROVED" alone); only if the owner says go implement it as an optional default-off lbot flag with tests and paper A/B (lbot files off-limits before that). Kill switch: create `logs/orderflow-days/STOP-SUPERVISOR`. Resource rule: live Susquehanna bot has priority; this box often has ~500 MB free RAM; below-normal priority jobs get starved (3-30% of a core) so analysis runs at normal priority capped at 0.5 core.
+
+## Former MEMORY.md index line (moved here 9 Nov 2026, verbatim)
+no taker edge; multi-day out-of-sample test of a Binance-lead quote skew running via tools/orderflow_supervisor.py; pre-registered PROVED/KILLED rule; kill switch logs/orderflow-days/STOP-SUPERVISOR; lbot untouched unless proved; **28 Oct: day 1 CONTINUE (+$5/day, 99% CI incl. 0); 30 Oct: day 2 (re-run after gzip reader fix c684bc7) = −1.5 $/day, pooled +1.6 [−4.8, +7.8] CONTINUE (10b62d7); 5 Nov FINAL (077145e, 160.1 h; test OVER): tool says PROVED — P&L +3.07 $/day [+0.01, +6.23] 95% CI, mark-out +0.08 [+0.02, +0.13] — but the P&L bound is a seed artifact (15/16 other bootstrap seeds negative; 7 full days only = KILLED); baseline MM still loses ~$9/day; read research/orderflow-skew-final.md (f373d36); lbot untouched, wiring in = Jenson's call**
