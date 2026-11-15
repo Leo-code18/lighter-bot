@@ -198,6 +198,8 @@ class DnApp:
                 tx_specs, dmeta = await load_specs_dydx(rest, cfg["markets"])
             tx_max = {s: m["max_leverage"] for s, m in dmeta.items()}
             tx_mmr = {s: m["mmf"] for s, m in dmeta.items()}
+        elif self.primary == "lighter":                 # a second account on the hedge leg's own exchange: the
+            tx_specs, tx_max, tx_mmr = await self._hedge_specs()    # same markets, limits and margin (paper only)
         else:
             from .txflow_marketdata import TxFlowFeed, TxRest, load_specs_txflow
             async with TxRest(tx_env.rest) as rest:
@@ -217,8 +219,12 @@ class DnApp:
                                    f"(maintenance {m * 100:.1f}%), under the entry floor "
                                    f"{dl['min_pct'] * dl['entry_headroom']:.1f}%")
         idle = max(60.0, 2.0 * float(cfg["dn"]["outage"]["feed_silent_s"]))    # never before the outage rule (L4)
-        self.tx_feed = (DydxFeed(self.denv, tx_specs, idle_s=idle) if self.primary == "dydx"
-                        else TxFlowFeed(tx_env, tx_specs))
+        if self.primary == "dydx":
+            self.tx_feed = DydxFeed(self.denv, tx_specs, idle_s=idle)
+        elif self.primary == "lighter":
+            self.tx_feed = LighterFeed(get_env(cfg["dn"]["primary_env"]), tx_specs, readonly=True)
+        else:
+            self.tx_feed = TxFlowFeed(tx_env, tx_specs)
         self.hl_feed = self._hedge_feed(h_specs)
         cap = cfg["capital_usd"]                        # TxFlow collateral
         hl_cap = cfg["dn"]["hedge_capital_usd"]         # hedge-venue collateral
@@ -229,8 +235,10 @@ class DnApp:
             tx_ex = DydxPaperExchange(self.tx_feed, tx_specs, cap, lat, lat, self.denv.maker_fee_bps,
                                       latency_taker_s=lat, taker_fee_bps=self.denv.taker_fee_bps, mmr_by_sym=tx_mmr,
                                       eat_s=PAPER_EAT_S)
+        if mode == "paper" and self.primary == "lighter":
+            tx_ex = self._hedge_paper(tx_specs, cap, tx_mmr, feed=self.tx_feed)   # the same venue model, own book copy
         if mode == "paper":
-            if self.primary != "dydx":
+            if self.primary == "txflow":
                 tx_ex = PaperExchange(self.tx_feed, tx_specs, cap, (tx_env.maker_delay_ms + 100) / 1000,
                                       (tx_env.cancel_delay_ms + 100) / 1000, tx_env.maker_fee_bps,
                                       latency_taker_s=(tx_env.taker_delay_ms + 100) / 1000,
@@ -282,7 +290,7 @@ class DnApp:
                 self.hl_feed.on_trades.append(self.ctl.on_tape_hedge)
         self.journal.write("start", mode=mode, env=cfg["dn"].get("primary_env") or cfg["env"], primary=self.primary,
                            hedge_env=cfg["dn"]["hedge_env"], hedge_venue=self.venue,
-                           markets=cfg["markets"], capital_txflow=cap, capital_hedge=hl_cap,
+                           same_book=dncfg.same_book(cfg), markets=cfg["markets"], capital_txflow=cap, capital_hedge=hl_cap,
                            leverage={"primary": dncfg.leverage(cfg, TX), "hedge": dncfg.leverage(cfg, HEDGE)},
                            notional=dncfg.pair_notional(cfg),
                            hedge_mmr=h_mmr, hedge_mode=cfg["dn"]["hedge"]["mode"], turnover=cfg["dn"]["turnover"],
@@ -350,11 +358,12 @@ class DnApp:
             return LighterFeed(get_env(self.cfg["dn"]["hedge_env"]), specs, readonly=(self.mode == "paper"))
         return HlFeed(get_hl_env(self.cfg["dn"]["hedge_env"]), specs)
 
-    def _hedge_paper(self, specs, cap, mmr):
+    def _hedge_paper(self, specs, cap, mmr, feed=None):
+        feed = feed or self.hl_feed
         if self.venue == "lighter":
             env = get_env(self.cfg["dn"]["hedge_env"])          # Standard tier: 0/0 fees, maker/cancel/taker delays
             mk, tk = dncfg.hedge_fees(self.cfg)
-            return DnPaperExchange(self.hl_feed, specs, cap, (env.maker_delay_ms + 100) / 1000,
+            return DnPaperExchange(feed, specs, cap, (env.maker_delay_ms + 100) / 1000,
                                    (env.cancel_delay_ms + 100) / 1000, mk,
                                    latency_taker_s=(env.taker_delay_ms + 100) / 1000, taker_fee_bps=tk,
                                    mmr_by_sym=mmr, eat_s=PAPER_EAT_S if self.primary == "dydx" else 0.0)
@@ -431,8 +440,13 @@ class DnApp:
                                     f = m.get("nextFundingRate")
                                     if f not in (None, ""):
                                         self.fb.update(TX, s, float(f) * 100.0)  # dYdX: a fraction per hour
+                        if self.primary == "lighter":       # the same exchange as the hedge: its own stats feed
+                            for s in ids:
+                                f = (self.tx_feed.stats.get(s) or {}).get("current_funding_rate")
+                                if f not in (None, ""):
+                                    self.fb.update(TX, s, float(f))              # Lighter: percent per hour
                         for s, i in ids.items():
-                            if self.primary == "dydx":
+                            if self.primary != "txflow":
                                 break
                             d = await txr.info({"type": "activeAssetCtx", "coin": i})
                             f = (d.get("nodeCtx") or {}).get("funding")
@@ -487,8 +501,9 @@ class DnApp:
                 break
             await asyncio.sleep(0.2)
         self.ctl.sync_plans_to_positions()
-        log.info("pair ready: %s on %s + %s (%s)", self.cfg["markets"], self.cfg["env"],
-                 self.cfg["dn"]["hedge_env"], self.mode)
+        log.info("pair ready: %s on %s + %s (%s)%s", self.cfg["markets"],
+                 self.cfg["dn"].get("primary_env") or self.cfg["env"], self.cfg["dn"]["hedge_env"], self.mode,
+                 " [two accounts, one order book: cross-account guard on]" if dncfg.same_book(self.cfg) else "")
         self.tasks.append(asyncio.create_task(self.ctl.run(), name="engine-dn"))
         self.tasks.append(asyncio.create_task(DnConsole(read_stdin=True).run(self), name="console"))
         self.tasks.append(asyncio.create_task(self._summary_loop(), name="summary"))

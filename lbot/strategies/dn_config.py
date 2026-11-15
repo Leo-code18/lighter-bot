@@ -251,13 +251,22 @@ def hedge_venue(cfg: dict) -> str:
 
 
 def primary_venue(cfg: dict) -> str:
-    """txflow | dydx."""
-    return "dydx" if cfg["dn"].get("primary_env") in DYDX_ENVS else "txflow"
+    """txflow | dydx | lighter (a second Lighter account on the hedge leg's own exchange)."""
+    pe = cfg["dn"].get("primary_env")
+    return "dydx" if pe in DYDX_ENVS else "lighter" if pe in LIGHTER_HEDGE else "txflow"
+
+
+def same_book(cfg: dict) -> bool:
+    """Both legs rest on ONE order book (two Lighter accounts on one exchange): the legs could trade with each
+    other, so the controller refuses any order of one leg that could match a resting order of the other."""
+    return primary_venue(cfg) == "lighter" and hedge_venue(cfg) == "lighter"
 
 
 def primary_real_money(cfg: dict) -> bool:
     pe = cfg["dn"].get("primary_env")
-    return DYDX_ENVS[pe].real_money if pe in DYDX_ENVS else ENVS[cfg["env"]].real_money
+    if pe in DYDX_ENVS:
+        return DYDX_ENVS[pe].real_money
+    return ENVS[pe if pe in LIGHTER_HEDGE else cfg["env"]].real_money
 
 
 def hedge_real_money(name: str) -> bool:
@@ -307,8 +316,8 @@ def _core_view(cfg: dict) -> dict:
     c = copy.deepcopy(cfg)
     c["risk"].update({"leverage_cap": 1.0, "max_gross_usd": c["capital_usd"], "max_inventory_usd": c["capital_usd"],
                       "min_liq_distance_pct": 0.0})
-    if c["dn"].get("primary_env") in DYDX_ENVS:      # the core wants a quoting reference per market; a dYdX pair
-        for m in c["markets"]:                       # has none (a TxFlow pair keeps the core check; audit 8, L3)
+    if c["dn"].get("primary_env") in {**DYDX_ENVS, **LIGHTER_HEDGE}:   # the core wants a quoting reference per
+        for m in c["markets"]:        # market; these pairs have none (a TxFlow pair keeps the check; audit 8, L3)
             c["ref"]["symbols"].setdefault(m, {"hyperliquid": m})
     return c
 
@@ -316,8 +325,12 @@ def _core_view(cfg: dict) -> dict:
 def validate_dn(cfg: dict) -> None:
     core.validate(_core_view(cfg))
     pe = cfg["dn"].get("primary_env")
-    if pe is not None and pe not in DYDX_ENVS:
-        raise core.ConfigError(f"dn.primary_env must be null (TxFlow) or one of {sorted(DYDX_ENVS)}")
+    if pe is not None and pe not in DYDX_ENVS and pe not in LIGHTER_HEDGE:
+        raise core.ConfigError(f"dn.primary_env must be null (TxFlow) or one of "
+                               f"{sorted([*DYDX_ENVS, *LIGHTER_HEDGE])}")
+    if pe in LIGHTER_HEDGE and cfg["dn"]["hedge_env"] != pe:
+        raise core.ConfigError(f"a Lighter primary leg (dn.primary_env {pe}) is a second account on the hedge leg's "
+                               f"own exchange: dn.hedge_env must be {pe} too, not {cfg['dn']['hedge_env']!r}")
     if pe is None and get_env(cfg["env"]).venue != "txflow":
         raise core.ConfigError(f"env must be a TxFlow exchange (txflow | txflow_testnet), not {cfg['env']!r}")
     d = cfg["dn"]
@@ -335,8 +348,9 @@ def validate_dn(cfg: dict) -> None:
         raise core.ConfigError("dn.carry.directions must be a non-empty subset of [1, -1]")
     if d["entry"].get("mode", "maker") not in ("maker", "taker"):
         raise core.ConfigError("dn.entry.mode must be maker | taker")
-    if d["entry"].get("mode") == "taker" and pe is None:
-        raise core.ConfigError("dn.entry.mode taker is for a dYdX primary leg only (TxFlow entries rest as makers)")
+    if d["entry"].get("mode") == "taker" and pe not in DYDX_ENVS:
+        raise core.ConfigError("dn.entry.mode taker is for a dYdX primary leg only (TxFlow and Lighter entries rest "
+                               "as makers)")
     if pe is None and d["hedge_env"] in ("mainnet", "testnet"):
         raise core.ConfigError("a TxFlow primary hedges on Lighter-RH (rh | rh_testnet) or Hyperliquid; Lighter "
                                "mainnet/testnet hedges are for a dYdX primary")
@@ -451,6 +465,11 @@ def check_venue_leverage(cfg: dict, leg: str, max_by_market: dict[str, float]) -
 
 def check_pair_gate(cfg: dict, mode: str, live_flag: bool) -> None:
     """The core gate (TxFlow env, `live: true`, --live, TxFlow written-permission flag) plus the hedge env."""
+    if primary_venue(cfg) == "lighter":
+        if mode != "paper":
+            raise EnvError("the two-Lighter-account pair is paper only: the second account's credentials and order "
+                           "adapter are not wired yet")
+        return
     if primary_venue(cfg) == "dydx":
         if mode != "paper":
             raise EnvError("the dYdX leg is paper only: there is no dYdX order adapter yet")

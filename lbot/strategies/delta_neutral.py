@@ -56,7 +56,7 @@ from ..journal import Journal
 from ..markets import MarketSpec
 from ..orders import Cancel, CancelAll, Fill, LiveOrder, Modify, Op, Place, Veto
 from ..risk import RiskManager
-from .dn_config import hedge_fees, leg_risk_params, leverage, pair_notional, turnover
+from .dn_config import hedge_fees, leg_risk_params, leverage, pair_notional, same_book, turnover
 from .dn_risk import LegRisk
 from .dn_tuning import Sample, Tuner
 
@@ -650,6 +650,8 @@ class PairController:
                  volguard=None):
         self.cfg, self.mode, self.tx, self.hl, self.journal = cfg, mode, tx, hl, journal
         self.d = cfg["dn"]
+        self.same_book = same_book(cfg)          # two accounts on one order book: see cross_account()
+        self.cross_vetoes = 0
         self.markets = list(cfg["markets"])
         self.clock = clock
         self.fb = funding
@@ -1309,11 +1311,48 @@ class PairController:
             self.journal.write("budget_wait", leg=leg.name, used=lim.used(), urgent=urgent)
         return False
 
+    def cross_account(self, leg: Leg, op: Op) -> list[LiveOrder]:
+        """Two accounts on ONE order book (dn_config.same_book): the other leg's live orders that this order could
+        match. A buy matches the other account's asks at or under its price, a sell its bids at or above it; an
+        order still pending, cancelling or in flight as an IOC counts, at every price the venue may still hold it
+        at. The legs must never trade with each other, so such an order is refused (never sent) until those
+        orders are gone. Other pairs rest on two separate books and can never match: always empty."""
+        if not self.same_book or not isinstance(op, (Place, Modify)):
+            return []
+        is_ask = op.is_ask
+        if isinstance(op, Modify):
+            mine = leg.exchange.order(op.cid)
+            if mine is not None:
+                is_ask = mine.is_ask
+        other = self.hl if leg is self.tx else self.tx
+        hit = []
+        for o in other.exchange.live_orders():
+            if o.symbol != op.symbol or o.is_ask == is_ask:
+                continue
+            prices = [o.price] + ([o.alt[0]] if o.alt else [])
+            if any(op.price <= p + 1e-12 if is_ask else op.price >= p - 1e-12 for p in prices):
+                hit.append(o)
+        return hit
+
     async def _send_locked(self, leg: Leg, ops: list[Op], why: str | None = None,
                            urgent: bool | None = None) -> list[OpResult | None]:
         approved, idx = [], []
         for i, op in enumerate(ops):
             if self._closing and isinstance(op, (Place, Modify)) and getattr(op, "tag", None) not in ("hedge", "unwind"):
+                continue
+            hit = self.cross_account(leg, op)
+            if hit:
+                self.cross_vetoes += 1
+                self._veto_note(leg, op, Veto("cross-account"))
+                # a hedge or an unwind removes pair risk and must get through: clear the other account's orders in
+                # its way (it is sent on a later tick, once they are gone). Anything else simply waits
+                if getattr(op, "tag", None) in ("hedge", "unwind") or getattr(op, "tif", None) == "ioc":
+                    other = self.hl if leg is self.tx else self.tx
+                    gone = [Cancel(o.symbol, o.cid) for o in hit if o.status != "cancelling" and o.tif != "ioc"]
+                    if gone:
+                        self.journal.write("cross_account_clear", leg=leg.name, sym=op.symbol,
+                                           tag=getattr(op, "tag", None), cancelled=[c.cid for c in gone])
+                        await self.send(other, gone, why="cross-account: the other leg must trade here", urgent=True)
                 continue
             try:
                 approved.append(leg.risk.approve(op, approved))
