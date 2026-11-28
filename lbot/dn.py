@@ -60,7 +60,11 @@ def main(argv=None) -> int:
             except EnvError as e:
                 print(f"mode {m}: gate says: {e}")
         d = cfg["dn"]
-        print(f"mode={mode} env={cfg['env']} hedge_env={d['hedge_env']} ({dncfg.hedge_venue(cfg)}) "
+        if dncfg.boost_on(cfg):
+            side = {1: "LONG primary / short hedge", -1: "SHORT primary / long hedge", 0: "not held"}
+            print("fixed directions (dn.boost): " + ", ".join(f"{s} {side[v]}" for s, v in d["boost"]["directions"].items())
+                  + f"; entered at a carry of {d['boost']['min_carry_pct_h']:+.5f} %/h or better")
+        print(f"mode={mode} env={d.get('primary_env') or cfg['env']} hedge_env={d['hedge_env']} ({dncfg.hedge_venue(cfg)}) "
               f"live_key1={cfg['live']} permission={cfg['txflow']['bot_permission_confirmed']} "
               f"markets={cfg['markets']} collateral txflow={cfg['capital_usd']} hedge={d['hedge_capital_usd']} "
               f"leverage={d['leverage']} notional/leg={dncfg.pair_notional(cfg):.0f} turnover={d['turnover']} "

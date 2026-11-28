@@ -324,6 +324,12 @@ class Planner:
         self.turn = turnover(cfg)
         self.one_way_pct = one_way_cost_bps(cfg) / 100.0
         self.horizon_h = float(self.carry_p["horizon_h"])
+        # FIXED-DIRECTION rule (dn.boost.directions non-empty; see dn_config): the direction of each market is
+        # given (Lighter's weekly hedge-boost table), so the carry no longer picks it or has to pay a round trip
+        b = d.get("boost") or {}
+        self.boost_on = bool(b.get("directions"))
+        self.boost: dict[str, int] = {s: int(v) for s, v in (b.get("directions") or {}).items()}
+        self.boost_min = float(b.get("min_carry_pct_h") or 0.0)
 
     def net_rate(self, carry_dir: float) -> float:
         """%/h left after amortising a full round trip (enter + exit, both legs) over the holding horizon."""
@@ -332,8 +338,44 @@ class Planner:
     def exit_threshold(self) -> float:
         return -self.one_way_pct / float(self.carry_p["exit_horizon_h"])
 
+    def boost_exit_level(self) -> float:
+        """%/h. A held given direction is left once its carry has stayed below this: one exit's cost (per
+        carry.exit_horizon_h) under the entry bar, or under zero when the bar is positive. Staying then costs more
+        than leaving, and the gap between the two levels keeps a carry near the bar from churning the position."""
+        return min(self.boost_min, 0.0) + self.exit_threshold()
+
+    def _decide_boost(self, sym: str, cur: MarketPlan, fb: FundingBook, now: float,
+                      below_since: float | None, shortfall: float) -> tuple[int, str]:
+        """The fixed-direction rule: enter the given direction when its carry is affordable, hold it, and leave
+        only when the given direction changed or holding has cost more than leaving for carry.flip_confirm_h."""
+        want = self.boost.get(sym, 0)
+        c = fb.carry(sym)
+        if cur.dir == 0:
+            if not want:
+                return 0, "not-boosted"
+            if c is None:
+                return 0, "no-carry"
+            if c * want < self.boost_min:
+                return 0, "carry-below-min"
+            if cur.changed_at and now - cur.changed_at < self.carry_p.get("reentry_cooldown_h", 0.0) * 3600:
+                return 0, "reentry-cooldown"
+            return want, "enter"
+        past_hold = now - cur.changed_at >= self.turn["min_hold_h"] * 3600
+        if want != cur.dir:                              # the table flipped this market, or dropped it
+            return (0, "exit") if past_hold else (cur.dir, "exit-min-hold")
+        fast = fb.carry_exit(sym)
+        if below_since is not None and fast is not None and fast * cur.dir < self.boost_exit_level():
+            budget = self.carry_p.get("exit_shortfall_pct")
+            if now - below_since < self.carry_p["flip_confirm_h"] * 3600 and (budget is None
+                                                                               or shortfall < float(budget)):
+                return cur.dir, "below-unconfirmed"
+            return (0, "exit") if past_hold else (cur.dir, "exit-min-hold")
+        return cur.dir, "hold"
+
     def decide(self, sym: str, cur: MarketPlan, fb: FundingBook, now: float,
                below_since: float | None = None, shortfall: float = 0.0) -> tuple[int, str]:
+        if self.boost_on:
+            return self._decide_boost(sym, cur, fb, now, below_since, shortfall)
         c = fb.carry(sym)
         if c is None:
             return cur.dir, "no-carry"
@@ -379,7 +421,9 @@ class Planner:
         if not live:
             return {s: 0.0 for s in self.markets}
         hi = self.alloc["max_weight"]
-        if self.alloc["mode"] == "equal":
+        if self.boost_on:                                  # a fixed share each, held or not: the leg gates cap one
+            w = {s: min(hi, 1.0 / len(self.markets)) for s in live}   # market at 1 / len(markets) of the notional
+        elif self.alloc["mode"] == "equal":
             w = {s: min(hi, 1.0 / len(live)) for s in live}
         else:
             score = {s: max(self.net_rate((fb.carry(s) or 0.0) * dirs[s]) - (cost_adj or {}).get(s, 0.0), 0.0)
@@ -420,7 +464,10 @@ class Planner:
             if why[s] == "exit":
                 held -= p.usd
                 out[s] = MarketPlan(0, 0.0, 0.0, now)
-                reasons.append(f"{s}:exit (carry {fb.carry(s):+.5f}%/h)")
+                c = fb.carry(s)
+                flip = self.boost_on and self.boost.get(s, 0) != p.dir
+                reasons.append(f"{s}:exit (carry {'n/a' if c is None else f'{c:+.5f}'}%/h"
+                               f"{'; the given direction changed' if flip else ''})")
                 continue
             if why[s] == "enter":
                 want = min(total_usd * w[s], max(total_usd - held, 0.0), cap_usd.get(s, math.inf))
@@ -433,6 +480,9 @@ class Planner:
             # (the daily rebalance grew an activity-floor $200 SOL to $1,410 at a carry under it; paper 28 Oct)
             pays = self.net_rate((fb.carry(s) or 0.0) * p.dir) - float(self.carry_p.get("entry_margin_pct_h")
                                                                       or 0.0) >= 0
+            if self.boost_on:                              # the given direction, at an affordable carry (its entry bar)
+                c = fb.carry(s)
+                pays = bool(p.dir) and self.boost.get(s, 0) == p.dir and c is not None and c * p.dir >= self.boost_min
             if p.dir and pays and due and not hold_only and now - p.changed_at >= self.turn["min_hold_h"] * 3600:
                 room = max(total_usd - held, 0.0)
                 want = min(total_usd * w[s], p.usd + room, max(cap_usd.get(s, math.inf), p.usd))
@@ -441,7 +491,8 @@ class Planner:
                     out[s] = MarketPlan(p.dir, want, p.dir * want / mid, now)
                     reasons.append(f"{s}:resize->${want:.0f}")
                     rebalanced = True
-            if why[s] not in ("hold", "no-carry") and not (why[s] == "carry-too-small" and not p.dir):
+            if why[s] not in ("hold", "no-carry", "not-boosted") \
+                    and not (why[s] in ("carry-too-small", "carry-below-min") and not p.dir):
                 reasons.append(f"{s}:{why[s]}")
         if held > total_usd * 1.05:                                # caps shrank (equity fell) past a 5% band
             k = total_usd / held
@@ -1856,7 +1907,8 @@ class PairController:
         self.last_plan = now
         mids = {s: self.tx.mid(s) for s in self.markets if self.tx.mid(s)}
         adj = self.tuner.cost_adjustments(self.markets) if self.tuner.enabled else None
-        below = self.d["carry"].get("exit_below_pct_h")
+        # the level whose breach is timed below: carry.exit_below_pct_h, or the fixed-direction rule's own exit level
+        below = self.planner.boost_exit_level() if self.planner.boost_on else self.d["carry"].get("exit_below_pct_h")
         for s in self.markets:
             p, c = self.plans[s], self.fb.carry_exit(s)
             if below is not None and p.dir and c is not None and c * p.dir < float(below):
@@ -1885,7 +1937,8 @@ class PairController:
             if new[s].changed_at != self.plans[s].changed_at:
                 c = self.fb.carry(s)
                 tag = next((r for r in reasons if r.startswith(f"{s}:") or r.startswith("scaled")), f"{s}:plan")
-                self.why[s] = f"carry: {tag} (carry {'' if c is None else f'{c:+.5f}'}%/h)"
+                rule = "boost" if self.planner.boost_on else "carry"     # which rule made the change
+                self.why[s] = f"{rule}: {tag} (carry {'' if c is None else f'{c:+.5f}'}%/h)"
         self.plans = new
         if rebalanced:
             self.last_rebalance = now
@@ -1894,6 +1947,25 @@ class PairController:
             log.info("plan: %s", "; ".join(reasons))
             self.journal.write("plan", reasons=reasons, carry={s: self.fb.carry(s) for s in self.markets},
                                cost_adj=adj, plans={s: p.__dict__ for s, p in self.plans.items()})
+
+    def set_boost(self, sym: str, direction: int) -> str:
+        """Console: the given direction of one market changed (Lighter's hedge-boost table for the new points
+        week). 1 = long the primary leg / short the hedge, -1 the reverse, 0 = not held. The planner exits the old
+        direction (past the min hold) and then enters the new one; it lasts until a restart, so the config file
+        must be changed too."""
+        if sym not in self.plans:
+            return f"unknown market {sym}; have {sorted(self.plans)}"
+        if not self.planner.boost_on:
+            return "this config does not run the fixed-direction rule (dn.boost.directions is empty)"
+        if direction not in (1, -1, 0):
+            return "direction must be 1 (long primary), -1 (short primary) or 0 (not held)"
+        old = self.planner.boost.get(sym, 0)
+        self.planner.boost[sym] = direction
+        name = {1: "LONG primary / short hedge", -1: "SHORT primary / long hedge", 0: "not held"}
+        self.journal.write("boost", sym=sym, old=old, new=direction)
+        log.warning("boost direction of %s: %s -> %s (console); also change dn.boost.directions in the config",
+                    sym, name[old], name[direction])
+        return f"{sym}: {name[old]} -> {name[direction]} (until a restart: change dn.boost.directions too)"
 
     def goal_units(self, sym: str) -> float:
         """Signed TxFlow units this market should be at now (closes first when the direction flips)."""
@@ -2543,6 +2615,8 @@ class PairController:
                      f"${L.tx_volume:,.0f}/{L.hl_volume:,.0f} avgOI ${L.oi_usd_h / L.hours if L.hours else 0:,.0f}/"
                      f"{L.hl_oi_usd_h / L.hours if L.hours else 0:,.0f} taker-hedge ${L.taker_hedge_usd:,.0f} "
                      f"delever {L.delever_events}/{L.delever_taker_events} ${L.delever_cost_usd:.2f}")
+        if self.same_book:                               # not in the legs' own veto counters: refused before the gate
+            parts.append(f"cross-account vetoes {self.cross_vetoes}")
         if self.hold_only:
             parts.append(f"HOLD-ONLY ({self.hold_only.get('reason')})")
         if self.delever:
@@ -2579,13 +2653,23 @@ class PairController:
     def plan_text(self) -> str:
         rows = [f"turnover {self.d['turnover']} {turnover(self.cfg)}; alloc {self.d['alloc']['mode']}; "
                 f"total target ${self.total_target_usd():,.0f}/leg"]
+        pl = self.planner
+        if pl.boost_on:
+            rows.append(f"fixed directions (dn.boost): enter at a carry of {pl.boost_min:+.5f}%/h or better in the "
+                        f"given direction, leave below {pl.boost_exit_level():+.5f}%/h")
         for s in self.markets:
             p = self.plans[s]
             c, tf, hf = self.fb.carry(s), self.fb.get(TX, s), self.fb.get(HEDGE, s)
             age_h = (self.clock() - p.changed_at) / 3600 if p.changed_at else None
             net = None if c is None else self.planner.net_rate(abs(c))
-            rows.append(f"  {s}: net carry after a round trip {'-' if net is None else f'{net:+.5f}'}%/h; "
-                        f"exit below {self.planner.exit_threshold():+.5f}%/h")
+            if pl.boost_on:
+                b = pl.boost.get(s, 0)
+                rows.append(f"  {s}: given direction {'LONG' if b > 0 else 'SHORT' if b < 0 else 'none (not held)'}"
+                            f"{' primary' if b else ''}; carry in it "
+                            f"{'-' if c is None or not b else f'{c * b:+.5f}'}%/h")
+            else:
+                rows.append(f"  {s}: net carry after a round trip {'-' if net is None else f'{net:+.5f}'}%/h; "
+                            f"exit below {self.planner.exit_threshold():+.5f}%/h")
             rows.append(f"  {s}: {'long' if p.dir > 0 else 'short' if p.dir < 0 else 'none'} TxFlow ${p.usd:,.0f} "
                         f"({p.units:+.5f} u), held {'-' if age_h is None else f'{age_h:.1f} h'}; funding %/h tx "
                         f"{tf} hl {hf} carry ema {c}; basis {self.basis.last.get(s)} ema {self.basis.ema.get(s)}")

@@ -103,6 +103,18 @@ DN_DEFAULTS: dict = {
             "flip_confirm_h": 4.0,    # ... and before an exit
             "reentry_cooldown_h": 12.0,   # a market just left is not re-entered for this long
         },
+        # FIXED-DIRECTION RULE (off while `directions` is empty). Lighter's hedge boost pays 2.5x weekly points on
+        # a Robinhood Chain position hedged on Core, in the ONE direction its table names for the points week
+        # (Friday to Thursday; docs.lighter.xyz, "Lighter on Robinhood Chain Points"). So the direction is given,
+        # not chosen: a listed market is entered in it and held, with NO need for the carry to pay a round trip.
+        # The carry only says whether holding is affordable: entered at min_carry_pct_h or better, left once it
+        # has stayed one exit's cost (per carry.exit_horizon_h) below that for carry.flip_confirm_h, or when the
+        # direction here changes (`boost <SYM> long|short|off` on the console, or this file and a restart).
+        "boost": {
+            "directions": {},      # market -> 1 (LONG the primary leg, short the hedge) | -1 (the reverse) | 0
+            "min_carry_pct_h": 0.0,    # an entry needs this much carry in the given direction (%/h; 0 = it must
+                                       # not pay funding away; -0.0005 accepts about $0.84 a week per $1,000)
+        },
         "costs_bps": {             # one-way cost per $ of TxFlow volume (both legs), used by the planner
             "tx_maker": 1.5,
             "primary": None,       # one-way cost of the primary leg when it is not TxFlow maker (dYdX taker: fee 5
@@ -251,15 +263,23 @@ def hedge_venue(cfg: dict) -> str:
 
 
 def primary_venue(cfg: dict) -> str:
-    """txflow | dydx | lighter (a second Lighter account on the hedge leg's own exchange)."""
+    """txflow | dydx | lighter (an account on a Lighter exchange: the hedge leg's other exchange, e.g. Robinhood
+    Chain against Core for Lighter's hedge boost, or a second account on the hedge leg's own exchange)."""
     pe = cfg["dn"].get("primary_env")
     return "dydx" if pe in DYDX_ENVS else "lighter" if pe in LIGHTER_HEDGE else "txflow"
 
 
 def same_book(cfg: dict) -> bool:
     """Both legs rest on ONE order book (two Lighter accounts on one exchange): the legs could trade with each
-    other, so the controller refuses any order of one leg that could match a resting order of the other."""
-    return primary_venue(cfg) == "lighter" and hedge_venue(cfg) == "lighter"
+    other, so the controller refuses any order of one leg that could match a resting order of the other.
+    Lighter on Robinhood Chain and Lighter Core are two exchanges with two books: not this."""
+    return primary_venue(cfg) == "lighter" and cfg["dn"].get("primary_env") == cfg["dn"].get("hedge_env")
+
+
+def boost_on(cfg: dict) -> bool:
+    """The fixed-direction rule (dn.boost.directions non-empty): each market's direction is GIVEN, not chosen by
+    the carry. Written for Lighter's hedge boost, whose table names the direction for each points week."""
+    return bool((cfg["dn"].get("boost") or {}).get("directions"))
 
 
 def primary_real_money(cfg: dict) -> bool:
@@ -328,16 +348,18 @@ def validate_dn(cfg: dict) -> None:
     if pe is not None and pe not in DYDX_ENVS and pe not in LIGHTER_HEDGE:
         raise core.ConfigError(f"dn.primary_env must be null (TxFlow) or one of "
                                f"{sorted([*DYDX_ENVS, *LIGHTER_HEDGE])}")
-    if pe in LIGHTER_HEDGE and cfg["dn"]["hedge_env"] != pe:
-        raise core.ConfigError(f"a Lighter primary leg (dn.primary_env {pe}) is a second account on the hedge leg's "
-                               f"own exchange: dn.hedge_env must be {pe} too, not {cfg['dn']['hedge_env']!r}")
+    if pe in LIGHTER_HEDGE and cfg["dn"]["hedge_env"] not in LIGHTER_HEDGE:
+        raise core.ConfigError(f"a Lighter primary leg (dn.primary_env {pe}) hedges on a Lighter exchange: "
+                               f"dn.hedge_env must be one of {sorted(LIGHTER_HEDGE)}, not "
+                               f"{cfg['dn']['hedge_env']!r}")
     if pe is None and get_env(cfg["env"]).venue != "txflow":
         raise core.ConfigError(f"env must be a TxFlow exchange (txflow | txflow_testnet), not {cfg['env']!r}")
     d = cfg["dn"]
     if d["hedge_env"] not in HEDGE_ENVS:
         raise core.ConfigError(f"dn.hedge_env must be one of {sorted(HEDGE_ENVS)}")
     if hedge_real_money(d["hedge_env"]) != primary_real_money(cfg):
-        raise core.ConfigError(f"env {cfg['env']} and hedge_env {d['hedge_env']} must both be real or both be test")
+        raise core.ConfigError(f"env {pe or cfg['env']} and hedge_env {d['hedge_env']} must both be real or both "
+                               f"be test")
     if d["turnover"] not in TURNOVER:
         raise core.ConfigError(f"dn.turnover must be one of {sorted(TURNOVER)}")
     t = turnover(cfg)
@@ -396,6 +418,17 @@ def validate_dn(cfg: dict) -> None:
     n = len(cfg["markets"])
     if a["mode"] == "carry" and not (0 <= a["min_weight"] * n <= 1.0 <= a["max_weight"] * n + 1e-9):
         raise core.ConfigError("dn.alloc weights cannot sum to 1 with these min/max weights")
+    b = d.get("boost") or {}
+    bd = b.get("directions") or {}
+    if not isinstance(bd, dict) or any(s not in cfg["markets"] for s in bd) \
+            or any(isinstance(v, bool) or v not in (1, -1, 0) for v in bd.values()):
+        raise core.ConfigError("dn.boost.directions maps markets listed in `markets` to 1 (long the primary leg, "
+                               "short the hedge), -1 (the reverse) or 0 (not held)")
+    if bd and a["mode"] != "equal":
+        raise core.ConfigError("dn.boost.directions needs dn.alloc.mode equal: the direction is given, so the carry "
+                               "cannot weight the markets")
+    if not -1.0 <= float(b.get("min_carry_pct_h") or 0.0) <= 1.0:
+        raise core.ConfigError("dn.boost.min_carry_pct_h is a funding carry in percent per hour (within [-1, 1])")
     lg = d["legging"]
     if not (0 < lg["max_s"] <= 60 and lg["tolerance_usd"] >= 0):
         raise core.ConfigError("dn.legging.max_s must be in (0, 60] s")
@@ -467,8 +500,8 @@ def check_pair_gate(cfg: dict, mode: str, live_flag: bool) -> None:
     """The core gate (TxFlow env, `live: true`, --live, TxFlow written-permission flag) plus the hedge env."""
     if primary_venue(cfg) == "lighter":
         if mode != "paper":
-            raise EnvError("the two-Lighter-account pair is paper only: the second account's credentials and order "
-                           "adapter are not wired yet")
+            raise EnvError("a Lighter primary leg is paper only: its account's credentials and order adapter are "
+                           "not wired yet")
         return
     if primary_venue(cfg) == "dydx":
         if mode != "paper":

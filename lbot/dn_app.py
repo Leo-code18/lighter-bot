@@ -190,7 +190,8 @@ class DnApp:
             raise EnvError(f"the market maker's {mode} bot is running: one bot per account (self-matching risk)")
 
         self.primary = dncfg.primary_venue(cfg)
-        tx_mmr = {s: float(cfg["dn"]["mmr"].get("primary", cfg["dn"]["mmr"]["txflow"])) for s in cfg["markets"]}
+        mmr_primary = float(cfg["dn"]["mmr"].get("primary", cfg["dn"]["mmr"]["txflow"]))
+        tx_mmr = {s: mmr_primary for s in cfg["markets"]}
         if self.primary == "dydx":                      # dYdX v4 primary leg: public data, paper fills (no adapter)
             from .dydx import DydxFeed, DydxRest, get_dydx_env, load_specs_dydx
             self.denv = get_dydx_env(cfg["dn"]["primary_env"])
@@ -198,8 +199,10 @@ class DnApp:
                 tx_specs, dmeta = await load_specs_dydx(rest, cfg["markets"])
             tx_max = {s: m["max_leverage"] for s, m in dmeta.items()}
             tx_mmr = {s: m["mmf"] for s, m in dmeta.items()}
-        elif self.primary == "lighter":                 # a second account on the hedge leg's own exchange: the
-            tx_specs, tx_max, tx_mmr = await self._hedge_specs()    # same markets, limits and margin (paper only)
+        elif self.primary == "lighter":
+            # an account on a Lighter exchange (paper only): the hedge leg's OTHER exchange (Robinhood Chain against
+            # Core, each with its own markets, limits and margin), or a second account on the hedge leg's own
+            tx_specs, tx_max, tx_mmr = await self._lighter_specs(cfg["dn"]["primary_env"], mmr_primary)
         else:
             from .txflow_marketdata import TxFlowFeed, TxRest, load_specs_txflow
             async with TxRest(tx_env.rest) as rest:
@@ -230,13 +233,17 @@ class DnApp:
         hl_cap = cfg["dn"]["hedge_capital_usd"]         # hedge-venue collateral
         self.hl_limiter = (SlidingWindow(int(cfg["dn"]["hedge_limits"]["requests_per_min"]))
                            if self.venue == "lighter" else None)
+        # a Lighter primary leg is its own account with its own 60 requests a minute (Standard tier)
+        self.tx_limiter = (SlidingWindow(int(cfg["dn"]["hedge_limits"]["requests_per_min"]))
+                           if self.primary == "lighter" else None)
         if mode == "paper" and self.primary == "dydx":
             lat = (self.denv.block_ms + 200) / 1000          # an order reaches dYdX's book in about one block
             tx_ex = DydxPaperExchange(self.tx_feed, tx_specs, cap, lat, lat, self.denv.maker_fee_bps,
                                       latency_taker_s=lat, taker_fee_bps=self.denv.taker_fee_bps, mmr_by_sym=tx_mmr,
                                       eat_s=PAPER_EAT_S)
-        if mode == "paper" and self.primary == "lighter":
-            tx_ex = self._hedge_paper(tx_specs, cap, tx_mmr, feed=self.tx_feed)   # the same venue model, own book copy
+        if mode == "paper" and self.primary == "lighter":    # that exchange's own delays; Standard tier, 0/0 fees
+            tx_ex = self._lighter_paper(cfg["dn"]["primary_env"], self.tx_feed, tx_specs, cap, tx_mmr,
+                                        dncfg.HEDGE_FEES["lighter"])
         if mode == "paper":
             if self.primary == "txflow":
                 tx_ex = PaperExchange(self.tx_feed, tx_specs, cap, (tx_env.maker_delay_ms + 100) / 1000,
@@ -273,7 +280,7 @@ class DnApp:
             await self._check_keys(tx_ex, tx_creds, hl_ex, h_creds)
         self.fb = FundingBook(cfg["dn"]["carry"]["tau_h"], time.time, cfg["dn"]["carry"].get("exit_tau_h"))
         tx_leg = Leg(TX, tx_ex, self.tx_feed, tx_specs, tx_risk, paper=(mode == "paper"), mmr=tx_mmr,
-                     venue=self.primary)
+                     venue=self.primary, limiter=self.tx_limiter)
         hl_leg = Leg(HEDGE, hl_ex, self.hl_feed, h_specs, hl_risk, paper=(mode == "paper"), mmr=h_mmr,
                      venue=self.venue, limiter=self.hl_limiter)
         # paper positions start flat every run, so a paper run keeps no plan or tuning state between runs
@@ -332,20 +339,26 @@ class DnApp:
             raise EnvError(f".env HL_ENV={creds.env!r} but config dn.hedge_env is {self.cfg['dn']['hedge_env']!r}")
         return creds
 
+    async def _lighter_specs(self, env_name: str, default_mmr: float):
+        """(specs, max leverage by market, maintenance margin by market) of ONE Lighter exchange, from its own
+        market data: Robinhood Chain and Core list their markets, limits and margin separately."""
+        markets = self.cfg["markets"]
+        env = get_env(env_name)
+        async with Rest(env.rest) as rest:
+            specs = await load_specs(rest, env, markets)
+            det = (await rest.get("/api/v1/orderBookDetails")).get("order_book_details", [])
+        by = {x.get("symbol"): x for x in det if x.get("market_type", "perp") == "perp"}
+        mx = {s: 10_000.0 / float(by[s]["min_initial_margin_fraction"]) for s in markets
+              if float(by.get(s, {}).get("min_initial_margin_fraction") or 0) > 0}
+        mmr = {s: float(by[s].get("maintenance_margin_fraction") or 0) / 10_000.0 or default_mmr
+               for s in markets if s in by}
+        return specs, mx, mmr
+
     async def _hedge_specs(self):
         """(specs, max leverage by market, maintenance margin by market) from the venue's own market data."""
         markets, d = self.cfg["markets"], self.cfg["dn"]
         if self.venue == "lighter":
-            env = get_env(d["hedge_env"])
-            async with Rest(env.rest) as rest:
-                specs = await load_specs(rest, env, markets)
-                det = (await rest.get("/api/v1/orderBookDetails")).get("order_book_details", [])
-            by = {x.get("symbol"): x for x in det if x.get("market_type", "perp") == "perp"}
-            mx = {s: 10_000.0 / float(by[s]["min_initial_margin_fraction"]) for s in markets
-                  if float(by.get(s, {}).get("min_initial_margin_fraction") or 0) > 0}
-            mmr = {s: float(by[s].get("maintenance_margin_fraction") or 0) / 10_000.0 or float(d["mmr"]["hedge"])
-                   for s in markets if s in by}
-            return specs, mx, mmr
+            return await self._lighter_specs(d["hedge_env"], float(d["mmr"]["hedge"]))
         env = get_hl_env(d["hedge_env"])
         async with HlRest(env.rest) as rest:
             specs = await load_specs_hl(rest, markets)
@@ -358,15 +371,19 @@ class DnApp:
             return LighterFeed(get_env(self.cfg["dn"]["hedge_env"]), specs, readonly=(self.mode == "paper"))
         return HlFeed(get_hl_env(self.cfg["dn"]["hedge_env"]), specs)
 
-    def _hedge_paper(self, specs, cap, mmr, feed=None):
-        feed = feed or self.hl_feed
-        if self.venue == "lighter":
-            env = get_env(self.cfg["dn"]["hedge_env"])          # Standard tier: 0/0 fees, maker/cancel/taker delays
-            mk, tk = dncfg.hedge_fees(self.cfg)
-            return DnPaperExchange(feed, specs, cap, (env.maker_delay_ms + 100) / 1000,
-                                   (env.cancel_delay_ms + 100) / 1000, mk,
-                                   latency_taker_s=(env.taker_delay_ms + 100) / 1000, taker_fee_bps=tk,
-                                   mmr_by_sym=mmr, eat_s=PAPER_EAT_S if self.primary == "dydx" else 0.0)
+    def _lighter_paper(self, env_name: str, feed, specs, cap, mmr, fees):
+        """A paper account on one Lighter exchange: that exchange's Standard-tier maker/cancel/taker delays."""
+        env = get_env(env_name)
+        mk, tk = fees
+        return DnPaperExchange(feed, specs, cap, (env.maker_delay_ms + 100) / 1000,
+                               (env.cancel_delay_ms + 100) / 1000, mk,
+                               latency_taker_s=(env.taker_delay_ms + 100) / 1000, taker_fee_bps=tk,
+                               mmr_by_sym=mmr, eat_s=PAPER_EAT_S if self.primary == "dydx" else 0.0)
+
+    def _hedge_paper(self, specs, cap, mmr):
+        if self.venue == "lighter":                      # Standard tier: 0/0 fees unless costs_bps overrides them
+            return self._lighter_paper(self.cfg["dn"]["hedge_env"], self.hl_feed, specs, cap, mmr,
+                                       dncfg.hedge_fees(self.cfg))
         mk, tk = dncfg.hedge_fees(self.cfg)
         lat = self.cfg["paper"].get("latency_hedge_ms", 300) / 1000
         return DnPaperExchange(self.hl_feed, specs, cap, lat, lat, mk, latency_taker_s=lat, taker_fee_bps=tk,
@@ -523,31 +540,42 @@ class DnApp:
         finally:
             await self.shutdown()
 
+    @staticmethod
+    async def _lighter_funding_history(env_name: str, market_id: int, since: int, now: float, h: int) -> dict:
+        """{hour (epoch s): settled funding, percent per hour, + = longs paid} of one market on one Lighter
+        exchange (/api/v1/fundings: `rate` is a magnitude, `direction` says who paid)."""
+        async with Rest(get_env(env_name).rest) as rest:
+            r = await rest.get("/api/v1/fundings", {"market_id": market_id, "resolution": "1h",
+                                                    "start_timestamp": since, "end_timestamp": int(now),
+                                                    "count_back": min(750, h + 2)})
+        return {int(round(int(x["timestamp"]) / 3600.0)) * 3600:
+                (1.0 if x.get("direction") == "long" else -1.0) * float(x["rate"])   # PERCENT/h magnitude
+                for x in r.get("fundings") or []}
+
     async def _seed_carry(self) -> None:
-        """dn.carry.seed_h (dYdX primary, Lighter hedge): start the carry EMAs from that many hours of settled
-        hourly funding (dYdX historicalFunding, Lighter /api/v1/fundings), so the trailing mean exists from the
-        first minute instead of from one poll (audit 8, M4). A market restored from the state file keeps its EMA.
-        Best effort: a failed read leaves the EMAs to start from the first poll, as before, and says so."""
+        """dn.carry.seed_h (Lighter hedge; dYdX or Lighter primary): start the carry EMAs from that many hours of
+        settled hourly funding (dYdX historicalFunding, Lighter /api/v1/fundings), so the trailing mean exists from
+        the first minute instead of from one poll (audit 8, M4). A market restored from the state file keeps its
+        EMA. Best effort: a failed read leaves the EMAs to start from the first poll, as before, and says so."""
         h = int(float(self.cfg["dn"]["carry"].get("seed_h") or 0))
-        if not h or self.primary != "dydx" or self.venue != "lighter":
-            return
-        from .dydx import DydxRest
+        if not h or self.primary not in ("dydx", "lighter") or self.venue != "lighter" or dncfg.same_book(self.cfg):
+            return                                       # one book: both legs get the same funding, the carry is 0
         now = time.time()
         since = (int(now // 3600) - h) * 3600
-        env = get_env(self.cfg["dn"]["hedge_env"])
+        d = self.cfg["dn"]
         for s in self.cfg["markets"]:
             if self.fb.carry(s) is not None:
                 continue
             try:
-                async with DydxRest(self.denv) as dr:
-                    dy = await dr.funding_history(s, since)
-                async with Rest(env.rest) as rest:
-                    r = await rest.get("/api/v1/fundings", {"market_id": self.hl_feed.specs[s].market_id,
-                                                            "resolution": "1h", "start_timestamp": since,
-                                                            "end_timestamp": int(now), "count_back": min(750, h + 2)})
-                li = {int(round(int(x["timestamp"]) / 3600.0)) * 3600:
-                      (1.0 if x.get("direction") == "long" else -1.0) * float(x["rate"])   # PERCENT/h magnitude
-                      for x in r.get("fundings") or []}
+                if self.primary == "dydx":
+                    from .dydx import DydxRest
+                    async with DydxRest(self.denv) as dr:
+                        dy = await dr.funding_history(s, since)
+                else:
+                    dy = await self._lighter_funding_history(d["primary_env"], self.tx_feed.specs[s].market_id,
+                                                             since, now, h)
+                li = await self._lighter_funding_history(d["hedge_env"], self.hl_feed.specs[s].market_id,
+                                                         since, now, h)
                 rows = [(t, li[t] - dy[t]) for t in sorted(set(dy) & set(li))]     # carry = hedge - primary
                 self.fb.seed(s, rows)
                 self.journal.write("carry-seed", sym=s, hours=len(rows), dydx_hours=len(dy), hedge_hours=len(li),
@@ -618,6 +646,9 @@ HELP = """pair bot commands (python -m lbot.ctl --to dn-<mode> <command>):
   flatten       urgent pairwise exit: reduce-only IOCs on TxFlow, hedges follow
   resume        clear pause / exit / flatten (not the daily-loss halt, not STOP)
   market off|on <SYM>   stop / restart one market (off = exit it)
+  boost <SYM> long|short|off   fixed-direction rule (dn.boost): the PRIMARY leg's side for the new points week
+                (the hedge takes the other); the old direction is exited, then the new one entered. Lasts until
+                a restart: change dn.boost.directions in the config as well
   rebase <USD>  after YOU moved collateral in (+) or out (-): today's pair start equity moves by that amount
                 (moving money BETWEEN the venues: `rebase -X` before sending, `rebase +X` once it arrived)
   tuning        loop 1 (cost self-tuning): knobs, bounds, samples, last changes
@@ -680,6 +711,11 @@ async def handle(app: DnApp, line: str) -> str:
         c.disabled.discard(sym)
         c.save_state()
         return f"{sym} ON"
+    if cmd == "boost":
+        sides = {"long": 1, "+1": 1, "1": 1, "short": -1, "-1": -1, "off": 0, "0": 0}
+        if len(args) != 2 or args[1].lower() not in sides:
+            return "usage: boost <SYM> long|short|off  (the PRIMARY leg's side; the hedge leg takes the other)"
+        return c.set_boost(args[0].upper(), sides[args[1].lower()])
     if cmd == "rebase":
         try:
             amount = float(args[0]) if args else None

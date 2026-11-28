@@ -70,10 +70,11 @@ def test_a_lighter_primary_is_a_second_account_on_the_hedge_exchange(tmp_path):
     assert not dncfg.same_book(make_cfg(tmp_path))                 # the TxFlow pair: two books
 
 
-def test_the_two_accounts_must_be_on_the_same_exchange(tmp_path):
-    with pytest.raises(core.ConfigError, match="hedge_env must be mainnet"):
-        make_cfg(tmp_path, primary_env="mainnet", hedge_env="rh")
-    with pytest.raises(core.ConfigError):
+def test_one_book_only_when_both_accounts_are_on_the_same_exchange(tmp_path):
+    assert dncfg.same_book(make_cfg(tmp_path, primary_env="rh", hedge_env="rh"))
+    two = make_cfg(tmp_path, primary_env="mainnet", hedge_env="rh")     # Core + Robinhood Chain: two exchanges,
+    assert dncfg.primary_venue(two) == "lighter" and not dncfg.same_book(two)   # two books, no guard needed
+    with pytest.raises(core.ConfigError, match="both be real or both"):
         make_cfg(tmp_path, primary_env="mainnet", hedge_env="testnet")   # real + test
     with pytest.raises(core.ConfigError, match="primary_env"):
         make_cfg(tmp_path, primary_env="nowhere")

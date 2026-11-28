@@ -1,0 +1,44 @@
+# Lighter HEDGE BOOST pair (29 Nov 2026): ONE account on Lighter on Robinhood Chain (the leg that earns points)
+# hedged by ONE account on Lighter Core (mainnet). PAPER ONLY: a Lighter primary leg has no credentials or order
+# adapter wired, and lbot.dn refuses testnet and live for it.
+#
+# Why this pair (docs.lighter.xyz, "Lighter on Robinhood Chain Points", read 28 Nov 2026):
+#   - points exist on Robinhood Chain only; Core has no points season;
+#   - "Hedge boost": a Robinhood Chain position hedged by an opposing position of the same size or larger on Core
+#     earns 2.5x WEEKLY points (half hedged: 1.75x), in ONE direction per market category, named for each points
+#     week (Friday to Thursday) and changeable every week;
+#   - the Sybil rules void points for "operating or controlling multiple accounts to earn additional points": this
+#     pair is one account per exchange, never two on Robinhood Chain;
+#   - orders placed through the API earn 1x; orders placed in the Robinhood Wallet mobile app earn up to 2x (live
+#     and weekly points). A bot cannot earn that boost.
+#
+# Copy to config.dn-lighter-hedge.yaml (git-ignored), then
+#   .venv\Scripts\python.exe -m lbot.dn --config config.dn-lighter-hedge.yaml check
+#   .venv\Scripts\python.exe -m lbot.dn --config config.dn-lighter-hedge.yaml run --mode paper --hours 2
+#
+# EVERY FRIDAY: read the Hedge boost table for the new week and set `dn.boost.directions` to match. While the bot
+# runs:  .venv\Scripts\python.exe -m lbot.ctl --to dn-paper-lighter-hedge boost BTC short
+mode: paper
+live: false
+markets: [BTC]                  # must be listed on BOTH exchanges. BTC: the two exchanges' funding is nearly the
+                                # same (16 days to 28 Nov: about $0.10-0.30 per $1,000 a week either way), so the
+                                # given direction is cheap to hold. SOL cost $2.17 per $1,000 in the week of 20 Nov
+capital_usd: 250                # collateral on Robinhood Chain (USDG)
+dn:
+  primary_env: rh               # the points leg: Lighter on Robinhood Chain
+  hedge_env: mainnet            # the hedge: Lighter Core
+  hedge_capital_usd: 250        # collateral on Core (USDC)
+  leverage: {primary: 3, hedge: 3}   # 3x: about a 30% move against one leg before it is liquidated with nobody
+                                # watching. More leverage = more points per dollar and less room
+  turnover: daily               # min hold 4 h; a trimmed position is grown back at most once a day
+  alloc: {mode: equal, max_weight: 1.0}
+  boost:
+    # 1 = LONG Robinhood Chain / short Core.  -1 = SHORT Robinhood Chain / long Core.  0 = not held.
+    # W16 (27 Nov - 3 Dec 2026), Crypto: long Core, short RH  ->  -1.   (W15 was the reverse: +1.)
+    directions: {BTC: -1}
+    min_carry_pct_h: 0.0        # enter only while the given direction is not paying funding away
+  carry: {tau_h: 24, seed_h: 168, flip_confirm_h: 6, reentry_cooldown_h: 1}   # the carry EMA starts from the
+                                # last week of settled funding on both exchanges
+  costs_bps: {primary: 0.0, legging: 3.0, hedge_taker_share: 1.0}   # Standard accounts: 0/0 fees on both
+  hedge: {mode: taker}          # the Core hedge follows each Robinhood Chain fill with an IOC
+  budget: {weekly_cost_usd: 2.5}     # net cost above this in a week: no new entries until the next one
