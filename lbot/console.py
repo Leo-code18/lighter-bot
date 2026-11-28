@@ -37,15 +37,33 @@ BOM = chr(0xFEFF)
 TAG = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 
+def _stdin_is_terminal(windows: bool | None = None) -> bool:
+    """A real terminal on stdin. On Windows isatty() is ALSO true for the NUL device, which is what the
+    supervisors hand a windowless bot (stdin=DEVNULL): a paper bot started from its shortcut then took NUL for a
+    terminal, opened no file channel, and `lbot.ctl` could not reach it. Only a handle with a console mode is a
+    console. `windows` is for the tests (None: this machine)."""
+    isatty = getattr(sys.stdin, "isatty", None)
+    if not (isatty() if isatty else False):
+        return False
+    if not (os.name == "nt" if windows is None else windows):
+        return True
+    import ctypes
+    import msvcrt
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetConsoleMode.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    k.GetConsoleMode.restype = ctypes.c_int
+    mode = ctypes.c_uint32()
+    return bool(k.GetConsoleMode(ctypes.c_void_p(msvcrt.get_osfhandle(sys.stdin.fileno())), ctypes.byref(mode)))
+
+
 def file_channel_wanted(app) -> bool:
     if not app.cfg["console"].get("file", True):
         return False
     if app.mode != "paper":
         return True
     try:
-        isatty = getattr(sys.stdin, "isatty", None)
-        return not (isatty() if isatty else False)
-    except (ValueError, OSError):
+        return not _stdin_is_terminal()
+    except (ValueError, OSError, AttributeError):
         return True
 
 
