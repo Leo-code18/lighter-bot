@@ -29,7 +29,7 @@ genuine trading" (threshold unpublished, C). So the bot holds carry-paying posit
 | TxFlow leg | BTC, ETH, SOL perps. Opens and closes **only with post-only (ALO) maker orders** near the touch, one resting order per market, at most $200 each (`entry.slice_usd`). Holds the position |
 | Hedge leg | **Lighter on Robinhood Chain** (`dn.hedge_env: rh`, chain 466324; Lighter cleared Jenson in writing). Standard account: 0 maker / 0 taker fees, 200 ms maker and cancel delay, 300 ms taker delay (env table). Every TxFlow fill is hedged from a separate safety loop (woken by the fill, else every 0.25 s): post-only at the touch first, an IOC only when it must. Both legs earn points (TxFlow Season 1 + Lighter RH points). Hyperliquid (`hl`) remains as a fallback adapter, refused for live (audit 4, M1b) |
 | Direction | Per market, the direction that EARNS the carry: long TxFlow where TxFlow funding is lower, short where it is higher. Carry = Lighter funding - TxFlow funding, both hourly, both in %/h (Lighter `market_stats.current_funding_rate`, C) |
-| Size | `dn.leverage` x each leg's collateral x 0.95, on the leg with less equity (margin does not net across venues), shared by the qualifying markets by net carry, at most 60% each, and at most `dn.depth.max_frac` (25%) of the thinner side of the Lighter book within 10 bps |
+| Size | `dn.leverage` x each leg's collateral x 0.95, on the leg with less equity (margin does not net across venues), shared by the qualifying markets by net carry, at most 60% each, and at most `dn.depth.max_frac` (25%) of the thinner side of the Lighter book within 10 bps. A held market counts at the dollars of its plan, i.e. at the price the plan was written at; with `dn.alloc.mark_to_market: true` (default off; on in `config.dn-lighter-hedge.example.yaml`) it counts at the current price, so the cap binds on what the position is worth now. A cut back to the cap is logged and journalled as `scaled to cap` |
 | Turnover | Presets: `hold` (flips only), `daily` (re-weight once a day, min hold 4 h), `active` (every 8 h, min hold 2 h). Config refuses a min hold under 1 hour |
 | Basis | TxFlow trades a steady ~11-12 bps below Lighter-RH on BTC/ETH/SOL and ~19 on LIT (26 Oct, C), with ~1 bp of noise that reverts within a minute. Entries and voluntary exits wait until the basis is within 4 bps of its 1-hour average; with `entry.basis_k` they wait (at most `basis_max_wait_min`) for k rolling std in the order's favour, which buys about k bps an entry. Not an arbitrage on its own (report section 6) |
 | Request budget | Lighter Standard: 60 requests a minute for everything on the account, counted per transaction (`dn.hedge_limits`). Routine sends (maker hedges, reprices, exits) leave a reserve of 15 for urgent ones (IOC hedges, unwinds, cancels), which may wait up to 2 s. A maker hedge reprices only after the touch moved 0.5 bps and 3 s have passed. Holding needs a few requests an hour |
@@ -59,7 +59,19 @@ Default 5x until Jenson's manual setting is in. Config refuses a leverage whose 
 **Collateral-imbalance alert** (`dn.collateral`). A held pair moves equity from the losing leg's venue to the
 winning one. When one leg's free margin ((equity - gross / leverage) / equity) is under 10% while the other's is over
 30%, `status`, the monitor and the log say how much to move and which way: the amount that evens out both legs' free
-margin. The bot never moves funds. Moving money: `rebase -X` before sending, `rebase +X` once it arrives.
+margin. The bot never moves funds. Moving money: `kill`, `rebase -X` before sending, `rebase +X` once it arrives,
+`resume`. Money that leaves an account without `rebase -X` first reads as a loss of that size: past
+`risk.daily_loss_usd` the bot flattens both legs and stays flat until `resume`.
+
+Two accounts on one venue (the Lighter + Lighter pairs) are named `primary (<env>)` and `hedge (<env>)` in the alert.
+The alert keeps its last reading while a held market has no fresh book (a missing mark made the position read as
+worth nothing: paper, 3 Dec 2026).
+
+In paper mode the console's `paper-transfer <USD> to primary|hedge [<minutes>]` rehearses the move on the two
+simulated balances: at once, or with `<minutes>` on the way, which wants the same four steps around it. It moves at
+most the free margin of the account it leaves, and it is refused on testnet and live: the bot has no code that moves
+funds (`tests/test_dn_lighter.py`). Not modelled: what the real route between the two accounts costs, how long it
+takes, and whether the venue lets unrealised profit leave an account.
 
 ## 3. Activity floor (off by default)
 

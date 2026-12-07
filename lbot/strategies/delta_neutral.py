@@ -314,12 +314,18 @@ class Planner:
       size    eligible markets share dn.notional_usd by net carry (alloc.min/max_weight among the eligible);
               a held market is only resized UP into free room, never churned down while it still pays; a
               resize up is an entry for the extra notional, so it needs the entry bar too (paper 28 Oct)
+      value   a held market counts at the dollars of its plan (the price the plan was written at), or, with
+              alloc.mark_to_market, at the current price: then the cap binds on what the position is worth now.
+              Without it the 3x pair of the 3-6 Dec paper run (BTC down 27% at its low) sat at 2.1-2.4x for over
+              a quarter of the time with 2.85x allowed, and a rally lets a pair run above the cap until the
+              deleverage rule steps in (tools/dn_size_backtest.py)
     """
 
     def __init__(self, cfg: dict):
         d = cfg["dn"]
         self.markets = list(cfg["markets"])
         self.alloc = d["alloc"]
+        self.mark = bool(self.alloc.get("mark_to_market"))   # held markets count at the current price
         self.carry_p = d["carry"]
         self.turn = turnover(cfg)
         self.one_way_pct = one_way_cost_bps(cfg) / 100.0
@@ -455,6 +461,10 @@ class Planner:
         every = self.turn["rebalance_every_h"]
         due = last_rebalance is None or (every is not None and now - last_rebalance >= every * 3600)
         out = {s: MarketPlan(p.dir, p.usd, p.units, p.changed_at) for s, p in plans.items()}
+        if self.mark:                                      # what each held market is worth now, not when planned
+            for s, p in out.items():
+                if p.dir and mids.get(s):
+                    p.usd = abs(p.units) * mids[s]
         held = sum(p.usd for p in out.values() if p.dir)
         rebalanced = False
         for s in self.markets:
@@ -719,6 +729,7 @@ class PairController:
         self._delever_at = -1e18
         self.collateral: dict | None = None          # the active collateral-imbalance alert
         self._collateral_said = -1e18
+        self._paper_transit: list[tuple[float, str, float]] = []   # paper only: (arrives at, leg, USD), paper_move()
         self.activity_at = -1e18                     # last plan change made by the activity floor
         self._activity_short_said = -1e18
         self._act_last: dict[str, tuple[str, float]] = {}   # sym -> ("in"|"out", when): no cycling
@@ -983,6 +994,14 @@ class PairController:
 
     def leg_gross(self, leg: Leg) -> float:
         return leg.gross(self.markets)
+
+    def leg_label(self, leg: Leg) -> str:
+        """What the owner calls this leg's account. Two legs on one venue (two Lighter accounts: Robinhood Chain and
+        Core, or two on one exchange) would both read "lighter", so those say which leg and which exchange."""
+        if self.tx.venue != self.hl.venue:
+            return leg.venue
+        env = self.d.get("primary_env") if leg is self.tx else self.d.get("hedge_env")
+        return f"{'primary' if leg is self.tx else 'hedge'} ({env})"
 
     # ------------------------------------------------------------------ liquidation distance, deleverage threshold
     def advice(self):
@@ -1602,6 +1621,8 @@ class PairController:
             adv = getattr(leg.exchange, "advance", None)
             if adv is not None:
                 adv(now)
+        if self._paper_transit:
+            self._paper_arrivals(now)
 
     def trusted_equity(self) -> float | None:
         """Pair equity, or None while any held market lacks a fresh, sane book on either leg: during a feed
@@ -1933,16 +1954,23 @@ class PairController:
                         and self.tx.exchange.pos_units(s):
                     new[s] = MarketPlan(0, 0.0, 0.0, now)
                     reasons.append(f"{s}:exit (basis back at its mean, {dev:+.1f} bps)")
+        # a cut back to the cap keeps changed_at (the min hold keeps running), so it is found by its reason: it used
+        # to leave no log line or plan record, and its orders carried the reason of the plan before it (paper, 5 Dec)
+        scaled = next((r for r in reasons if r.startswith("scaled")), None)
+        cut = [s for s in self.markets if scaled and new[s].dir and new[s].changed_at == self.plans[s].changed_at
+               and abs(new[s].units) < abs(self.plans[s].units)]
         for s in self.markets:
+            c = self.fb.carry(s)
+            rule = "boost" if self.planner.boost_on else "carry"         # which rule made the change
             if new[s].changed_at != self.plans[s].changed_at:
-                c = self.fb.carry(s)
                 tag = next((r for r in reasons if r.startswith(f"{s}:") or r.startswith("scaled")), f"{s}:plan")
-                rule = "boost" if self.planner.boost_on else "carry"     # which rule made the change
                 self.why[s] = f"{rule}: {tag} (carry {'' if c is None else f'{c:+.5f}'}%/h)"
+            elif s in cut:
+                self.why[s] = f"{rule}: {scaled} (carry {'' if c is None else f'{c:+.5f}'}%/h)"
         self.plans = new
         if rebalanced:
             self.last_rebalance = now
-        if changed or rebalanced:
+        if changed or rebalanced or cut:
             self.save_state()
             log.info("plan: %s", "; ".join(reasons))
             self.journal.write("plan", reasons=reasons, carry={s: self.fb.carry(s) for s in self.markets},
@@ -2455,6 +2483,12 @@ class PairController:
         high_free_pct. Says how much to move where (the amount that evens out both legs' free margin); the bot never
         moves funds. Shown in `status`, the monitor (tools/dn_status.py) and the log."""
         c = self.d["collateral"]
+        if self.trusted_equity() is None:
+            # a venue down, or a held market whose book is missing, crossed or stale. Without a mark the position reads
+            # as worth nothing and the leg's free margin as 100%: the alert cleared for one reading and came back the
+            # next, or named a whole account's equity as the amount to move ("$255", paper 3 Dec). The alert in force
+            # stays as it is until the marks are back
+            return
         legs = {}
         for leg in (self.tx, self.hl):
             eq, f = leg.equity(), self.free_pct(leg)
@@ -2464,12 +2498,13 @@ class PairController:
         alert = None
         for lo, hi in ((TX, HEDGE), (HEDGE, TX)):
             (l_leg, l_eq, l_f, l_im), (h_leg, h_eq, h_f, h_im) = legs[lo], legs[hi]
-            on = self.collateral is not None and self.collateral["to"] == l_leg.venue
+            on = self.collateral is not None and self.collateral["to"] == self.leg_label(l_leg)
             band = 2.0 if on else 0.0                    # hysteresis: an active alert clears 2 points past its bar
             if l_f < c["low_free_pct"] + band and h_f > c["high_free_pct"] - band:
                 # free% equal on both after moving t: l_im / (l_eq + t) = h_im / (h_eq - t)
                 t = (l_im * h_eq - h_im * l_eq) / (l_im + h_im) if l_im + h_im > 0 else (h_eq - l_eq) / 2
-                alert = {"from": h_leg.venue, "to": l_leg.venue, "usd": max(5.0, round(t / 5.0) * 5.0),
+                alert = {"from": self.leg_label(h_leg), "to": self.leg_label(l_leg),
+                         "usd": max(5.0, round(t / 5.0) * 5.0),
                          "free_pct": {TX: round(legs[TX][2], 1), HEDGE: round(legs[HEDGE][2], 1)}}
         if alert is None:
             if self.collateral is not None:
@@ -2487,6 +2522,85 @@ class PairController:
                         alert["usd"])
             self.journal.write("collateral_alert", **alert)
         self.collateral = alert
+
+    # ------------------------------------------------------------------ paper collateral (simulation only)
+    def paper_move(self, usd: float | None, to: str, minutes: float = 0.0) -> str:
+        """Console `paper-transfer <USD> to primary|hedge [<minutes>]`, PAPER ONLY: simulated collateral goes from one
+        paper account to the other, as the owner would move money after a COLLATERAL alert. It changes two numbers
+        inside this process and sends nothing anywhere. On testnet and live it refuses: the bot never moves funds
+        and holds no key that could (tests/test_dn_lighter.py checks the source for any such call).
+
+        minutes 0: at once; the pair's equity never changes. minutes > 0: the money leaves now and arrives that much
+        later, as real money does, and until then the pair's equity reads lower by the amount. The daily-loss limit
+        would take that for a loss and flatten both legs, so this form wants the real procedure first: `kill`, then
+        `rebase -<USD>`; once it has arrived `rebase +<USD>`, then `resume`. Not modelled: what the real route
+        between the two accounts costs, and whether the venue lets unrealised profit leave an account."""
+        from ..paper import PaperExchange
+        dst = {"primary": self.tx, "hedge": self.hl}.get(to)
+        if dst is None or usd is None or not math.isfinite(usd) or usd <= 0 or not math.isfinite(minutes) \
+                or not 0 <= minutes <= 24 * 60:
+            return "usage: paper-transfer <USD> to primary|hedge [<minutes on the way, 0 to 1440>]"
+        src = self.hl if dst is self.tx else self.tx
+        if self.mode != "paper" or not all(l.paper and isinstance(l.exchange, PaperExchange) for l in (src, dst)):
+            return ("refused: paper only. The bot never moves funds: with real money YOU move it (`kill`, `rebase -X` "
+                    "before sending, `rebase +X` once it arrived, `resume`)")
+        if self._paper_transit:
+            at, name, on_way = self._paper_transit[0]
+            where = self.leg_label(self.tx if name == TX else self.hl)
+            return (f"refused: ${on_way:,.2f} is still on its way to {where} "
+                    f"({max(at - self.clock(), 0) / 60:.0f} min left)")
+        if self.trusted_equity() is None:
+            return ("refused: a venue is down or a held market has no fresh book, so the accounts cannot be read: "
+                    "try again")
+        eq, need = src.equity(), src.gross(self.markets) / self.lev[src.name]
+        if usd > eq - need + 1e-9:
+            return (f"refused: {self.leg_label(src)} has ${eq:,.2f}, of which ${need:,.2f} is margin for its position "
+                    f"at {self.lev[src.name]:g}x: at most ${max(eq - need, 0.0):,.2f} can leave it")
+        pr = self.pair_risk
+        if minutes > 0:
+            if not pr.paused:
+                return (f"refused: money on its way reads as a loss. Do it as with real money: `kill`, then "
+                        f"`rebase -{usd:g}`, then this command")
+            pnl, limit = pr.day_pnl(self.pair_equity()), float(pr.p["daily_loss_usd"])
+            if pnl is None:
+                return "refused: the day's start equity is not set yet: try again in a moment"
+            if pnl - usd <= -limit:
+                return (f"refused: with ${usd:,.2f} on its way the pair's day P&L would read ${pnl - usd:+,.2f}, past "
+                        f"the -${limit:,.2f} daily-loss limit, and the bot would flatten both legs: `rebase -{usd:g}` "
+                        f"first, as with real money")
+        before = {l.name: l.equity() for l in (self.tx, self.hl)}
+        src.exchange.capital -= usd
+        if minutes > 0:
+            self._paper_transit.append((self.clock() + minutes * 60.0, dst.name, usd))
+        else:
+            dst.exchange.capital += usd
+        after = {l.name: l.equity() for l in (self.tx, self.hl)}
+        frm, dest = self.leg_label(src), self.leg_label(dst)
+        log.warning("PAPER: $%.2f from %s to %s%s (equity txflow %.2f -> %.2f, hedge %.2f -> %.2f)", usd, frm, dest,
+                    f", arriving in {minutes:g} min" if minutes > 0 else "", before[TX], after[TX], before[HEDGE],
+                    after[HEDGE])
+        self.journal.write("paper_transfer", usd=usd, minutes=minutes, equity_before=before, equity_after=after,
+                           **{"from": frm, "to": dest})
+        left = f"equity ${before[src.name]:,.2f} -> ${after[src.name]:,.2f}"
+        if minutes > 0:
+            return (f"paper: ${usd:,.2f} left {frm} ({left}) and reaches {dest} in {minutes:g} min. Until then the "
+                    f"pair's equity reads ${usd:,.2f} lower. Once `status` shows it has arrived: `rebase +{usd:g}`, "
+                    f"then `resume`")
+        return (f"paper: ${usd:,.2f} moved from {frm} ({left}) to {dest} (${before[dst.name]:,.2f} -> "
+                f"${after[dst.name]:,.2f}); the pair's total is unchanged. With real money it takes time and four "
+                f"steps: `kill`, `rebase -{usd:g}` before sending, `rebase +{usd:g}` once it arrived, `resume`")
+
+    def _paper_arrivals(self, now: float) -> None:
+        """Paper only: collateral sent with a delay (paper_move) reaches its account."""
+        for item in [x for x in self._paper_transit if now >= x[0]]:
+            self._paper_transit.remove(item)
+            _, name, usd = item
+            leg = self.tx if name == TX else self.hl
+            leg.exchange.capital += usd
+            log.warning("PAPER: $%.2f arrived on %s (equity %s). With real money `rebase +%g` comes now, then `resume`",
+                        usd, self.leg_label(leg), leg.equity(), usd)
+            self.journal.write("paper_transfer_arrived", usd=usd, to=self.leg_label(leg),
+                               equity={l.name: l.equity() for l in (self.tx, self.hl)})
 
     def _activity(self, now: float) -> None:
         """WEEKLY GENUINE-ACTIVITY FLOOR (dn.activity, off at weekly_usd 0). Paces TxFlow volume evenly over the
@@ -2628,6 +2742,9 @@ class PairController:
         if self.collateral:
             c = self.collateral
             parts.append(f"COLLATERAL: move ~${c['usd']:.0f} {c['from']} -> {c['to']} (free % {c['free_pct']})")
+        for at, name, usd in self._paper_transit:
+            parts.append(f"PAPER ${usd:.0f} on its way to {self.leg_label(self.tx if name == TX else self.hl)}, "
+                         f"{max(at - self.clock(), 0.0) / 60:.0f} min left")
         parts.append(f"halt {h[0] if h else 'no'}{' STOP' if self.stopped else ''}"
                      f"{' EXIT' if self.exit_all else ''}{' FLATTEN' if self.urgent_flatten else ''}"
                      f"{' down:' + ','.join(l.name for l in (self.tx, self.hl) if l.down_since) if (self.tx.down_since or self.hl.down_since) else ''}")

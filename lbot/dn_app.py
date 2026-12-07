@@ -13,7 +13,9 @@ transfer; tests/test_dn_lighter.py checks the source). TxFlow: an approveAgent a
 (TxFlow docs); the adapter refuses an agent that does not trade for the configured account. Lighter: an API key
 (index 4..254, not 157 on RH). Lighter has no trade-only key scope: an API key can sign a SECURE withdrawal, which
 only ever pays out to the account's own L1 wallet. So the bot refuses to start unless that wallet is the one in
-dn.hedge_l1_address, and refuses any .env that carries a wallet (L1) key or seed phrase at all.
+dn.hedge_l1_address, and refuses any .env that carries a wallet (L1) key or seed phrase at all. The console's
+`paper-transfer` is not an exception: it changes the SIMULATED balances of the two paper accounts, in paper mode
+only, to rehearse a move the owner makes by hand.
 
 One pair bot per mode per machine. A testnet/live pair bot also refuses to start while the market maker
 (lbot run) holds its own testnet/live mutex: two bots on one account could trade with each other.
@@ -651,6 +653,11 @@ HELP = """pair bot commands (python -m lbot.ctl --to dn-<mode> <command>):
                 a restart: change dn.boost.directions in the config as well
   rebase <USD>  after YOU moved collateral in (+) or out (-): today's pair start equity moves by that amount
                 (moving money BETWEEN the venues: `rebase -X` before sending, `rebase +X` once it arrived)
+  paper-transfer <USD> to primary|hedge [<minutes>]   PAPER ONLY: simulated collateral goes from the other paper
+                account to the one named, to rehearse the move a COLLATERAL alert asks for. No minutes: at once.
+                With minutes it is on its way that long, so do the real steps around it: `kill`, `rebase -X`, this
+                command, and once it arrived `rebase +X`, `resume`. Refused on testnet and live: the bot never
+                moves funds
   tuning        loop 1 (cost self-tuning): knobs, bounds, samples, last changes
   revert-tuning put every tuned knob back to its config value
 The STOP file in the bot folder cancels every resting order on both venues and sends nothing else."""
@@ -725,6 +732,13 @@ async def handle(app: DnApp, line: str) -> str:
         if msg.startswith("day start equity") and amount is not None and c.ledger.start_equity is not None:
             c.ledger.start_equity += amount             # the weekly scorecard's P&L ignores transfers too
         return msg
+    if cmd == "paper-transfer":                         # <USD> to primary|hedge [<minutes>]; paper only
+        try:
+            usd, minutes = float(args[0]), float(args[3]) if len(args) > 3 else 0.0
+        except (ValueError, IndexError):
+            usd, minutes = None, 0.0
+        to = args[2].lower() if len(args) in (3, 4) and args[1].lower() == "to" else ""
+        return c.paper_move(usd, to, minutes)
     return "unknown command; type help"
 
 

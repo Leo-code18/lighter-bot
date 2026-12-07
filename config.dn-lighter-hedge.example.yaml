@@ -31,7 +31,14 @@ dn:
   leverage: {primary: 3, hedge: 3}   # 3x: about a 30% move against one leg before it is liquidated with nobody
                                 # watching. More leverage = more points per dollar and less room
   turnover: daily               # min hold 4 h; a trimmed position is grown back at most once a day
-  alloc: {mode: equal, max_weight: 1.0}
+  alloc: {mode: equal, max_weight: 1.0, mark_to_market: true}   # mark_to_market: the position counts at the
+                                # current price, so it stays near 95% of 3x on the poorer account. Without it the
+                                # paper run of 3-6 Dec (BTC down 27% at its low) sat at 2.1-2.4x for over a
+                                # quarter of the time, and a rally would have let it run past 3x
+                                # (tools/dn_size_backtest.py --mark-to-market)
+  # The two accounts drift apart as the price moves (one leg gains what the other loses), and the position can only
+  # be as big as the poorer one allows. The bot says when to even them out (COLLATERAL in `status` and the log) and
+  # never moves money itself. In paper, rehearse it:   lbot.ctl --to dn-paper-lighter-hedge paper-transfer 60 to hedge
   boost:
     # 1 = LONG Robinhood Chain / short Core.  -1 = SHORT Robinhood Chain / long Core.  0 = not held.
     # W16 (27 Nov - 3 Dec 2026), Crypto: long Core, short RH  ->  -1.   (W15 was the reverse: +1.)

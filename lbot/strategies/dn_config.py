@@ -84,6 +84,12 @@ DN_DEFAULTS: dict = {
             "min_weight": 0.15,    # every configured market keeps at least this share (carry mode)
             "max_weight": 0.6,
             "rebalance_min_usd": 50.0,    # smaller target changes are not traded
+            "mark_to_market": False,      # False: a held market counts at the dollars of its plan, i.e. at the
+                                          # price the plan was written at. True: at the current price, so the cap
+                                          # (95% of the leverage on the poorer leg) binds on what the position is
+                                          # worth NOW: after a fall the pair is no longer cut below the cap, after
+                                          # a rally it no longer drifts above it (paper, 3-6 Dec:
+                                          # tools/dn_size_backtest.py)
         },
         "carry": {                 # slow on purpose (audit 4, M3): hourly funding is noisy, and every change
                                    # of mind costs a round trip
@@ -418,6 +424,8 @@ def validate_dn(cfg: dict) -> None:
     n = len(cfg["markets"])
     if a["mode"] == "carry" and not (0 <= a["min_weight"] * n <= 1.0 <= a["max_weight"] * n + 1e-9):
         raise core.ConfigError("dn.alloc weights cannot sum to 1 with these min/max weights")
+    if not isinstance(a.get("mark_to_market", False), bool):
+        raise core.ConfigError("dn.alloc.mark_to_market must be true or false")
     b = d.get("boost") or {}
     bd = b.get("directions") or {}
     if not isinstance(bd, dict) or any(s not in cfg["markets"] for s in bd) \
