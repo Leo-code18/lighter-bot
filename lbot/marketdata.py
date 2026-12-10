@@ -122,6 +122,9 @@ async def load_specs(rest: Rest, env: Env, symbols: list[str], *, allow_spot: bo
     return out
 
 
+HELD_S = 10.0        # a connection must stay up this long before the next reconnect starts again from 1 s
+
+
 class LighterFeed:
     """Order books, trades and market stats for a set of markets of one exchange."""
 
@@ -232,7 +235,7 @@ class LighterFeed:
                 async with websockets.connect(self._url(), max_size=None, ping_interval=None, proxy=None) as ws:
                     self._ws = ws
                     self.connected = True
-                    backoff = 1.0
+                    t_conn = time.monotonic()
                     for b in self.books.values():
                         b.reset()
                     for sp in self.specs.values():
@@ -245,6 +248,11 @@ class LighterFeed:
                             raw = await asyncio.wait_for(ws.recv(), timeout=15.0)
                         except asyncio.TimeoutError:
                             raise ConnectionError("no data for 15 s")
+                        if backoff > 1.0 and time.monotonic() - t_conn > HELD_S:
+                            # only a connection that held resets the back-off. Resetting it at the handshake
+                            # meant one attempt a second for as long as the exchange accepted the socket and then
+                            # closed it (11 Dec 07:37: "1000 (OK) connection rejected", 8 times in 10 s)
+                            backoff = 1.0
                         msg = json.loads(raw)
                         mt = msg.get("type")
                         if mt == "ping":

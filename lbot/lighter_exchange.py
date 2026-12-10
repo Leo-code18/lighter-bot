@@ -682,7 +682,6 @@ class LighterExchange(Exchange):
             try:
                 async with websockets.connect(self.env.ws, max_size=None, ping_interval=None, proxy=None) as ws:
                     self._ws_connected = True
-                    backoff = 1.0
                     tok = self.signer.auth_token(7 * 3600)
                     a = self.creds.account_index
                     await ws.send(json.dumps({"type": "subscribe", "channel": f"account_all/{a}"}))
@@ -702,6 +701,8 @@ class LighterExchange(Exchange):
                             last_ping = time.monotonic()
                             continue
                         last_rx = time.monotonic()
+                        if backoff > 1.0 and last_rx - t_conn > 10.0:
+                            backoff = 1.0        # only a connection that held resets the back-off (see marketdata)
                         msg = json.loads(raw)
                         if msg.get("type") == "ping":
                             await ws.send(json.dumps({"type": "pong"}))
