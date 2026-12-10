@@ -69,6 +69,10 @@ HARD_BLOCKERS = {"txflow-down", "hedge-down", "legging-cooldown", "exiting", "ho
                  "hedge-no-book",
                  "hedge-book", "hedge-spread", "hedge-leverage", "liq-headroom", "delever", "event-leverage",
                  "volguard"}
+# The hedge gate's vetoes that waiting does not cure: the hedge LEG has no room for this hedge (its inventory cap,
+# its leverage, its liquidation distance). The excess on the other leg is then cut at once, not after
+# legging.max_s.
+HEDGE_CANNOT = ("hedge-max-inventory", "hedge:leverage", "hedge:liq-distance", "hedge:no-equity")
 
 
 def now_busy(ctl, sym: str) -> bool:
@@ -792,6 +796,9 @@ class PairController:
         self._last_ledger_write = 0.0
         self._funding_hour: int | None = None
         self._vetoes: dict[str, float] = {}
+        self._refused: dict[tuple, tuple[str, float]] = {}    # (leg, sym, tag) -> the gate's last veto (reason, at)
+        self.hedge_refused: dict[str, tuple[str, float]] = {}   # sym -> (why the gate will not hedge this net, at)
+        self._hedge_noted: dict[str, float] = {}         # sym -> when an unsent hedge was last journalled
         self._was_loss_halted = False
         self.wake = asyncio.Event()
         self.state_path = state_path
@@ -1376,6 +1383,7 @@ class PairController:
     def _veto_note(self, leg: Leg, op: Op, v: Veto) -> None:
         key = f"{leg.name}:{getattr(op, 'symbol', '')}:{v.reason}"
         now = self.clock()
+        self._refused[(leg.name, getattr(op, "symbol", ""), getattr(op, "tag", None))] = (v.reason, now)
         if now - self._vetoes.get(key, 0.0) > 60:
             self._vetoes[key] = now
             log.info("veto %s %s %s", leg.name, getattr(op, "tag", type(op).__name__), v.reason)
@@ -2146,7 +2154,19 @@ class PairController:
             moved = abs(px - o.price) / sp.tick >= self.d["entry"]["reprice_ticks"]
             too_big = o.size > size + sp.step / 2
             if (moved or too_big) and now - o.modified >= self.d["entry"]["min_rest_s"]:
-                await self.send(self.tx, [Modify(sym, o.cid, px, min(o.size, size), is_ask=o.is_ask)], why=why)
+                new = min(o.size, size)
+                # A Modify carries a size of its own. If the resting order fills while the Modify is on its way, the
+                # Modify then rests its FULL size again (the paper book does that, and so does any venue whose
+                # modify sets the open amount), so up to o.size + new can fill. A Modify is sent only while even that
+                # stays inside what is left of the plan; otherwise the order is cancelled and placed again once it
+                # is gone: a fill that meets a cancel is just a fill. (11 Dec: the last slice of an entry filled
+                # 0.00208 while its reprice travelled, the reprice re-armed 0.00212 and that filled too: 87% past
+                # the plan, and more than the hedge leg's cap let it hedge.)
+                if o.size + new > abs(diff) + sp.step / 2:
+                    await self.send(self.tx, [Cancel(sym, o.cid)])
+                    self.journal.write("cancel", sym=sym, cid=o.cid, why="reprice: a modify could fill twice here")
+                else:
+                    await self.send(self.tx, [Modify(sym, o.cid, px, new, is_ask=o.is_ask)], why=why)
             return
         cid = self.next_cid()
         res = await self.send(self.tx, [Place(sym, not buy, px, size, cid, tif="post_only", reduce_only=reduce,
@@ -2271,6 +2291,21 @@ class PairController:
             op = Place(sym, sell, px, size, cid, tif="post_only", reduce_only=reduce, tag="hedge")
         self.hedge_touch[cid] = bk.best_bid if sell else bk.best_ask
         res = await self.send(self.hl, [op], why=why)
+        if res[0] is None:
+            # the GATE refused it. A cap of the hedge leg (its inventory, leverage or liquidation room) does not go
+            # away by waiting, so the legging guard cuts the excess now instead of leaving it naked for legging.max_s
+            # (11 Dec: an entry filled past its size, the hedge of the excess was refused 116 times in 30 s while
+            # the price ran 13 bps, then the guard cut it)
+            v = self._refused.get((self.hl.name, sym, "hedge"))
+            if v is not None and v[1] >= now and v[0].startswith(HEDGE_CANNOT):
+                self.hedge_refused[sym] = (v[0], now)
+            quiet = now - self._hedge_noted.get(sym, -1e18) < 10.0   # the same unsent hedge every tick: one
+            if not quiet:                                            # journal record per 10 s, not four a second
+                self._hedge_noted[sym] = now
+        else:
+            quiet = False
+            self.hedge_refused.pop(sym, None)
+            self._hedge_noted.pop(sym, None)
         if res[0] is not None and not res[0].ok:         # the VENUE refused it: retry 2 s, 4 s ... 30 s
             n = min(self.hedge_fail.get(sym, (0, 0.0))[0] + 1, 5)
             self.hedge_fail[sym] = (n, now + min(30.0, self.d["hedge"]["retry_s"] * 2 ** n))
@@ -2293,9 +2328,12 @@ class PairController:
         if len(self.hedge_touch) > 2000:
             for old in sorted(self.hedge_touch)[:1000]:
                 del self.hedge_touch[old]
+        if quiet:
+            return
         self.journal.write("hedge", sym=sym, net=net, side="sell" if sell else "buy", sz=size, px=px, tif=op.tif,
                            why=take, reduce_only=reduce, ok=None if res[0] is None else res[0].ok,
-                           detail=None if res[0] is None else res[0].detail)
+                           detail=None if res[0] is None else res[0].detail,
+                           refused=self.hedge_refused[sym][0] if res[0] is None and sym in self.hedge_refused else None)
 
     async def _legging_guard(self, sym: str, now: float) -> None:
         lg = self.d["legging"]
@@ -2310,6 +2348,7 @@ class PairController:
                 self.journal.write("hedged", sym=sym, after_s=round(now - self.naked_since[sym], 2))
             self.naked_since[sym] = None
             self.naked_ref[sym] = None
+            self.hedge_refused.pop(sym, None)
             return
         if self.naked_since[sym] is None:
             self.naked_since[sym] = now
@@ -2325,18 +2364,26 @@ class PairController:
         age = now - self.naked_since[sym]
         ref = self.naked_ref[sym] or mid
         adverse = (ref - mid) / ref * 1e4 if net_units > 0 else (mid - ref) / ref * 1e4
-        if age < lg["max_s"] and adverse < lg["max_gap_bps"]:
+        # the gate just refused this hedge for a reason that waiting does not cure (HEDGE_CANNOT): no timer. Only a
+        # refusal of the last ticks counts: an older one says nothing about the net as it is now
+        refused = self.hedge_refused.get(sym)
+        if refused is not None and now - refused[1] > 2.0:
+            refused = None
+        if refused is None and age < lg["max_s"] and adverse < lg["max_gap_bps"]:
             return
         if self.hedge_busy(sym) and age < self.d["hedge"]["stale_s"] and adverse < lg["max_gap_bps"]:
             return    # a hedge in flight decides, unless it is overdue or the price ran away (audit L3, audit-2 N1)
-        # naked too long or too far: cut the excess where it sits (reduce-only IOC), then cool down
+        # naked too long or too far, or not hedgeable at all: cut the excess where it sits (reduce-only IOC), then
+        # cool down
         first = now >= self.cooldown_until
         if first:
+            why = (f"the hedge leg cannot take it ({refused[0]})" if refused is not None and age < lg["max_s"]
+                   and adverse < lg["max_gap_bps"] else "naked too long" if age >= lg["max_s"] else "the price ran")
             self.ledger.forced_flattens += 1
-            log.error("LEGGING: %s naked %+.6f units ($%.0f) for %.1f s, %.1f bps adverse: flattening the excess",
-                      sym, net_units, abs(net_units) * mid, age, adverse)
+            log.error("LEGGING: %s naked %+.6f units ($%.0f) for %.1f s, %.1f bps adverse (%s): flattening the excess",
+                      sym, net_units, abs(net_units) * mid, age, adverse, why)
             self.journal.write("leg_flatten", sym=sym, net_units=net_units, age_s=round(age, 2),
-                               adverse_bps=round(adverse, 2))
+                               adverse_bps=round(adverse, 2), why=why)
         self.cooldown_until = now + lg["cooldown_s"]
         if first:
             self.save_state()                        # a restart inside the cooldown must not re-enter (N14)
