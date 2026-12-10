@@ -238,12 +238,13 @@ class TxFlowFeed:
     async def run(self) -> None:
         backoff = 1.0
         while not self._stop:
+            t_up = None
             try:
                 async with websockets.connect(self.env.ws, max_size=None, ping_interval=None,
                                               proxy=None) as ws:   # never via a proxy (TxFlow Terms 1.4)
                     self.connected = True
                     self.last_msg = self.clock()          # a fresh socket gets its own 20 s of grace
-                    backoff = 1.0
+                    t_up = time.monotonic()
                     for b in self.books.values():
                         b.reset()
                     self._warm = {s: False for s in self.specs}
@@ -280,6 +281,8 @@ class TxFlowFeed:
             if self._stop:
                 break
             self.reconnects += 1
+            if t_up is not None and time.monotonic() - t_up > 10.0:
+                backoff = 1.0      # only a connection that held resets the back-off (see marketdata.HELD_S)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 30.0)
 

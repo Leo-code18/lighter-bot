@@ -154,11 +154,12 @@ class _WsSource:
     async def run(self) -> None:
         backoff = 1.0
         while not self._stop:
+            t_up = None
             try:
                 async with websockets.connect(self.url(), max_size=None, ping_interval=20,
                                               ping_timeout=20, proxy=None) as ws:
                     self.ref.connected[self.name] = True
-                    backoff = 1.0
+                    t_up = time.monotonic()
                     for m in self.subscribe_msgs():
                         await ws.send(m)
                     while not self._stop:
@@ -176,6 +177,8 @@ class _WsSource:
                 self.ref.connected[self.name] = False
             if self._stop:
                 break
+            if t_up is not None and time.monotonic() - t_up > 10.0:
+                backoff = 1.0      # only a connection that held resets the back-off (see marketdata.HELD_S)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 30.0)
 

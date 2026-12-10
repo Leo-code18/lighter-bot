@@ -395,6 +395,7 @@ class HlExchange(Exchange):
     async def _ws_loop(self) -> None:
         backoff = 1.0
         while True:
+            t_up = None
             try:
                 async with websockets.connect(self.env.ws, max_size=None, ping_interval=None, proxy=None,
                                               user_agent_header=HEADERS["User-Agent"]) as ws:
@@ -402,7 +403,7 @@ class HlExchange(Exchange):
                         await ws.send(json.dumps({"method": "subscribe",
                                                   "subscription": {"type": t, "user": self.account}}))
                     self._ws_connected = True
-                    backoff = 1.0
+                    t_up = time.monotonic()
                     last_ping = time.monotonic()
                     while True:
                         try:
@@ -421,6 +422,8 @@ class HlExchange(Exchange):
             finally:
                 self._ws_connected = False
                 self._need_adopt = True                      # unhealthy until a fresh read is adopted
+            if t_up is not None and time.monotonic() - t_up > 10.0:
+                backoff = 1.0      # only a connection that held resets the back-off (see marketdata.HELD_S)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 30.0)
 
