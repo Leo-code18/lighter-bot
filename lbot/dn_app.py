@@ -23,7 +23,9 @@ One pair bot per mode per machine. A testnet/live pair bot also refuses to start
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import math
 import re
 import signal
 import time
@@ -39,7 +41,7 @@ from .hyperliquid import HlFeed, HlRest, get_hl_env, load_specs_hl
 from .journal import Journal
 from .marketdata import LighterFeed, Rest, load_specs
 from .orders import Fill, LiveOrder
-from .paper import PaperExchange
+from .paper import PaperExchange, parse_account
 from .ratelimit import SlidingWindow
 from .risk import DayStore, RiskManager
 from .strategies import dn_config as dncfg
@@ -136,6 +138,33 @@ RAW_KEY = re.compile(r"^(0x)?[0-9a-f]{64}$", re.I)
 PHRASE = re.compile(r"^([a-z]+\s+){11,}[a-z]+$")
 
 
+def paper_resume_check(path: Path, cfg: dict, now: float, fresh: bool = False) -> str | None:
+    """paper.resume: None when the paper run saved at `path` goes on, else the reason a fresh run starts. Read
+    here, before anything is built, so that a file which cannot be used is set aside whole and the controller
+    never restores half of it."""
+    if fresh:
+        return "a fresh run was asked for (--fresh)"
+    if not path.exists():
+        return "no saved run"
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        for name in (TX, HEDGE):
+            leg = d["paper"]["legs"][name]
+            parse_account(leg["account"])
+            if not math.isfinite(float(leg.get("funding_paid", 0.0))):
+                raise ValueError(name)
+        deadline = (d.get("run") or {}).get("deadline")
+        deadline = None if deadline is None else float(deadline)
+        key = d.get("run_key")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return "the saved run could not be read"
+    if key != dncfg.paper_run_key(cfg):
+        return "the config's markets, opening balances or exchanges changed"
+    if deadline is not None and now >= deadline:
+        return "the saved run's end time has passed"
+    return None
+
+
 def check_no_wallet_key(root: Path) -> None:
     """The bot must never sit next to a key that can move funds: refuse a .env with a wallet key or seed, by
     name, or by value (a raw 32-byte key or a 12+ word phrase under any name the bot does not use; audit 5, L4)."""
@@ -164,6 +193,9 @@ class DnApp:
         self.exit_code = 0
         self.engines: dict = {}                 # core Console compatibility (unused)
         self._stats_seen: dict[str, tuple[int, float]] = {}
+        self.hours: float | None = None         # `run --hours`
+        self.fresh = False                      # `run --fresh`: paper.resume starts a new run whatever is saved
+        self.fresh_why: str | None = None       # paper.resume: why this start did not continue a saved run
 
     # ------------------------------------------------------------------ build
     async def build(self) -> None:
@@ -262,11 +294,22 @@ class DnApp:
             tx_ex = await self._txflow_exchange(tx_env, tx_creds, tx_specs, tx_max)
             hl_ex = await self._hedge_exchange(h_creds, h_specs, h_max)
         acct = "paper" if mode == "paper" else tx_creds.account[-8:]
+        # paper positions start flat every run, so a paper run keeps no plan, day or tuning state between runs:
+        # unless paper.resume is on, when the simulated accounts are saved with the plan and a restart continues
+        keep = mode != "paper" or bool(cfg["paper"].get("resume"))
+        sdir = self.root / "state"
+        state = sdir / f"{self.channel}-{cfg['env']}-{acct}.json" if keep else None
+        tuning = sdir / f"{self.channel}-tuning-{acct}.json" if keep else None
+        day = sdir / f"{self.channel}-day-{cfg['env']}-{acct}.json" if keep else None
+        if mode == "paper" and keep:
+            self.fresh_why = paper_resume_check(state, cfg, time.time(), self.fresh)
+            if self.fresh_why is not None:               # a fresh run: nothing of the old one may leak into it
+                for p in (state, tuning, day):
+                    if p.exists():
+                        p.replace(p.with_name(p.name + ".prev"))
         tx_risk = LegRisk(dncfg.leg_risk_params(cfg, TX), cap, tx_specs, self.root, leg=TX, dn=cfg["dn"])
         hl_risk = LegRisk(dncfg.leg_risk_params(cfg, HEDGE), hl_cap, h_specs, self.root, leg=HEDGE, dn=cfg["dn"])
-        pair = RiskManager(dncfg.leg_risk_params(cfg), cap + hl_cap, tx_specs, self.root,
-                           day_store=DayStore(None if mode == "paper" else
-                                              self.root / "state" / f"{self.channel}-day-{cfg['env']}-{acct}.json"))
+        pair = RiskManager(dncfg.leg_risk_params(cfg), cap + hl_cap, tx_specs, self.root, day_store=DayStore(day))
         for ex, r in ((tx_ex, tx_risk), (hl_ex, hl_risk)):
             if mode != "paper" and not (hasattr(ex, "approver") and hasattr(ex, "halt_check")):
                 raise EnvError(f"{type(ex).__name__} has no approver/halt_check hooks: refusing to trade through it")
@@ -285,19 +328,35 @@ class DnApp:
                      venue=self.primary, limiter=self.tx_limiter)
         hl_leg = Leg(HEDGE, hl_ex, self.hl_feed, h_specs, hl_risk, paper=(mode == "paper"), mmr=h_mmr,
                      venue=self.venue, limiter=self.hl_limiter)
-        # paper positions start flat every run, so a paper run keeps no plan or tuning state between runs
-        state = None if mode == "paper" else self.root / "state" / f"{self.channel}-{cfg['env']}-{acct}.json"
-        tuning = None if mode == "paper" else self.root / "state" / f"{self.channel}-tuning-{acct}.json"
         h_acct = None if h_creds is None else (str(h_creds.account_index) if self.venue == "lighter"
                                                else h_creds.account)
-        self.ctl = PairController(cfg, mode, tx_leg, hl_leg, self.journal, pair, self.fb, state_path=state,
+        def controller() -> PairController:
+            return PairController(cfg, mode, tx_leg, hl_leg, self.journal, pair, self.fb, state_path=state,
                                   tuning_path=tuning, account=None if mode == "paper" else tx_creds.account,
                                   hedge_account=h_acct, volguard=self._volguard())
+
+        self.ctl = controller()
+        if mode == "paper" and keep and self.ctl.load_error:
+            # the saved run passed the check above and still did not load: never trade on half of it. Both paper
+            # accounts go back to their opening balances and the run starts fresh (testnet and live stay PAUSED on
+            # an unreadable state file, as before: there the venues hold the truth and a human looks first)
+            log.error("the saved paper run could not be loaded: it is set aside (.prev) and a fresh run starts")
+            for p in (state, tuning, day):
+                if p.exists():
+                    p.replace(p.with_name(p.name + ".prev"))
+            for leg, opening in ((tx_leg, cap), (hl_leg, hl_cap)):
+                leg.exchange.restore({"capital": opening, "pos": {}})
+                leg.funding_paid = 0.0
+            pair.paused = None
+            self.fresh_why = "the saved run could not be loaded"
+            self.ctl = controller()
+        run = self._paper_run(time.time())
         if mode != "paper":
             self.tx_feed.on_trades.append(self.ctl.on_tape)       # loop 3: a self-trade on the tape pauses the bot
             if self.venue == "lighter":
                 self.hl_feed.on_trades.append(self.ctl.on_tape_hedge)
-        self.journal.write("start", mode=mode, env=cfg["dn"].get("primary_env") or cfg["env"], primary=self.primary,
+        self.journal.write("start", **run,
+                           mode=mode, env=cfg["dn"].get("primary_env") or cfg["env"], primary=self.primary,
                            hedge_env=cfg["dn"]["hedge_env"], hedge_venue=self.venue,
                            same_book=dncfg.same_book(cfg), markets=cfg["markets"], capital_txflow=cap, capital_hedge=hl_cap,
                            leverage={"primary": dncfg.leverage(cfg, TX), "hedge": dncfg.leverage(cfg, HEDGE)},
@@ -307,6 +366,24 @@ class DnApp:
                            activity_weekly_usd=cfg["dn"]["activity"]["weekly_usd"], config=cfg.get("_path"),
                            tx_account=None if mode == "paper" else tx_creds.account,      # one-account check
                            hl_account=h_acct)
+
+    def _paper_run(self, now: float) -> dict:
+        """paper.resume: this run's start and end time, saved with the accounts. A run that continues keeps the
+        end time it was started with, whatever --hours says on this start; a fresh one ends --hours from now.
+        Returns what the journal's start record says about it (nothing without paper.resume)."""
+        c = self.ctl
+        if not c.paper_resume:
+            return {}
+        ri = dict(c.run_info) if c.resumed else {}
+        if not ri.get("started"):
+            ri = {"started": now, "deadline": now + self.hours * 3600.0 if self.hours else None, "hours": self.hours}
+        elif ri.get("deadline") is None and self.hours:      # it had no end time: this start gives it one
+            ri.update(deadline=now + self.hours * 3600.0, hours=self.hours)
+        c.run_info = ri
+        c.save_state()
+        return {"resumed": bool(c.resumed), "fresh_why": self.fresh_why, "run_started": ri["started"],
+                "run_deadline": ri["deadline"],
+                "down_s": round(now - float(c.resumed["saved_at"])) if c.resumed and c.resumed.get("saved_at") else None}
 
     def _volguard(self):
         """The shared volatility guard (lbot/volguard.py, the market maker's build): only its pre-event pair advice
@@ -500,7 +577,8 @@ class DnApp:
                     await hl_rest.__aexit__(None, None, None)
 
     # ------------------------------------------------------------------ run
-    async def run(self, hours: float | None = None) -> None:
+    async def run(self, hours: float | None = None, fresh: bool = False) -> None:
+        self.hours, self.fresh = hours, fresh
         await self.build()
         awake.hold()
         loop = asyncio.get_running_loop()
@@ -523,10 +601,13 @@ class DnApp:
         log.info("pair ready: %s on %s + %s (%s)%s", self.cfg["markets"],
                  self.cfg["dn"].get("primary_env") or self.cfg["env"], self.cfg["dn"]["hedge_env"], self.mode,
                  " [two accounts, one order book: cross-account guard on]" if dncfg.same_book(self.cfg) else "")
+        deadline = time.time() + hours * 3600 if hours else None
+        if self.ctl.paper_resume:
+            deadline = self.ctl.run_info.get("deadline")     # a run that continues keeps its own end time
+            self._say_paper_run(deadline)
         self.tasks.append(asyncio.create_task(self.ctl.run(), name="engine-dn"))
         self.tasks.append(asyncio.create_task(DnConsole(read_stdin=True).run(self), name="console"))
         self.tasks.append(asyncio.create_task(self._summary_loop(), name="summary"))
-        deadline = time.time() + hours * 3600 if hours else None
         try:
             while not self.stop_event.is_set():
                 await asyncio.sleep(0.5)
@@ -541,6 +622,20 @@ class DnApp:
                     break
         finally:
             await self.shutdown()
+
+    def _say_paper_run(self, deadline: float | None) -> None:
+        """paper.resume, once the books are in: say whether this start continues a saved run, and what came back."""
+        c, now = self.ctl, time.time()
+        end = "no end time" if deadline is None else f"ends {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(deadline))}"
+        if not c.resumed:
+            log.info("paper run: FRESH (%s), %s", self.fresh_why, end)
+            return
+        eq = {l.name: l.equity() for l in (c.tx, c.hl)}
+        down = now - float(c.resumed.get("saved_at") or now)
+        log.warning("paper run: CONTINUES after %.0f s down, %s; equity txflow %s hedge %s; positions %s", down, end,
+                    *(None if eq[n] is None else round(eq[n], 2) for n in (TX, HEDGE)), c.resumed["units"])
+        self.journal.write("resume", down_s=round(down), equity=eq, units=c.resumed["units"],
+                           run_started=c.run_info.get("started"), run_deadline=deadline)
 
     @staticmethod
     async def _lighter_funding_history(env_name: str, market_id: int, since: int, now: float, h: int) -> dict:

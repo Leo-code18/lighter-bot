@@ -29,6 +29,8 @@ def main() -> int:
     ap.add_argument("--mode", choices=["paper", "testnet", "live"], required=True)
     ap.add_argument("--hours", type=float, default=None)
     ap.add_argument("--config", default=None, help="config file (default config.dn.yaml)")
+    ap.add_argument("--fresh", action="store_true",
+                    help="paper.resume: the first start opens a new paper run even if a saved one could continue")
     a = ap.parse_args()
     mode = a.mode
     (ROOT / "logs").mkdir(exist_ok=True)
@@ -47,8 +49,8 @@ def main() -> int:
     cmd = [str(PY), "-m", "lbot.dn"] + (["--config", a.config] if a.config else []) + ["run", "--mode", mode]
     if mode == "live":
         cmd.append("--live")
-    if a.hours:
-        cmd += ["--hours", str(a.hours)]
+    deadline = time.time() + a.hours * 3600 if a.hours else None
+    first = True
     while True:
         if (ROOT / "STOP").exists():
             run_bot.note(channel, "STOP file present; not starting the bot")
@@ -57,11 +59,17 @@ def main() -> int:
             run_bot.note(channel, f"a {mode} pair bot is already running outside this supervisor; waiting")
             time.sleep(RESTART_S)
             continue
+        hrs = run_bot.hours_args(a.hours, deadline, first, time.time())
+        if hrs is None:
+            run_bot.note(channel, "the run's hours are up (they passed while the bot was down); supervisor exits")
+            return 0
+        # --fresh goes to the FIRST start only: a restart after a crash must continue the run it interrupted
+        run, first = cmd + hrs + (["--fresh"] if first and a.fresh else []), False
         with open(ROOT / "logs" / f"console-{channel}-out.txt", "ab") as out, \
                 open(ROOT / "logs" / f"console-{channel}-err.txt", "ab") as err:
-            p = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+            p = subprocess.Popen(run, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                  creationflags=CREATE_NO_WINDOW)
-            run_bot.note(channel, f"bot started, pid {p.pid}: {' '.join(cmd[1:])}")
+            run_bot.note(channel, f"bot started, pid {p.pid}: {' '.join(run[1:])}")
             code = run_bot.watch(channel, p)
         run_bot.note(channel, f"bot exited ({code})")
         if code == 0:

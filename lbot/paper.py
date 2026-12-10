@@ -17,6 +17,7 @@ Nothing is ever sent anywhere.
 from __future__ import annotations
 
 import logging
+import math
 import time
 from typing import Callable
 
@@ -24,9 +25,21 @@ from .exchange import Exchange, OpResult, SubmitReport
 from .marketdata import LighterFeed, Trade
 from .markets import MarketSpec
 from .orders import (Approved, Cancel, CancelAll, Fill, LiveOrder, Modify, Place)
-from .positions import PositionBook
+from .positions import Pos, PositionBook
 
 log = logging.getLogger("lbot.paper")
+
+
+def parse_account(d: dict) -> tuple[float, dict[str, Pos]]:
+    """(collateral, positions) of a PaperExchange.snapshot(), or KeyError / TypeError / ValueError when `d` is not
+    one. One reader for the check before a run continues and for the restore itself, so the two cannot disagree."""
+    capital = float(d["capital"])
+    pos = {str(s): Pos(**{k: (int(v) if k.startswith("n_") else float(v)) for k, v in dict(p).items()})
+           for s, p in dict(d["pos"]).items()}
+    if not math.isfinite(capital) or any(not math.isfinite(x) for p in pos.values()
+                                         for x in (p.size, p.avg_px, p.realized, p.fees, p.volume)):
+        raise ValueError("a paper account snapshot holds a value that is not a number")
+    return capital, pos
 
 
 class PaperExchange(Exchange):
@@ -122,6 +135,22 @@ class PaperExchange(Exchange):
 
     def equity(self) -> float | None:
         return self.capital + self.book.net_pnl(self.marks())
+
+    # ------------------------------------------------------------------ a run that continues (paper.resume)
+    def snapshot(self) -> dict:
+        """The simulated account as plain data: collateral and each market's position record. Resting orders are
+        left out on purpose: after a restart nothing rests, as after the start-up cancel on a real venue."""
+        return {"capital": self.capital,
+                "pos": {s: dict(p.__dict__) for s, p in self.book.pos.items() if p.n_fills or p.size}}
+
+    def restore(self, d: dict) -> None:
+        """Put a snapshot() back. Raises (KeyError, TypeError, ValueError) on anything that is not one, BEFORE it
+        changes the account, so a bad file leaves a fresh account and not half of an old one."""
+        capital, pos = parse_account(d)
+        self.capital = capital
+        self.book = PositionBook(pos)
+        self.orders.clear()
+        self._pending_mod.clear()
 
     def liq_distance_pct(self, sym: str) -> float | None:
         marks = self.marks()

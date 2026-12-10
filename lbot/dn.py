@@ -2,6 +2,8 @@
 
     python -m lbot.dn check                        validate config + gate, touch nothing
     python -m lbot.dn run --mode paper --hours 6   public data from both venues, simulated fills
+                                                   (config paper.resume: a restart continues the saved paper
+                                                   accounts until the run's end time; --fresh starts over)
     python -m lbot.dn run --mode testnet           test exchanges, test keys from .env
     python -m lbot.dn run --mode live --live       real money: refused unless config `live: true` AND
                                                    txflow.bot_permission_confirmed + permission_reference
@@ -32,6 +34,8 @@ def main(argv=None) -> int:
     r.add_argument("--mode", choices=core.MODES, default=None)
     r.add_argument("--live", action="store_true", help="key 2 of 2 for real-money trading")
     r.add_argument("--hours", type=float, default=None)
+    r.add_argument("--fresh", action="store_true",
+                   help="paper.resume: start a new paper run even if a saved one could continue")
     rep = sub.add_parser("report")
     rep.add_argument("folder", nargs="?", default="logs/dn-paper")
     sub.add_parser("check")
@@ -78,7 +82,7 @@ def main(argv=None) -> int:
     setup_logging(Path(cfg["_root"]), dncfg.channel(mode, cfg))
     app = DnApp(cfg, mode, bool(a.live))
     try:
-        asyncio.run(app.run(a.hours))
+        asyncio.run(app.run(a.hours, fresh=bool(a.fresh)))
     except (EnvError, core.ConfigError) as e:
         print(f"refusing to start: {core.scrub(str(e))}", file=sys.stderr)
         return 2

@@ -234,7 +234,13 @@ DN_DEFAULTS: dict = {
         "tuning": {"enabled": False, "min_samples": 30, "max_samples": 120, "min_improve_bps": 0.3,
                    "max_fill_wait_s": 900.0, "window_h": 72.0, "eval_s": 60.0},
     },
-    "paper": {"latency_hedge_ms": 300},   # Hyperliquid IOC round trip in paper (Lighter: from its env delays)
+    # latency_hedge_ms: Hyperliquid IOC round trip in paper (Lighter: from its env delays).
+    # resume: false = every paper start opens two new accounts at their opening balances (as it always did).
+    #   true = the two simulated accounts, the plan and the run's end time are saved in state/, and a restart goes
+    #   on from them: after a crash, after the computer slept or restarted, after a STOP. A saved run is dropped
+    #   for a fresh one when its end time has passed, when `run --fresh` asks for it, or when the markets, the
+    #   opening balances or the exchanges in the config changed. Paper only: live and testnet read the venues
+    "paper": {"latency_hedge_ms": 300, "resume": False},
     "supervisor": {"quiet_s": 300, "restart_s": 30},
 }
 
@@ -286,6 +292,16 @@ def boost_on(cfg: dict) -> bool:
     """The fixed-direction rule (dn.boost.directions non-empty): each market's direction is GIVEN, not chosen by
     the carry. Written for Lighter's hedge boost, whose table names the direction for each points week."""
     return bool((cfg["dn"].get("boost") or {}).get("directions"))
+
+
+def paper_run_key(cfg: dict) -> dict:
+    """paper.resume: what makes a saved paper run THIS config's run. A change to any of these (other markets,
+    other opening balances, other exchanges) starts a fresh run instead of continuing the saved one. Leverage,
+    direction and tuning may change in the middle of a run: the pair adapts to them as it would on a venue."""
+    d = cfg["dn"]
+    return {"markets": [str(m) for m in cfg["markets"]], "capital_usd": float(cfg["capital_usd"]),
+            "hedge_capital_usd": float(d["hedge_capital_usd"]), "env": cfg["env"],
+            "primary_env": d.get("primary_env"), "hedge_env": d["hedge_env"]}
 
 
 def primary_real_money(cfg: dict) -> bool:
@@ -491,6 +507,8 @@ def validate_dn(cfg: dict) -> None:
     if not (1 <= hlim["requests_per_min"] <= 60 and 0 <= hlim["reserve"] < hlim["requests_per_min"]
             and hlim["count"] in ("tx", "request")):
         raise core.ConfigError("dn.hedge_limits: requests_per_min 1..60, 0 <= reserve < it, count tx|request")
+    if not isinstance((cfg.get("paper") or {}).get("resume", False), bool):
+        raise core.ConfigError("paper.resume must be true or false")
 
 
 def check_venue_leverage(cfg: dict, leg: str, max_by_market: dict[str, float]) -> None:

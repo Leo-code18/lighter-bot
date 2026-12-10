@@ -69,6 +69,18 @@ def watch(mode: str, p: subprocess.Popen) -> int | str:
             return "killed (quiet log)"
 
 
+def hours_args(hours: float | None, deadline: float | None, first: bool, now: float) -> list[str] | None:
+    """`--hours` for this start of the bot: the full length on the first start, what is left of it on a restart.
+    A restart used to get the full length again, so a run that crashed once outlived the end it was given.
+    None: the hours are up (they passed while the bot was down), so there is nothing left to start."""
+    if not hours:
+        return []
+    if first or deadline is None:
+        return ["--hours", str(hours)]
+    left = (deadline - now) / 3600.0
+    return None if left <= 0 else ["--hours", f"{left:.4f}"]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["paper", "testnet", "live"], required=True)
@@ -93,8 +105,8 @@ def main() -> int:
     cmd = [str(PY), "-m", "lbot"] + (["--config", a.config] if a.config else []) + ["run", "--mode", mode]
     if mode == "live":
         cmd.append("--live")
-    if a.hours:
-        cmd += ["--hours", str(a.hours)]
+    deadline = time.time() + a.hours * 3600 if a.hours else None
+    first = True
     while True:
         if (ROOT / "STOP").exists():
             note(mode, "STOP file present; not starting the bot")
@@ -103,11 +115,16 @@ def main() -> int:
             note(mode, f"a {mode} bot is already running outside this supervisor; waiting")
             time.sleep(RESTART_S)
             continue
+        hrs = hours_args(a.hours, deadline, first, time.time())
+        if hrs is None:
+            note(mode, "the run's hours are up (they passed while the bot was down); supervisor exits")
+            return 0
+        run, first = cmd + hrs, False
         with open(ROOT / "logs" / f"console-{channel}-out.txt", "ab") as out, \
                 open(ROOT / "logs" / f"console-{channel}-err.txt", "ab") as err:
-            p = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+            p = subprocess.Popen(run, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                  creationflags=CREATE_NO_WINDOW)
-            note(mode, f"bot started, pid {p.pid}: {' '.join(cmd[1:])}")
+            note(mode, f"bot started, pid {p.pid}: {' '.join(run[1:])}")
             code = watch(mode, p)
         note(mode, f"bot exited ({code})")
         if code == 0:

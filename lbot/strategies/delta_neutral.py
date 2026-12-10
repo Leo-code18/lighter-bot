@@ -56,7 +56,8 @@ from ..journal import Journal
 from ..markets import MarketSpec
 from ..orders import Cancel, CancelAll, Fill, LiveOrder, Modify, Op, Place, Veto
 from ..risk import RiskManager
-from .dn_config import hedge_fees, leg_risk_params, leverage, pair_notional, same_book, turnover
+from .dn_config import (hedge_fees, leg_risk_params, leverage, pair_notional, paper_run_key, same_book,
+                        turnover)
 from .dn_risk import LegRisk
 from .dn_tuning import Sample, Tuner
 
@@ -794,6 +795,15 @@ class PairController:
         self._was_loss_halted = False
         self.wake = asyncio.Event()
         self.state_path = state_path
+        # paper.resume: the two simulated accounts and the run's clock are part of the saved state, so a paper run
+        # goes on after a restart instead of starting again from its opening balances
+        self.paper_resume = mode == "paper" and bool((cfg.get("paper") or {}).get("resume")) and state_path is not None
+        self.run_info: dict = {}                         # {"started", "deadline", "hours"} of this run (dn_app)
+        self.resumed: dict | None = None                 # what _load_state put back, for the start record
+        self._paper_dirty = False                        # an account changed since the last save
+        self._paper_saved = 0.0
+        self._frozen_until = -1e18                       # heartbeats: grace after the whole process stood still
+        self.load_error = False                          # the state file was there and could not be loaded
         self.errors = 0
         self.fatal: str | None = None
         self._stop_req = False
@@ -812,6 +822,12 @@ class PairController:
             return
         try:
             d = json.loads(self.state_path.read_text(encoding="utf-8"))
+            if self.paper_resume and d.get("paper"):     # first: it raises before it changes anything
+                self._restore_paper(d["paper"])
+                self.run_info = dict(d.get("run") or {})
+                self.resumed = {"saved_at": d.get("saved_at"),
+                                "units": {l.name: {s: l.exchange.pos_units(s) for s in self.markets}
+                                          for l in (self.tx, self.hl)}}
             for s, p in (d.get("plans") or {}).items():
                 if s in self.plans:
                     self.plans[s] = MarketPlan(int(p["dir"]), float(p["usd"]), float(p["units"]), float(p["changed_at"]))
@@ -849,6 +865,29 @@ class PairController:
         except (OSError, ValueError, KeyError, TypeError, IndexError):
             log.exception("dn state file unreadable: starting from the venues' positions, PAUSED")
             self.pair_risk.paused = "dn state file unreadable: check positions, then `resume`"
+            self.load_error = True                       # paper.resume: dn_app starts a fresh run instead
+
+    def _restore_paper(self, p: dict) -> None:
+        """paper.resume: both simulated accounts come back as save_state() left them, or neither does."""
+        from ..paper import PaperExchange
+        legs = [(leg, p["legs"][leg.name]) for leg in (self.tx, self.hl)]
+        if not all(leg.paper and isinstance(leg.exchange, PaperExchange) for leg, _ in legs):
+            raise TypeError("paper.resume needs two paper exchanges")
+        transit = [(float(at), str(name), float(usd)) for at, name, usd in p.get("transit") or []]
+        paid = [float(d.get("funding_paid", 0.0)) for _, d in legs]
+        if any(name not in (TX, HEDGE) for _, name, _ in transit) or not all(math.isfinite(x) for x in paid):
+            raise ValueError("the saved paper accounts are not readable")
+        keep = [(leg.exchange.capital, leg.exchange.book) for leg, _ in legs]
+        try:
+            for leg, d in legs:
+                leg.exchange.restore(d["account"])
+        except Exception:
+            for (leg, _), (cap, book) in zip(legs, keep):
+                leg.exchange.capital, leg.exchange.book = cap, book
+            raise
+        for (leg, _), x in zip(legs, paid):
+            leg.funding_paid = x
+        self._paper_transit = transit
 
     def save_state(self) -> None:
         if not self.state_path:
@@ -856,17 +895,25 @@ class PairController:
         try:
             self.state_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.state_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"plans": {s: p.__dict__ for s, p in self.plans.items()},
-                                       "last_rebalance": self.last_rebalance, "cooldown_until": self.cooldown_until,
-                                       "exit_all": self.exit_all, "disabled": sorted(self.disabled),
-                                       "paused": self.pair_risk.paused, "flatten": self.pair_risk.flatten,
-                                       "down_since": {l.name: l.down_since for l in (self.tx, self.hl)},
-                                       "hold_only": self.hold_only, "taker_day": self.taker_day,
-                                       "activity_at": self.activity_at, "funding": self.fb.dump(),
-                                       "act_last": self._act_last, "why": self.why,
-                                       "below_since": self._below_since, "shortfall": self._shortfall,
-                                       "ledger": self.ledger.as_dict()}),
-                           encoding="utf-8")
+            state = {"plans": {s: p.__dict__ for s, p in self.plans.items()},
+                     "last_rebalance": self.last_rebalance, "cooldown_until": self.cooldown_until,
+                     "exit_all": self.exit_all, "disabled": sorted(self.disabled),
+                     "paused": self.pair_risk.paused, "flatten": self.pair_risk.flatten,
+                     "down_since": {l.name: l.down_since for l in (self.tx, self.hl)},
+                     "hold_only": self.hold_only, "taker_day": self.taker_day,
+                     "activity_at": self.activity_at, "funding": self.fb.dump(),
+                     "act_last": self._act_last, "why": self.why,
+                     "below_since": self._below_since, "shortfall": self._shortfall,
+                     "ledger": self.ledger.as_dict()}
+            if self.paper_resume:
+                state["paper"] = {"legs": {l.name: {"account": l.exchange.snapshot(), "funding_paid": l.funding_paid}
+                                           for l in (self.tx, self.hl)},
+                                  "transit": [list(x) for x in self._paper_transit]}
+                state["run"] = self.run_info
+                state["run_key"] = paper_run_key(self.cfg)
+                state["saved_at"] = self.clock()
+                self._paper_dirty, self._paper_saved = False, self.clock()
+            tmp.write_text(json.dumps(state), encoding="utf-8")
             for i in range(3):                           # Windows: a reader can hold the file for a moment
                 try:
                     tmp.replace(self.state_path)
@@ -1233,6 +1280,7 @@ class PairController:
         self.journal.write("fill", leg=leg.name, sym=f.symbol, side="sell" if f.is_ask else "buy", px=f.price,
                            sz=f.size, fee=round(f.fee_usd, 6), maker=f.maker, cid=f.cid,
                            pos=leg.exchange.pos_units(f.symbol))
+        self._paper_dirty = True                         # paper.resume: tick() saves the accounts within seconds
         self.wake.set()
 
     def _add_piece(self, sym: str, p: TxPiece) -> None:
@@ -1580,11 +1628,25 @@ class PairController:
             stop = True
         if stop or self.stopped:
             return False                                 # the safety loop owns STOP
+        prev_beat = self.beat["main"]
         self.beat["main"] = self.mono()
         lag = self.beat["main"] - self.beat["safety"]
         if lag > 3.0:
+            # PAPER: this loop was silent for as long as the safety loop, so the whole process stood still: the
+            # computer slept (a closed lid; on Windows the monotonic clock counts the sleep). That is no stuck
+            # safety loop, and a restart would be worse than none: paper accounts live in this process (8 Dec: two
+            # lid closes, two restarts, each from the opening balances). The safety loop gets 10 s to tick again;
+            # until it does nothing is placed, and if it does not the stall rule below still stops the bot.
+            # Testnet and live keep the restart: there it re-reads the venues, which is what a real account needs
+            frozen = self.beat["main"] - prev_beat
+            if self.mode == "paper" and frozen > 60.0 and lag - frozen < 3.0:
+                self._frozen_until = self.beat["main"] + 10.0
+                log.warning("the process stood still for %.0f s (the computer slept?): the paper run goes on", frozen)
+                self.journal.write("frozen", s=round(frozen))
+                # what still rests was priced before the sleep: take it off before the books come back
+                return not await self._stage("frozen-cancel", self.cancel_all, "the process stood still")
             # the safety loop (hedges, STOP) is stuck: place nothing; after 60 s stop for a restart (audit-2 N6)
-            if lag > 60.0 and not self._stop_req:
+            if lag > 60.0 and not self._stop_req and self.beat["main"] >= self._frozen_until:
                 self.fatal = f"safety loop silent {lag:.0f} s"
                 log.critical("FATAL: %s: stopping so the supervisor restarts the bot", self.fatal)
                 self.request_stop()
@@ -1613,6 +1675,8 @@ class PairController:
             self._last_ledger_write = now
             self.journal.write("ledger", **self.ledger.as_dict())
             self.save_state()                            # the epoch ledger survives restarts (N9)
+        elif self.paper_resume and self._paper_dirty and now - self._paper_saved >= 2.0:
+            self.save_state()                            # a fill or a funding payment: at most 2 s can be lost
         self._last_tick = now
         return not ok
 
@@ -1893,6 +1957,7 @@ class PairController:
                 pay = -u * mid * r / 100.0
                 if leg.paper:
                     leg.funding_paid += pay
+                    self._paper_dirty = True
                 if leg is self.tx:
                     self.ledger.funding_tx += pay
                 else:
@@ -2581,6 +2646,7 @@ class PairController:
                     after[HEDGE])
         self.journal.write("paper_transfer", usd=usd, minutes=minutes, equity_before=before, equity_after=after,
                            **{"from": frm, "to": dest})
+        self._paper_dirty = True
         left = f"equity ${before[src.name]:,.2f} -> ${after[src.name]:,.2f}"
         if minutes > 0:
             return (f"paper: ${usd:,.2f} left {frm} ({left}) and reaches {dest} in {minutes:g} min. Until then the "
@@ -2601,6 +2667,7 @@ class PairController:
                         usd, self.leg_label(leg), leg.equity(), usd)
             self.journal.write("paper_transfer_arrived", usd=usd, to=self.leg_label(leg),
                                equity={l.name: l.equity() for l in (self.tx, self.hl)})
+            self._paper_dirty = True
 
     def _activity(self, now: float) -> None:
         """WEEKLY GENUINE-ACTIVITY FLOOR (dn.activity, off at weekly_usd 0). Paces TxFlow volume evenly over the

@@ -124,6 +124,8 @@ adverse move: reduce-only IOC on the naked leg (net of a younger hedge IOC in fl
 | Venue outage or stale data | Feed silent 5 s or account data 90 s old: that venue is down. No TxFlow orders while the hedge venue is down. One venue down 60 min: flatten the reachable leg and pause (`dn.outage.flatten_after_min`; 0 = never) |
 | Pair loss | Combined equity of both legs down $10 since 00:00 UTC: cancel, flatten pairwise, stay flat until `resume` |
 | STOP | Cancels every resting order on both venues, flattens nothing, says what stays open, and stays paused until `resume`, also across a restart (audit 4, L4) |
+| The computer sleeps (lid closed) | Testnet and live: on waking, the watchdog sees the safety loop silent and stops the bot, and the supervisor restarts it, so it re-reads the venues. Paper: both loops were silent for the same time, so the process stood still; the bot cancels what rests, writes a `frozen` journal record and carries on (11 Dec) |
+| A paper run is restarted | Default: two new accounts at their opening balances. With `paper.resume: true` the simulated accounts, the plan, the day's loss baseline and the run's end time are saved in `state/` and a restart continues from them, until the end time; `run --fresh` starts over. A restart from the supervisor gets the hours that are left |
 | Keys leak into logs | Keys read from `.env` only; registered with the log/journal filter; static tests |
 
 ## 7. Who does what
