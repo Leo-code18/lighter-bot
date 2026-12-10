@@ -68,6 +68,13 @@ def main(argv=None) -> int:
             side = {1: "LONG primary / short hedge", -1: "SHORT primary / long hedge", 0: "not held"}
             print("fixed directions (dn.boost): " + ", ".join(f"{s} {side[v]}" for s, v in d["boost"]["directions"].items())
                   + f"; entered at a carry of {d['boost']['min_carry_pct_h']:+.5f} %/h or better")
+            auto = dncfg.boost_auto(cfg)
+            if auto:
+                print(f"hourly rule (dn.boost.auto): those are where each market STARTS. Each then follows the settled "
+                      f"funding gap of the last {auto[0]} h and turns when the other direction leads by more than "
+                      f"{auto[1]} h")
+        if d["funding"].get("settled"):
+            print("funding is booked at what the two exchanges settled (dn.funding.settled), read after each hour")
         print(f"mode={mode} env={d.get('primary_env') or cfg['env']} hedge_env={d['hedge_env']} ({dncfg.hedge_venue(cfg)}) "
               f"live_key1={cfg['live']} permission={cfg['txflow']['bot_permission_confirmed']} "
               f"markets={cfg['markets']} collateral txflow={cfg['capital_usd']} hedge={d['hedge_capital_usd']} "

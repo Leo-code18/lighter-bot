@@ -56,8 +56,9 @@ from ..journal import Journal
 from ..markets import MarketSpec
 from ..orders import Cancel, CancelAll, Fill, LiveOrder, Modify, Op, Place, Veto
 from ..risk import RiskManager
-from .dn_config import (hedge_fees, leg_risk_params, leverage, pair_notional, paper_run_key, same_book,
-                        turnover)
+from . import dn_gap
+from .dn_config import (boost_auto, hedge_fees, leg_risk_params, leverage, pair_notional, paper_run_key, same_book,
+                        settled_feed, turnover)
 from .dn_risk import LegRisk
 from .dn_tuning import Sample, Tuner
 
@@ -73,6 +74,8 @@ HARD_BLOCKERS = {"txflow-down", "hedge-down", "legging-cooldown", "exiting", "ho
 # its leverage, its liquidation distance). The excess on the other leg is then cut at once, not after
 # legging.max_s.
 HEDGE_CANNOT = ("hedge-max-inventory", "hedge:leverage", "hedge:liq-distance", "hedge:no-equity")
+SETTLED_KEEP_H = 24 * 45        # settled funding kept per market and exchange (the longest window is 720 h)
+FUNDING_BACK_H = 240            # hours a paper bot was not running that are still booked afterwards
 
 
 def now_busy(ctl, sym: str) -> bool:
@@ -341,6 +344,11 @@ class Planner:
         self.boost_on = bool(b.get("directions"))
         self.boost: dict[str, int] = {s: int(v) for s, v in (b.get("directions") or {}).items()}
         self.boost_min = float(b.get("min_carry_pct_h") or 0.0)
+        # The hourly rule (dn.boost.auto) turns a direction round by itself. sym -> when it was left for that: the
+        # way back in is the other half of that one decision, so it does not wait for carry.reentry_cooldown_h
+        # (the rule's own lead is what keeps it from turning back and forth)
+        self.auto = boost_auto(cfg) is not None
+        self.turned: dict[str, float] = {}
 
     def net_rate(self, carry_dir: float) -> float:
         """%/h left after amortising a full round trip (enter + exit, both legs) over the holding horizon."""
@@ -355,8 +363,21 @@ class Planner:
         than leaving, and the gap between the two levels keeps a carry near the bar from churning the position."""
         return min(self.boost_min, 0.0) + self.exit_threshold()
 
+    def _boost_level(self, sym: str, cur: MarketPlan, fb: FundingBook, now: float,
+                     below_since: float | None, shortfall: float) -> tuple[int, str]:
+        """A held given direction is left once holding has cost more than leaving for carry.flip_confirm_h."""
+        fast = fb.carry_exit(sym)
+        if below_since is not None and fast is not None and fast * cur.dir < self.boost_exit_level():
+            budget = self.carry_p.get("exit_shortfall_pct")
+            if now - below_since < self.carry_p["flip_confirm_h"] * 3600 and (budget is None
+                                                                               or shortfall < float(budget)):
+                return cur.dir, "below-unconfirmed"
+            past_hold = now - cur.changed_at >= self.turn["min_hold_h"] * 3600
+            return (0, "exit") if past_hold else (cur.dir, "exit-min-hold")
+        return cur.dir, "hold"
+
     def _decide_boost(self, sym: str, cur: MarketPlan, fb: FundingBook, now: float,
-                      below_since: float | None, shortfall: float) -> tuple[int, str]:
+                      below_since: float | None, shortfall: float, hold_only: bool = False) -> tuple[int, str]:
         """The fixed-direction rule: enter the given direction when its carry is affordable, hold it, and leave
         only when the given direction changed or holding has cost more than leaving for carry.flip_confirm_h."""
         want = self.boost.get(sym, 0)
@@ -368,25 +389,25 @@ class Planner:
                 return 0, "no-carry"
             if c * want < self.boost_min:
                 return 0, "carry-below-min"
-            if cur.changed_at and now - cur.changed_at < self.carry_p.get("reentry_cooldown_h", 0.0) * 3600:
+            if cur.changed_at and now - cur.changed_at < self.carry_p.get("reentry_cooldown_h", 0.0) * 3600 \
+                    and self.turned.get(sym) != cur.changed_at:
                 return 0, "reentry-cooldown"
             return want, "enter"
-        past_hold = now - cur.changed_at >= self.turn["min_hold_h"] * 3600
-        if want != cur.dir:                              # the table flipped this market, or dropped it
+        if want != cur.dir:                              # the direction turned round, or the market was dropped
+            if want and hold_only and self.auto:
+                # turned round while no entry is allowed (the cost budget is spent): leaving now would end the
+                # position, and its points, with no way back in. It stays, in the direction that is not boosted,
+                # unless holding it costs more than leaving
+                d, why = self._boost_level(sym, cur, fb, now, below_since, shortfall)
+                return d, "turn-waits-hold-only" if why == "hold" else why
+            past_hold = now - cur.changed_at >= self.turn["min_hold_h"] * 3600
             return (0, "exit") if past_hold else (cur.dir, "exit-min-hold")
-        fast = fb.carry_exit(sym)
-        if below_since is not None and fast is not None and fast * cur.dir < self.boost_exit_level():
-            budget = self.carry_p.get("exit_shortfall_pct")
-            if now - below_since < self.carry_p["flip_confirm_h"] * 3600 and (budget is None
-                                                                               or shortfall < float(budget)):
-                return cur.dir, "below-unconfirmed"
-            return (0, "exit") if past_hold else (cur.dir, "exit-min-hold")
-        return cur.dir, "hold"
+        return self._boost_level(sym, cur, fb, now, below_since, shortfall)
 
     def decide(self, sym: str, cur: MarketPlan, fb: FundingBook, now: float,
-               below_since: float | None = None, shortfall: float = 0.0) -> tuple[int, str]:
+               below_since: float | None = None, shortfall: float = 0.0, hold_only: bool = False) -> tuple[int, str]:
         if self.boost_on:
-            return self._decide_boost(sym, cur, fb, now, below_since, shortfall)
+            return self._decide_boost(sym, cur, fb, now, below_since, shortfall, hold_only)
         c = fb.carry(sym)
         if c is None:
             return cur.dir, "no-carry"
@@ -459,7 +480,8 @@ class Planner:
         reasons: list[str] = []
         dirs, why = {}, {}
         for s in self.markets:
-            dirs[s], why[s] = self.decide(s, plans[s], fb, now, (below_since or {}).get(s), (shortfall or {}).get(s, 0.0))
+            dirs[s], why[s] = self.decide(s, plans[s], fb, now, (below_since or {}).get(s), (shortfall or {}).get(s, 0.0),
+                                          hold_only=hold_only)
             if hold_only and why[s] == "enter":
                 dirs[s], why[s] = 0, "hold-only"
         w = self.weights(dirs, fb, cost_adj)
@@ -481,6 +503,8 @@ class Planner:
                 out[s] = MarketPlan(0, 0.0, 0.0, now)
                 c = fb.carry(s)
                 flip = self.boost_on and self.boost.get(s, 0) != p.dir
+                if flip and self.boost.get(s, 0) and self.auto:
+                    self.turned[s] = now                 # back in, the other way round, with no cooldown
                 reasons.append(f"{s}:exit (carry {'n/a' if c is None else f'{c:+.5f}'}%/h"
                                f"{'; the given direction changed' if flip else ''})")
                 continue
@@ -488,6 +512,7 @@ class Planner:
                 want = min(total_usd * w[s], max(total_usd - held, 0.0), cap_usd.get(s, math.inf))
                 if want >= self.alloc["rebalance_min_usd"]:
                     out[s] = MarketPlan(dirs[s], want, dirs[s] * want / mid, now)
+                    self.turned.pop(s, None)
                     held += want
                     reasons.append(f"{s}:enter->{'L' if dirs[s] > 0 else 'S'}${want:.0f}")
                 continue
@@ -684,6 +709,16 @@ class Ledger:
     activity_trades: int = 0           # plan changes made by the activity floor
     start_equity: float | None = None  # pair equity when the epoch began (transfers adjust it via `rebase`)
     pnl_usd: float = 0.0               # pair equity now - start_equity: the scorecard's net P&L
+    # Lighter's hourly Hedge boost (dn_gap.py), counted per market and settled hour from what the pair held when
+    # the hour ended. An hour whose settled funding never arrived is in none of them
+    boosted_h: float = 0.0             # held in the direction that closed the funding gap
+    wrong_h: float = 0.0               # held in the other direction
+    nogap_h: float = 0.0               # held while both exchanges settled the same funding: no direction closes it
+    flat_h: float = 0.0                # nothing held
+    boosted_usd_h: float = 0.0         # primary notional x boosted hours
+    held_usd_h: float = 0.0            # primary notional x hours held (boosted, wrong and no gap)
+    underhedged_h: float = 0.0         # held hours with a hedge SMALLER than the position (the full boost needs
+                                       # "the same size or larger")
     days_traded: set = field(default_factory=set)
 
     def as_dict(self) -> dict:
@@ -693,6 +728,8 @@ class Ledger:
         d["avg_hl_oi_usd"] = round(self.hl_oi_usd_h / self.hours, 2) if self.hours else 0.0
         d["cost_usd"] = round(self.tx_fees + self.hl_fees + self.legging_cost - self.funding_tx - self.funding_hl, 4)
         d["funding_usd"] = round(self.funding_tx + self.funding_hl, 4)
+        scored = self.boosted_h + self.wrong_h + self.nogap_h + self.flat_h
+        d["boosted_share"] = round(self.boosted_h / scored, 4) if scored else None
         return d
 
 
@@ -795,6 +832,20 @@ class PairController:
         self._last_status = 0.0
         self._last_ledger_write = 0.0
         self._funding_hour: int | None = None
+        # Two Lighter exchanges: what both SETTLED for each hour (dn_app reads it a little after the hour). The
+        # pair books its funding at it, counts its hours against Lighter's hourly Hedge boost, and with
+        # dn.boost.auto takes its directions from it (dn_gap.py)
+        self.fund_settled = bool(self.d["funding"].get("settled"))
+        self.gap_auto = boost_auto(cfg)                  # (window_h, lead), or None: the directions stay as given
+        self.settle_on = settled_feed(cfg)
+        self.settled: dict[tuple[str, str], dict[int, tuple[float, float]]] = {}   # (venue, sym) -> hour (epoch
+        #                                                  s) -> (percent per hour, USD per unit), + = longs paid
+        self._gap_new: set[str] = set()                  # markets with settled hours not looked at yet
+        self.gap_hour: dict[str, int] = {}               # sym -> the last settled hour its direction is based on
+        self.gap_lead: dict[str, int] = {}               # sym -> hours of the window with the primary's funding
+        #                                                  higher, minus hours with it lower
+        self.boost_manual: set[str] = set()              # markets whose direction the console set: left alone
+        self._fund_pending: dict[int, dict] = {}         # change of hour (epoch s) -> what each leg held then
         self._vetoes: dict[str, float] = {}
         self._refused: dict[tuple, tuple[str, float]] = {}    # (leg, sym, tag) -> the gate's last veto (reason, at)
         self.hedge_refused: dict[str, tuple[str, float]] = {}   # sym -> (why the gate will not hedge this net, at)
@@ -835,6 +886,8 @@ class PairController:
                 self.resumed = {"saved_at": d.get("saved_at"),
                                 "units": {l.name: {s: l.exchange.pos_units(s) for s in self.markets}
                                           for l in (self.tx, self.hl)}}
+                self._restore_funding(d)
+            self._restore_boost(d.get("boost"))
             for s, p in (d.get("plans") or {}).items():
                 if s in self.plans:
                     self.plans[s] = MarketPlan(int(p["dir"]), float(p["usd"]), float(p["units"]), float(p["changed_at"]))
@@ -874,6 +927,44 @@ class PairController:
             self.pair_risk.paused = "dn state file unreadable: check positions, then `resume`"
             self.load_error = True                       # paper.resume: dn_app starts a fresh run instead
 
+    def _restore_funding(self, d: dict) -> None:
+        """paper.resume: the hours that pass while a paper bot is down are booked once it is back (its accounts
+        stood still meanwhile), and an hour noted but not yet settled keeps the positions noted with it. Anything
+        unreadable here is dropped: it must never cost the saved run."""
+        if not self.settle_on or d.get("funding_hour") is None:
+            return
+        try:
+            hour = int(d["funding_hour"])
+            pending = {}
+            for k, v in (d.get("fund_pending") or {}).items():
+                m = {s: {"u": [float(x) for x in e["u"]], "mid": list(e["mid"]), "r": list(e["r"])}
+                     for s, e in v["m"].items() if s in self.plans}
+                if m:
+                    pending[int(k)] = {"at": self.clock(), "m": m}      # the wait for its record starts again
+        except (KeyError, TypeError, ValueError):
+            log.warning("the saved funding hours are unreadable: funding is booked from this hour on")
+            return
+        self._funding_hour, self._fund_pending = hour, pending
+
+    def _restore_boost(self, bs: dict | None) -> None:
+        """dn.boost.auto: the hourly rule goes on from the direction it had, and from the hour it had seen."""
+        if self.gap_auto is None or not isinstance(bs, dict):
+            return
+        try:
+            dirs = {s: int(v) for s, v in (bs.get("dirs") or {}).items() if s in self.planner.boost}
+            hours = {s: int(h) for s, h in (bs.get("hour") or {}).items() if s in dirs}
+            leads = {s: int(v) for s, v in (bs.get("lead") or {}).items() if s in hours}
+            manual = {str(s) for s in (bs.get("manual") or []) if s in dirs}
+        except (TypeError, ValueError):
+            return
+        for s, v in dirs.items():
+            if v in (1, -1, 0) and (s in hours or s in manual):   # a direction with no settled hour behind it
+                self.planner.boost[s] = v                         # and not set on the console is the config's
+        self.gap_hour, self.gap_lead, self.boost_manual = hours, leads, {s for s in manual if dirs[s] in (1, -1, 0)}
+        for s in sorted(self.boost_manual):
+            log.warning("direction of %s was set on the console and stays as set; `boost %s auto` hands it back to "
+                        "the hourly rule", s, s)
+
     def _restore_paper(self, p: dict) -> None:
         """paper.resume: both simulated accounts come back as save_state() left them, or neither does."""
         from ..paper import PaperExchange
@@ -912,6 +1003,12 @@ class PairController:
                      "act_last": self._act_last, "why": self.why,
                      "below_since": self._below_since, "shortfall": self._shortfall,
                      "ledger": self.ledger.as_dict()}
+            if self.gap_auto is not None:
+                state["boost"] = {"dirs": dict(self.planner.boost), "hour": self.gap_hour, "lead": self.gap_lead,
+                                  "manual": sorted(self.boost_manual)}
+            if self.settle_on:
+                state["funding_hour"] = self._funding_hour
+                state["fund_pending"] = {str(k): v for k, v in self._fund_pending.items()}
             if self.paper_resume:
                 state["paper"] = {"legs": {l.name: {"account": l.exchange.snapshot(), "funding_paid": l.funding_paid}
                                            for l in (self.tx, self.hl)},
@@ -1668,6 +1765,7 @@ class PairController:
         ok &= await self._stage("guards", self._guards, now)
         ok &= await self._stage("budget", self._budget, now)
         ok &= await self._stage("activity", self._activity, now)
+        ok &= await self._stage("settle", self._settle, now)   # before the plan: it trades the direction of this hour
         ok &= await self._stage("trade", self._trade, now)
         ok &= await self._stage("tuning", self._tune, now)
         ok &= await self._stage("accrue", self._accrue, now)
@@ -1946,8 +2044,171 @@ class PairController:
         if self._funding_hour is None:
             self._funding_hour = hour
         elif hour > self._funding_hour:
-            self._funding_hour = hour
-            self._book_funding()
+            first, self._funding_hour = self._funding_hour + 1, hour
+            if self.settle_on:
+                self._funding_due(first, hour, now)
+            if not self.fund_settled:
+                self._book_funding()
+
+    # ------------------------------------------------------------------ settled funding and the hourly rule
+    def note_settled(self, venue: str, sym: str, rows: dict[int, tuple[float, float]]) -> None:
+        """dn_app: settled funding of one market on one exchange, {hour it was paid (epoch s): (percent per hour,
+        USD per unit of position)}, both + when longs paid. The next tick books it, scores the hour and looks at
+        the direction."""
+        if sym not in self.plans or not rows:
+            return
+        book = self.settled.setdefault((venue, sym), {})
+        new = {int(h): (float(r), float(v)) for h, (r, v) in rows.items() if int(h) not in book}
+        if not new:
+            return
+        book.update(new)
+        for h in sorted(book)[:-SETTLED_KEEP_H]:
+            del book[h]
+        self._gap_new.add(sym)
+
+    def _funding_due(self, first: int, last: int, now: float) -> None:
+        """A change of hour: note what each leg holds, to be booked and scored once both exchanges' settled
+        funding for that hour is in. After the computer slept or a paper bot was down there are several at once:
+        a paper account's positions stood still meanwhile, so each gets them (testnet and live: the last only)."""
+        stale = float(self.d["funding"]["stale_s"])
+        if self.mode != "paper":
+            first = last
+        for h in range(max(first, last - FUNDING_BACK_H + 1), last + 1):
+            late = h < last or now - h * 3600.0 > 120.0   # passed while nothing ran: today's prices are not its
+            m = {}
+            for s in self.markets:
+                u = [self.tx.exchange.pos_units(s), self.hl.exchange.pos_units(s)]
+                if not any(u) and self.planner.boost_on and s not in self.planner.boost:
+                    continue                             # nothing to book, and not a market the rule runs
+                mids, rates = [None, None], [None, None]
+                if not late:
+                    for i, (leg, venue) in enumerate(((self.tx, TX), (self.hl, HEDGE))):
+                        mids[i] = leg.mid(s)
+                        r = self.fb.get(venue, s)
+                        if r is not None and self.clock() - self.fb.rate[(venue, s)][1] <= stale:
+                            rates[i] = r
+                m[s] = {"u": u, "mid": mids, "r": rates}
+            if m:
+                self._fund_pending[h * 3600] = {"at": now, "m": m}
+        self._paper_dirty = True
+
+    def _settle(self, now: float) -> None:
+        """Hours whose settled funding is in (or will not come: funding.settle_wait_s): book them, score them
+        against the hourly rule, and let the direction follow."""
+        if not self.settle_on:
+            return
+        wait = float(self.d["funding"]["settle_wait_s"])
+        for ts in sorted(self._fund_pending):
+            p = self._fund_pending[ts]
+            for s in list(p["m"]):
+                a = (self.settled.get((TX, s)) or {}).get(ts)
+                b = (self.settled.get((HEDGE, s)) or {}).get(ts)
+                if (a is None or b is None) and now - p["at"] < wait:
+                    continue
+                m = p["m"].pop(s)
+                if self.fund_settled:
+                    for i, (leg, row) in enumerate(((self.tx, a), (self.hl, b))):
+                        self._book_leg(ts, s, leg, m["u"][i], m["mid"][i], m["r"][i], row)
+                if not self.planner.boost_on or s in self.planner.boost:   # a market the rule does not run is
+                    self._score_hour(ts, s, m, a, b)                       # not a flat hour of it
+                self._paper_dirty = True
+            if not p["m"]:
+                del self._fund_pending[ts]
+        turned = [s for s in sorted(self._gap_new) if self._gap_decide(s)]
+        self._gap_new.clear()
+        if turned:
+            self.save_state()
+
+    def _book_leg(self, ts: int, sym: str, leg: Leg, u: float, mid: float | None, polled: float | None,
+                  row: tuple[float, float] | None) -> None:
+        """One leg's funding payment for the hour that ended at `ts`: at the settled record when there is one
+        (its USD per unit is the exchange's own mark x rate), else at the rate polled before the hour."""
+        if not u:
+            return
+        px = mid or leg.mid(sym)                         # an hour nothing ran in has no price of its own
+        if row is not None and (row[1] or not row[0]):
+            rate, pay = row[0], -u * row[1]
+        elif row is not None and px:                     # a record without its USD value: rate x a price of ours
+            rate, pay = row[0], -u * px * row[0] / 100.0
+        elif row is None and polled is not None and mid:
+            rate, pay = polled, -u * mid * polled / 100.0
+        else:
+            self.journal.write("funding-skip", leg=leg.name, sym=sym, units=u, hour=ts,
+                               why="no settled record and no fresh polled rate" if row is None
+                               else "a settled record without its value, and no price")
+            return
+        if leg.paper:
+            leg.funding_paid += pay
+            self._paper_dirty = True
+        if leg is self.tx:
+            self.ledger.funding_tx += pay
+        else:
+            self.ledger.funding_hl += pay
+        self.journal.write("funding", leg=leg.name, sym=sym, units=u, rate_pct_h=rate, usd=round(pay, 6),
+                           estimate=not leg.paper, settled=row is not None, hour=ts)
+
+    def _score_hour(self, ts: int, sym: str, m: dict, a: tuple[float, float] | None,
+                    b: tuple[float, float] | None) -> None:
+        """One market-hour against Lighter's hourly Hedge boost: was the pair, when the hour ended, in the
+        direction that closed the funding gap (dn_gap.py)? The ledger counts the hours; the journal keeps each."""
+        u_tx, u_hl = m["u"]
+        gap = None if a is None or b is None else a[0] - b[0]
+        px = m["mid"][0]
+        for row in (a, b):                               # an hour nothing ran in: the exchange's own mark
+            if not px and row is not None and row[0] and row[1]:
+                px = abs(row[1] / row[0]) * 100.0
+        px = px or self.tx.mid(sym) or 0.0
+        usd = abs(u_tx) * px
+        held = sgn(u_tx) if usd >= 1.0 else 0            # dust is not a position
+        covered = bool(held) and sgn(u_hl) == -held and abs(u_hl) >= abs(u_tx) * (1.0 - 1e-9)
+        res = dn_gap.classify(held, gap)
+        L = self.ledger
+        if res == "boosted":
+            L.boosted_h += 1.0
+            L.boosted_usd_h += usd
+        elif res == "wrong":
+            L.wrong_h += 1.0
+        elif res == "nogap":
+            L.nogap_h += 1.0
+        elif res == "flat":
+            L.flat_h += 1.0
+        if res in ("boosted", "wrong", "nogap"):
+            L.held_usd_h += usd
+        if held and not covered:
+            L.underhedged_h += 1.0
+        self.journal.write("gap", sym=sym, hour=ts, primary_pct_h=None if a is None else a[0],
+                           hedge_pct_h=None if b is None else b[0], gap_pct_h=None if gap is None else round(gap, 6),
+                           held=held, usd=round(usd, 2), hedge_ratio=round(-u_hl / u_tx, 6) if u_tx else None,
+                           covered=covered, result=res)
+
+    def _gap_decide(self, sym: str) -> bool:
+        """dn.boost.auto: run the hours settled since the last look through the count (dn_gap.majority_dir), one
+        by one, so a bot that was down decides as if it had been running. True when the direction changed."""
+        if self.gap_auto is None or sym not in self.planner.boost or sym in self.boost_manual:
+            return False
+        a, b = self.settled.get((TX, sym)) or {}, self.settled.get((HEDGE, sym)) or {}
+        seen = self.gap_hour.get(sym)
+        todo = [h for h in sorted(set(a) & set(b)) if seen is None or h > seen]
+        if not todo:
+            return False
+        window, lead = self.gap_auto
+        old = d = self.planner.boost.get(sym, 0)
+        acc = self.gap_lead.get(sym, 0)
+        for h in todo:
+            signs = [dn_gap.gap_sign(a[t][0] - b[t][0]) if t in a and t in b else 0
+                     for t in range(h - (window - 1) * 3600, h + 1, 3600)]
+            d, acc = dn_gap.majority_dir(signs, d, lead)
+        self.gap_hour[sym], self.gap_lead[sym] = todo[-1], acc
+        if d == old:
+            return False
+        self.planner.boost[sym] = d
+        name = {1: "LONG primary / short hedge", -1: "SHORT primary / long hedge", 0: "not held"}
+        self.journal.write("boost", sym=sym, old=old, new=d, why="gap", lead=acc, window_h=window, need=lead,
+                           hour=todo[-1])
+        log.warning("direction of %s: %s -> %s (over the last %d settled hours the primary's funding was the higher "
+                    "one in %+d more than the lower; more than %d either way turns it)", sym, name[old], name[d],
+                    window, acc, lead)
+        return True
 
     def _book_funding(self) -> None:
         """One hourly funding payment per leg at the latest polled rate (+ = longs pay). Paper: it moves the
@@ -2049,21 +2310,38 @@ class PairController:
             self.journal.write("plan", reasons=reasons, carry={s: self.fb.carry(s) for s in self.markets},
                                cost_adj=adj, plans={s: p.__dict__ for s, p in self.plans.items()})
 
-    def set_boost(self, sym: str, direction: int) -> str:
-        """Console: the given direction of one market changed (Lighter's hedge-boost table for the new points
-        week). 1 = long the primary leg / short the hedge, -1 the reverse, 0 = not held. The planner exits the old
-        direction (past the min hold) and then enters the new one; it lasts until a restart, so the config file
-        must be changed too."""
+    def set_boost(self, sym: str, direction: int | None) -> str:
+        """Console: the given direction of one market. 1 = long the primary leg / short the hedge, -1 the reverse,
+        0 = not held. The planner exits the old direction (past the min hold) and then enters the new one; it lasts
+        until a restart, so the config file must be changed too. Under the hourly rule (dn.boost.auto) a direction
+        set here is left alone by the rule, also across restarts, until `boost <SYM> auto` (direction None)."""
         if sym not in self.plans:
             return f"unknown market {sym}; have {sorted(self.plans)}"
         if not self.planner.boost_on:
             return "this config does not run the fixed-direction rule (dn.boost.directions is empty)"
+        name = {1: "LONG primary / short hedge", -1: "SHORT primary / long hedge", 0: "not held"}
+        if direction is None:
+            if self.gap_auto is None:
+                return "this config does not run the hourly rule (dn.boost.auto.window_h is 0)"
+            if sym not in self.planner.boost:
+                return f"{sym} is not listed in dn.boost.directions: the hourly rule does not run it"
+            self.boost_manual.discard(sym)
+            self._gap_new.add(sym)                       # the rule looks again at the next tick
+            self.journal.write("boost", sym=sym, old=self.planner.boost.get(sym, 0), new=None, why="console: auto")
+            self.save_state()
+            return f"{sym}: back to the hourly rule (now {name[self.planner.boost.get(sym, 0)]})"
         if direction not in (1, -1, 0):
             return "direction must be 1 (long primary), -1 (short primary) or 0 (not held)"
         old = self.planner.boost.get(sym, 0)
         self.planner.boost[sym] = direction
-        name = {1: "LONG primary / short hedge", -1: "SHORT primary / long hedge", 0: "not held"}
-        self.journal.write("boost", sym=sym, old=old, new=direction)
+        self.journal.write("boost", sym=sym, old=old, new=direction, why="console")
+        if self.gap_auto is not None:
+            self.boost_manual.add(sym)
+            self.save_state()
+            log.warning("boost direction of %s: %s -> %s (console); the hourly rule leaves it alone until "
+                        "`boost %s auto`", sym, name[old], name[direction], sym)
+            return (f"{sym}: {name[old]} -> {name[direction]} (the hourly rule leaves it alone until "
+                    f"`boost {sym} auto`)")
         log.warning("boost direction of %s: %s -> %s (console); also change dn.boost.directions in the config",
                     sym, name[old], name[direction])
         return f"{sym}: {name[old]} -> {name[direction]} (until a restart: change dn.boost.directions too)"
@@ -2843,6 +3121,8 @@ class PairController:
                      f"${L.tx_volume:,.0f}/{L.hl_volume:,.0f} avgOI ${L.oi_usd_h / L.hours if L.hours else 0:,.0f}/"
                      f"{L.hl_oi_usd_h / L.hours if L.hours else 0:,.0f} taker-hedge ${L.taker_hedge_usd:,.0f} "
                      f"delever {L.delever_events}/{L.delever_taker_events} ${L.delever_cost_usd:.2f}")
+        if self.settle_on:                               # hours: boosted / wrong direction / no gap / flat
+            parts.append(f"boost h {L.boosted_h:.0f}/{L.wrong_h:.0f}/{L.nogap_h:.0f}/{L.flat_h:.0f}")
         if self.same_book:                               # not in the legs' own veto counters: refused before the gate
             parts.append(f"cross-account vetoes {self.cross_vetoes}")
         if self.hold_only:
@@ -2888,6 +3168,13 @@ class PairController:
         if pl.boost_on:
             rows.append(f"fixed directions (dn.boost): enter at a carry of {pl.boost_min:+.5f}%/h or better in the "
                         f"given direction, leave below {pl.boost_exit_level():+.5f}%/h")
+        if self.gap_auto is not None:
+            rows.append(f"hourly rule (dn.boost.auto): each direction follows the settled funding gap of the last "
+                        f"{self.gap_auto[0]} h and turns when the other one leads by more than {self.gap_auto[1]} h")
+        L = self.ledger
+        if self.settle_on and L.boosted_h + L.wrong_h + L.nogap_h + L.flat_h:
+            rows.append(f"hours this epoch: boosted {L.boosted_h:.0f}, wrong direction {L.wrong_h:.0f}, no gap "
+                        f"{L.nogap_h:.0f}, flat {L.flat_h:.0f}; hedge smaller than the position {L.underhedged_h:.0f}")
         for s in self.markets:
             p = self.plans[s]
             c, tf, hf = self.fb.carry(s), self.fb.get(TX, s), self.fb.get(HEDGE, s)
@@ -2895,8 +3182,14 @@ class PairController:
             net = None if c is None else self.planner.net_rate(abs(c))
             if pl.boost_on:
                 b = pl.boost.get(s, 0)
+                how = ""
+                if self.gap_auto is not None and s in pl.boost:
+                    at = self.gap_hour.get(s)
+                    how = (" (set on the console)" if s in self.boost_manual else " (no settled funding read yet)"
+                           if at is None else f" (lead {self.gap_lead.get(s, 0):+d} h at "
+                                              f"{time.strftime('%H:%M', time.localtime(at))})")
                 rows.append(f"  {s}: given direction {'LONG' if b > 0 else 'SHORT' if b < 0 else 'none (not held)'}"
-                            f"{' primary' if b else ''}; carry in it "
+                            f"{' primary' if b else ''}{how}; carry in it "
                             f"{'-' if c is None or not b else f'{c * b:+.5f}'}%/h")
             else:
                 rows.append(f"  {s}: net carry after a round trip {'-' if net is None else f'{net:+.5f}'}%/h; "

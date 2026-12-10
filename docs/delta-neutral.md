@@ -174,3 +174,79 @@ adverse move: reduce-only IOC on the naked leg (net of a younger hedge IOC in fl
 
 Every change is journaled (`tune`), shown by `tuning`, persisted per account, undone by `revert-tuning`. Tuning is
 OFF until a paper A/B shows lower cost per $ with no worse safety.
+
+## 11. The Lighter Hedge boost pair and its hourly direction (11 Dec 2026)
+
+Paper only. One account on Lighter on Robinhood Chain ("RH", the leg that earns points) hedged by one account on
+Lighter Core. Config: `config.dn-lighter-hedge.example.yaml`. Rule code: `lbot/strategies/dn_gap.py`. Backtest:
+`tools/dn_gap_backtest.py`.
+
+### The rule
+
+| | |
+|---|---|
+| Text (C, docs.lighter.xyz "Lighter on Robinhood Chain Points", read 11 Dec) | "For each market present on both venues, the 2.5x boost only applies to one pair of directions (e.g. long Core, short RH) out of the two. Starting Friday, December 11th 00:00 UTC, the direction is determined for each hour separately based on the direction which closes the funding gap between the two venues at the end of the hour (when funding is paid)." A hedge of half the position earns 1.75x; "if the (opposing) position on Core is the same or larger, you get the complete boost". Weekly points only |
+| My reading (E) | gap = RH funding - Core funding for the hour, both in %/h, + = longs pay. gap > 0: SHORT RH / long Core is boosted. gap < 0: LONG RH / short Core. The boosted direction is also the one that is paid the gap |
+| Not published (U) | What an hour earns when both exchanges settle the same funding (no gap). Whether the position must be held all hour or only when it ends. Whether a hedge a few dollars smaller than the position loses the boost. Whether the settled rates (4 decimals) or something finer decides |
+| Same page (C) | "For both point types, standard-to-standard activity is not rewarded." Both paper accounts are modelled as Standard accounts (0 fees) |
+
+Until 10 Dec a table named one direction per week, and `dn.boost.directions` was set by hand each Friday.
+
+### What the bot does
+
+| Piece | As built | Config |
+|---|---|---|
+| Settled funding | 20 s after every change of hour (retried every 30 s for 25 min) the bot reads `/api/v1/fundings` of both exchanges: the rate and the USD paid per unit of position | on with either key below |
+| Booking | Each leg's funding is booked at the settled record: `- units x value`. The position is noted when the hour changes and booked when both records are in. No record after `settle_wait_s` (15 min): the polled rate is booked, as before. On 11 Dec 07:00 the polled rate was +0.0006 %/h and both exchanges settled +0.0007 | `dn.funding.settled: true` |
+| Hours a paper bot was down or asleep | Booked afterwards from the same history, with the position it had (a paper account stands still while the bot is down), up to 240 hours back | `paper.resume: true` |
+| Counting | Every market-hour gets a `gap` journal record: both rates, the gap, what was held, the hedge ratio, and `boosted`, `wrong`, `nogap`, `flat` or `unknown` (no settled record). The ledger, `status`, `plan` and `python -m lbot.dn report` show the totals, strict (no-gap hours earn no boost) and lenient (they do) | |
+| Direction | Over the last `window_h` settled hours: hours with gap > 0 minus hours with gap < 0. Above `+lead`: short RH. Under `-lead`: long RH. In between: it stays as it is. Decided once per settled hour; hours missed while the bot was down are run through one by one, so it decides as if it had been running. The direction, the hour it is based on and a console pin are saved in `state/` | `dn.boost.auto: {window_h: 48, lead: 6}` |
+| Turning | The planner leaves the old direction once the min hold (4 h) has passed and enters the new one on the next plan, without `carry.reentry_cooldown_h`. No turn while the weekly cost budget is spent (hold-only): the position stays in the old direction unless its carry is under the exit level | `Planner._decide_boost` |
+| By hand | `ctl boost BTC short` (or `long`, `off`) pins a market; the rule leaves it alone, also across restarts, until `ctl boost BTC auto` | |
+
+### Why a slow count and not the last hour's sign (E)
+
+`tools/dn_gap_backtest.py`, settled funding of both exchanges, $1,000 a side, a turn (close and open, both legs)
+costed at 7 bps: the paper runs of 29 Nov - 11 Dec measured 3.4 bps one way over $3,959. An hour's direction is
+always decided before the hour. 8 liquid crypto markets (BTC ETH SOL XRP SUI NEAR HYPE ZEC), 23 Oct - 10 Dec:
+
+| Rule | Boosted | Wrong direction | No gap | Turns a week | Funding earned, $ a week | Turns' cost | Net |
+|---|---|---|---|---|---|---|---|
+| Short RH, never changed | 23.8% | 20.5% | 55.7% | 0 | +0.11 | 0 | +0.11 |
+| The last hour's sign | 38.4% | 5.9% | 55.7% | 9.9 | +0.62 | 6.90 | -6.28 |
+| Count over 24 h, lead 3 | 35.5% | 8.7% | 55.7% | 1.0 | +0.52 | 0.68 | -0.16 |
+| **Count over 48 h, lead 6** | 34.3% | 10.0% | 55.7% | 0.6 | +0.47 | 0.44 | +0.04 |
+| Count over 168 h, lead 12 | 31.0% | 13.3% | 55.7% | 0.3 | +0.37 | 0.22 | +0.14 |
+| Each hour's own sign (hindsight, not possible) | 44.3% | 0% | 55.7% | 9.8 | +0.75 | 6.89 | -6.14 |
+
+Reading: a slow count gets about three quarters of the boosted hours hindsight would get, for one turn every
+week or two. Chasing each hour costs more than $6 per $1,000 a week. Between 24 h and 168 h the differences are
+small against the week-to-week noise; 48 h with a lead of 6 was the fastest setting tested whose turns the funding
+paid for in both halves of the history (BTC ETH SOL XRP SUI NEAR).
+
+### The market matters more than the rule (E)
+
+The planner on the 48 h / lead 6 count, entry bar 0, same costs:
+
+| Market | 4 weeks to 10 Dec: boosted / wrong / no gap | Net $ a week | 7 weeks: boosted / wrong / no gap | Net $ a week | Max leverage | RH 24 h volume |
+|---|---|---|---|---|---|---|
+| BTC | 31% / 3% / 65% | -0.09 | 23% / 3% / 74% | -0.12 | 50x | $67M |
+| ETH | 39% / 17% / 44% | -0.12 | 37% / 18% / 45% | -0.27 | 50x | $34M |
+| SOL | 48% / 10% / 43% | +0.49 | 42% / 8% / 50% | +0.24 | 25x | $4.6M |
+| XRP | 62% / 9% / 29% | +0.80 | 47% / 9% / 45% | +0.30 | 20x | $1.1M |
+| SUI | 48% / 28% / 25% | -0.65 | 53% / 21% / 26% | +0.10 | 10x | $0.4M |
+| NEAR | 38% / 9% / 50% | +0.04 | 35% / 9% / 55% | +0.12 | 10x | $0.9M |
+
+On BTC the two exchanges settle the same funding in about seven hours out of ten, so under the strict reading at
+most three hours in ten can be boosted there, whatever the rule. Week by week the share moves a lot (BTC 0% to
+41%, SOL 11% to 90%, XRP 18% to 77%). Not modelled: points themselves, the spread and depth of each market's RH
+book (the paper bot measures those), and how Lighter treats a no-gap hour.
+
+### Commands
+
+| Want | Do |
+|---|---|
+| Funding history of both exchanges (public) | `.venv\Scripts\python.exe tools\dn_gap_backtest.py fetch` |
+| The tables above | `.venv\Scripts\python.exe tools\dn_gap_backtest.py --markets BTC,ETH,SOL,XRP,SUI,NEAR,HYPE,ZEC --weeks 7` (add `--planner --weekly`) |
+| Hours of a run | `.venv\Scripts\python.exe -m lbot.dn --config config.dn-lighter-hedge.yaml report` |
+| Direction now, and why | `.venv\Scripts\python.exe -m lbot.ctl --to dn-paper-lighter-hedge plan` |

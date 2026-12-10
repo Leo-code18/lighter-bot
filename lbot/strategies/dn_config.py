@@ -120,6 +120,15 @@ DN_DEFAULTS: dict = {
             "directions": {},      # market -> 1 (LONG the primary leg, short the hedge) | -1 (the reverse) | 0
             "min_carry_pct_h": 0.0,    # an entry needs this much carry in the given direction (%/h; 0 = it must
                                        # not pay funding away; -0.0005 accepts about $0.84 a week per $1,000)
+            # THE HOURLY RULE (from 11 Dec 2026 Lighter names no weekly direction any more: the boosted direction
+            # of each hour is the one that closes the funding gap between the two exchanges when the hour ends;
+            # lbot/strategies/dn_gap.py has the text and the numbers). window_h > 0: every market listed in
+            # `directions` follows the settled gap's sign instead of staying as given. Its direction there is only
+            # where it starts (0 = nothing held until one direction leads). Lighter + Lighter pairs only
+            "auto": {
+                "window_h": 0,     # 0 = off. Else: hours of settled funding the count runs over (48)
+                "lead": 6,         # the other direction must lead by MORE than this many hours of the window
+            },
         },
         "costs_bps": {             # one-way cost per $ of TxFlow volume (both legs), used by the planner
             "tx_maker": 1.5,
@@ -222,7 +231,14 @@ DN_DEFAULTS: dict = {
             "account_stale_s": 90.0,   # account stream / reconcile older than this: down (testnet/live)
             "flatten_after_min": 60.0, # one venue down this long: flatten the reachable leg (0 = never)
         },
-        "funding": {"poll_s": 60.0, "stale_s": 600.0},
+        "funding": {
+            "poll_s": 60.0, "stale_s": 600.0,
+            "settled": False,      # Lighter + Lighter pairs: book each hour's funding at what the two exchanges
+                                   # SETTLED (/api/v1/fundings), read a little after the hour, instead of the rate
+                                   # polled before it (11 Dec 07:00: polled +0.0006 %/h, settled +0.0007). Hours a
+                                   # paper bot slept through or was down for are booked afterwards the same way
+            "settle_wait_s": 900.0,    # no settled record after this long: the polled rate is booked, as before
+        },
         "loss_confirm_s": 20.0,    # the pair daily loss must hold this long (on trusted marks) before the halt
         "plan_every_s": 60.0,
         "tick_s": 0.5,             # main loop: planning and TxFlow orders
@@ -292,6 +308,26 @@ def boost_on(cfg: dict) -> bool:
     """The fixed-direction rule (dn.boost.directions non-empty): each market's direction is GIVEN, not chosen by
     the carry. Written for Lighter's hedge boost, whose table names the direction for each points week."""
     return bool((cfg["dn"].get("boost") or {}).get("directions"))
+
+
+def boost_auto(cfg: dict) -> tuple[int, int] | None:
+    """(window_h, lead) of the hourly rule (dn.boost.auto), or None while it is off: then the directions stay as
+    given. On, each listed market's direction follows the settled funding gap's sign (lbot/strategies/dn_gap.py)."""
+    a = (cfg["dn"].get("boost") or {}).get("auto") or {}
+    w = int(a.get("window_h") or 0)
+    return (w, int(a.get("lead") or 0)) if w > 0 and boost_on(cfg) else None
+
+
+def two_lighter_exchanges(cfg: dict) -> bool:
+    """Both legs are Lighter accounts on two DIFFERENT Lighter exchanges (Robinhood Chain against Core): the only
+    pairs with a settled funding history on both legs and a funding gap between them."""
+    return primary_venue(cfg) == "lighter" and hedge_venue(cfg) == "lighter" and not same_book(cfg)
+
+
+def settled_feed(cfg: dict) -> bool:
+    """Whether the bot reads the exchanges' settled hourly funding: to book it (dn.funding.settled), to follow
+    the hourly rule (dn.boost.auto), or both. It also counts the boosted hours from it."""
+    return bool(cfg["dn"]["funding"].get("settled")) or boost_auto(cfg) is not None
 
 
 def paper_run_key(cfg: dict) -> dict:
@@ -453,6 +489,22 @@ def validate_dn(cfg: dict) -> None:
                                "cannot weight the markets")
     if not -1.0 <= float(b.get("min_carry_pct_h") or 0.0) <= 1.0:
         raise core.ConfigError("dn.boost.min_carry_pct_h is a funding carry in percent per hour (within [-1, 1])")
+    au = b.get("auto") or {}
+    w, lead = au.get("window_h") or 0, au.get("lead") or 0
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in (w, lead)) or not 0 <= w <= 720 \
+            or not (0 <= lead < w or (w == 0 and lead >= 0)):
+        raise core.ConfigError("dn.boost.auto: window_h is a whole number of hours in [0, 720] (0 = off) and lead a "
+                               "whole number of hours in [0, window_h)")
+    if w and not bd:
+        raise core.ConfigError("dn.boost.auto needs dn.boost.directions: the markets it runs, each with the "
+                               "direction it starts in")
+    fu = d["funding"]
+    if not isinstance(fu.get("settled", False), bool) or not 30 <= float(fu.get("settle_wait_s", 900.0)) <= 3300:
+        raise core.ConfigError("dn.funding.settled must be true or false, settle_wait_s in [30, 3300] s")
+    if (w or fu.get("settled")) and not two_lighter_exchanges(cfg):
+        raise core.ConfigError("dn.boost.auto and dn.funding.settled need both legs on Lighter, on two different "
+                               "Lighter exchanges (dn.primary_env rh with dn.hedge_env mainnet): they read the "
+                               "settled funding of both")
     lg = d["legging"]
     if not (0 < lg["max_s"] <= 60 and lg["tolerance_usd"] >= 0):
         raise core.ConfigError("dn.legging.max_s must be in (0, 60] s")

@@ -32,6 +32,9 @@ def write_summary(app) -> Path:
               "funding_tx", "funding_hl", "legging_cost", "cost_usd", "avg_oi_usd", "hours", "hours_in_market",
               "forced_flattens", "days_traded"):
         rows.append(f"| {k} | {_fmt(L.get(k))} |")
+    if getattr(c, "settle_on", False):                   # Lighter's hourly Hedge boost: hours per market
+        for k in ("boosted_h", "wrong_h", "nogap_h", "flat_h", "underhedged_h", "boosted_share"):
+            rows.append(f"| {k} | {_fmt(L.get(k))} |")
     eq = c.pair_equity()
     rows += ["", f"Pair equity {_fmt(eq)}; day P&L {_fmt(c.pair_risk.day_pnl(eq))}; "
              f"vetoes txflow {c.tx.risk.vetoes} hedge {c.hl.risk.vetoes}"]
@@ -51,6 +54,33 @@ def load(folder: Path) -> list[dict]:
             except ValueError:
                 pass
     return recs
+
+
+def boost_hours(gaps: list[dict]) -> dict:
+    """Lighter's hourly Hedge boost, from the journal's `gap` records (one per market and settled hour): hours
+    held in the direction that closed the funding gap, in the other one, with no gap, and flat. A market-hour
+    journalled twice (a restart) counts once. `strict` is boosted / all hours; `lenient` also counts the no-gap
+    hours as boosted: how Lighter treats those is not published, so the truth lies between the two."""
+    seen = {}
+    for r in gaps:
+        seen[(r.get("sym"), r.get("hour"))] = r
+    out = {"hours": 0, "boosted": 0, "wrong": 0, "nogap": 0, "flat": 0, "unknown": 0, "underhedged": 0,
+           "by_market": {}}
+    for (sym, _), r in seen.items():
+        res = r.get("result")
+        if res not in ("boosted", "wrong", "nogap", "flat", "unknown"):
+            continue
+        m = out["by_market"].setdefault(sym, {"hours": 0, "boosted": 0, "wrong": 0, "nogap": 0, "flat": 0,
+                                              "unknown": 0})
+        for d in (out, m):
+            d["hours"] += 1
+            d[res] += 1
+        if r.get("held") and not r.get("covered"):
+            out["underhedged"] += 1
+    n = out["hours"] - out["unknown"]
+    out["strict"] = out["boosted"] / n if n else None
+    out["lenient"] = (out["boosted"] + out["nogap"]) / n if n else None
+    return out
 
 
 def analyse(recs: list[dict]) -> dict:
@@ -76,6 +106,7 @@ def analyse(recs: list[dict]) -> dict:
     t0 = recs[0]["t"] if recs else None
     t1 = recs[-1]["t"] if recs else None
     return {
+        "boost": boost_hours(by["gap"]), "turns": sum(1 for r in by["boost"] if r.get("why") == "gap"),
         "hours": (t1 - t0) / 3600 if recs else 0.0,
         "tx_fills": len(tx), "hl_fills": len(hl),
         "tx_volume": sum(f["px"] * f["sz"] for f in tx), "hl_volume": sum(f["px"] * f["sz"] for f in hl),
@@ -109,4 +140,14 @@ def report_cli(folder: str) -> int:
         print(f"| legging_cost (ledger) | {_fmt(L.get('legging_cost'), 3)} |")
         print(f"| avg_oi_usd (ledger) | {_fmt(L.get('avg_oi_usd'))} |")
         print(f"| cost_usd (ledger: fees + legging - funding) | {_fmt(L.get('cost_usd'), 3)} |")
+    b = a["boost"]
+    if b["hours"]:
+        pct = lambda x: "-" if x is None else f"{100 * x:.1f}%"                # noqa: E731
+        print("\n## Lighter's hourly Hedge boost (per market and settled hour)\n")
+        print("| Market | Hours | Boosted | Wrong direction | No gap | Flat | No settled funding |\n|---|---|---|---|---|---|---|")
+        for sym, m in sorted(b["by_market"].items()) + [("all", b)]:
+            print(f"| {sym} | {m['hours']} | {m['boosted']} | {m['wrong']} | {m['nogap']} | {m['flat']} | {m['unknown']} |")
+        print(f"\nBoosted share: {pct(b['strict'])} if an hour with no gap earns no boost, {pct(b['lenient'])} if it "
+              f"does (Lighter has not said). Direction changes by the hourly rule: {a['turns']}. Held hours with a "
+              f"hedge smaller than the position: {b['underhedged']}.")
     return 0

@@ -133,6 +133,12 @@ class DydxPaperExchange(DnPaperExchange):
 
 
 PAPER_EAT_S = 30.0          # dYdX pair paper: how long a taken quote stays taken in the mirror (DnPaperExchange)
+# Settled hourly funding of two Lighter exchanges (_settled_loop): first read this long after the change of hour,
+# then every RETRY until the hour's record is there on both, for at most GIVE_UP
+SETTLED_DELAY_S = 20.0
+SETTLED_RETRY_S = 30.0
+SETTLED_GIVE_UP_S = 1500.0
+SETTLED_PAUSE_S = 0.5       # between two reads of the public history endpoint
 TRADING_KEYS = {"LIGHTER_API_PRIVATE_KEY", "TXFLOW_AGENT_PRIVATE_KEY", "HL_AGENT_PRIVATE_KEY"}
 RAW_KEY = re.compile(r"^(0x)?[0-9a-f]{64}$", re.I)
 PHRASE = re.compile(r"^([a-z]+\s+){11,}[a-z]+$")
@@ -592,6 +598,14 @@ class DnApp:
         if not (await self.tx_feed.wait_ready(40.0) and await self.hl_feed.wait_ready(40.0)):
             raise EnvError("order books did not arrive within 40 s on both venues; check connectivity")
         await self._seed_carry()
+        if dncfg.settled_feed(self.cfg):
+            try:                                         # so the first plan already trades this hour's direction
+                b = int(time.time() // 3600) * 3600
+                await asyncio.wait_for(self._read_settled(b, self._settled_depth(b)), 90.0)
+            except Exception as e:  # noqa: BLE001 - the loop below keeps trying
+                log.warning("settled funding history not read at start (%r): the directions stay as saved or as "
+                            "configured until it is", e)
+            self.tasks.append(asyncio.create_task(self._settled_loop(), name="settled"))
         self.tasks.append(asyncio.create_task(self._poll_funding(), name="funding"))
         for _ in range(100):
             if all(self.fb.carry(s) is not None for s in self.cfg["markets"]):
@@ -638,16 +652,75 @@ class DnApp:
                            run_started=c.run_info.get("started"), run_deadline=deadline)
 
     @staticmethod
-    async def _lighter_funding_history(env_name: str, market_id: int, since: int, now: float, h: int) -> dict:
-        """{hour (epoch s): settled funding, percent per hour, + = longs paid} of one market on one Lighter
-        exchange (/api/v1/fundings: `rate` is a magnitude, `direction` says who paid)."""
+    async def _lighter_funding_rows(env_name: str, market_id: int, since: int, now: float, h: int) -> dict:
+        """{hour it was paid (epoch s): (settled funding in percent per hour, USD per unit of position)} of one
+        market on one Lighter exchange, both + when longs paid (/api/v1/fundings: `rate` and `value` are
+        magnitudes, `direction` says who paid; `value` is the exchange's mark x rate)."""
         async with Rest(get_env(env_name).rest) as rest:
             r = await rest.get("/api/v1/fundings", {"market_id": market_id, "resolution": "1h",
                                                     "start_timestamp": since, "end_timestamp": int(now),
                                                     "count_back": min(750, h + 2)})
-        return {int(round(int(x["timestamp"]) / 3600.0)) * 3600:
-                (1.0 if x.get("direction") == "long" else -1.0) * float(x["rate"])   # PERCENT/h magnitude
-                for x in r.get("fundings") or []}
+        out = {}
+        for x in r.get("fundings") or []:
+            sign = 1.0 if x.get("direction") == "long" else -1.0
+            out[int(round(int(x["timestamp"]) / 3600.0)) * 3600] = (sign * float(x["rate"]),   # PERCENT/h
+                                                                    sign * float(x.get("value") or 0.0))
+        return out
+
+    @staticmethod
+    async def _lighter_funding_history(env_name: str, market_id: int, since: int, now: float, h: int) -> dict:
+        """{hour (epoch s): settled funding, percent per hour, + = longs paid} of one market on one Lighter
+        exchange."""
+        rows = await DnApp._lighter_funding_rows(env_name, market_id, since, now, h)
+        return {t: rate for t, (rate, _) in rows.items()}
+
+    async def _read_settled(self, boundary: int, hours: int) -> bool:
+        """Read the last `hours` of settled funding of every market on both exchanges into the controller. True
+        when the hour that ended at `boundary` is there for all of them."""
+        d, now, ok = self.cfg["dn"], time.time(), True
+        since = boundary - hours * 3600
+        for s in self.cfg["markets"]:
+            for venue, env, feed in ((TX, d["primary_env"], self.tx_feed), (HEDGE, d["hedge_env"], self.hl_feed)):
+                rows = await self._lighter_funding_rows(env, feed.specs[s].market_id, since, now, hours)
+                self.ctl.note_settled(venue, s, rows)
+                ok &= boundary in rows
+                await asyncio.sleep(SETTLED_PAUSE_S)     # public REST, a few calls an hour: never in a burst
+        return ok
+
+    def _settled_depth(self, boundary: int) -> int:
+        """Hours to read: the rule's window and a week to run it over on the first read, afterwards a few, and
+        everything missed when the computer slept or the exchange's history was unreachable for a while."""
+        c = self.ctl
+        newest = [max(c.settled.get((v, s)) or {0: 0}) for v in (TX, HEDGE) for s in self.cfg["markets"]]
+        if not all(newest):
+            auto = dncfg.boost_auto(self.cfg)
+            owed = 0 if c._funding_hour is None else boundary // 3600 - c._funding_hour   # a run that continues:
+            return min(750, max((auto[0] if auto else 0) + 168, owed) + 2)                # the hours it was down
+        return min(750, max(6, (boundary - min(newest)) // 3600 + 3))
+
+    async def _settled_loop(self) -> None:
+        """Two Lighter exchanges: a little after every change of hour, read what both SETTLED for it. The
+        controller books the funding at it, counts the hour against Lighter's hourly Hedge boost and lets the
+        directions follow (dn.boost.auto). A failed read is tried again; without one for funding.settle_wait_s
+        the hour is booked at the polled rate, as it always was."""
+        while True:
+            boundary = int(time.time() // 3600) * 3600
+            got = False
+            try:
+                got = await self._read_settled(boundary, self._settled_depth(boundary))
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - the next try is seconds away
+                log.warning("settled funding read failed: %r", e)
+            now = time.time()
+            if got or now - boundary > SETTLED_GIVE_UP_S:
+                if not got:
+                    log.warning("no settled funding for the hour that ended %s on every market: next try after the "
+                                "next hour", time.strftime("%H:%M", time.localtime(boundary)))
+                nxt = (int(now // 3600) + 1) * 3600 + SETTLED_DELAY_S
+            else:
+                nxt = now + SETTLED_RETRY_S
+            await asyncio.sleep(max(1.0, nxt - time.time()))
 
     async def _seed_carry(self) -> None:
         """dn.carry.seed_h (Lighter hedge; dYdX or Lighter primary): start the carry EMAs from that many hours of
@@ -743,9 +816,10 @@ HELP = """pair bot commands (python -m lbot.ctl --to dn-<mode> <command>):
   flatten       urgent pairwise exit: reduce-only IOCs on TxFlow, hedges follow
   resume        clear pause / exit / flatten (not the daily-loss halt, not STOP)
   market off|on <SYM>   stop / restart one market (off = exit it)
-  boost <SYM> long|short|off   fixed-direction rule (dn.boost): the PRIMARY leg's side for the new points week
-                (the hedge takes the other); the old direction is exited, then the new one entered. Lasts until
-                a restart: change dn.boost.directions in the config as well
+  boost <SYM> long|short|off|auto   fixed-direction rule (dn.boost): the PRIMARY leg's side (the hedge takes the
+                other); the old direction is exited, then the new one entered. Lasts until a restart: change
+                dn.boost.directions in the config as well. Under the hourly rule (dn.boost.auto) the rule leaves a
+                direction set here alone until `boost <SYM> auto`
   rebase <USD>  after YOU moved collateral in (+) or out (-): today's pair start equity moves by that amount
                 (moving money BETWEEN the venues: `rebase -X` before sending, `rebase +X` once it arrived)
   paper-transfer <USD> to primary|hedge [<minutes>]   PAPER ONLY: simulated collateral goes from the other paper
@@ -814,9 +888,10 @@ async def handle(app: DnApp, line: str) -> str:
         c.save_state()
         return f"{sym} ON"
     if cmd == "boost":
-        sides = {"long": 1, "+1": 1, "1": 1, "short": -1, "-1": -1, "off": 0, "0": 0}
+        sides = {"long": 1, "+1": 1, "1": 1, "short": -1, "-1": -1, "off": 0, "0": 0, "auto": None}
         if len(args) != 2 or args[1].lower() not in sides:
-            return "usage: boost <SYM> long|short|off  (the PRIMARY leg's side; the hedge leg takes the other)"
+            return ("usage: boost <SYM> long|short|off|auto  (the PRIMARY leg's side; the hedge leg takes the other; "
+                    "auto: back to the hourly rule)")
         return c.set_boost(args[0].upper(), sides[args[1].lower()])
     if cmd == "rebase":
         try:

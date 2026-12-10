@@ -2,11 +2,12 @@
 # hedged by ONE account on Lighter Core (mainnet). PAPER ONLY: a Lighter primary leg has no credentials or order
 # adapter wired, and lbot.dn refuses testnet and live for it.
 #
-# Why this pair (docs.lighter.xyz, "Lighter on Robinhood Chain Points", read 28 Nov 2026):
+# Why this pair (docs.lighter.xyz, "Lighter on Robinhood Chain Points", read 28 Nov and 11 Dec 2026):
 #   - points exist on Robinhood Chain only; Core has no points season;
 #   - "Hedge boost": a Robinhood Chain position hedged by an opposing position of the same size or larger on Core
-#     earns 2.5x WEEKLY points (half hedged: 1.75x), in ONE direction per market category, named for each points
-#     week (Friday to Thursday) and changeable every week;
+#     earns 2.5x WEEKLY points (half hedged: 1.75x), in ONE direction per market. Until 10 Dec a table named that
+#     direction for each points week. From 11 Dec 2026 00:00 UTC it is decided for EACH HOUR, as the direction
+#     that closes the funding gap between the two exchanges when the hour ends (when funding is paid);
 #   - the Sybil rules void points for "operating or controlling multiple accounts to earn additional points": this
 #     pair is one account per exchange, never two on Robinhood Chain;
 #   - orders placed through the API earn 1x; orders placed in the Robinhood Wallet mobile app earn up to 2x (live
@@ -16,13 +17,15 @@
 #   .venv\Scripts\python.exe -m lbot.dn --config config.dn-lighter-hedge.yaml check
 #   .venv\Scripts\python.exe -m lbot.dn --config config.dn-lighter-hedge.yaml run --mode paper --hours 2
 #
-# EVERY FRIDAY: read the Hedge boost table for the new week and set `dn.boost.directions` to match. While the bot
-# runs:  .venv\Scripts\python.exe -m lbot.ctl --to dn-paper-lighter-hedge boost BTC short
+# The direction needs no weekly upkeep any more: `boost.auto` below follows the settled funding gap. To set one by
+# hand while the bot runs:  .venv\Scripts\python.exe -m lbot.ctl --to dn-paper-lighter-hedge boost BTC short
+# (and `boost BTC auto` to hand it back to the rule).
 mode: paper
 live: false
-markets: [BTC]                  # must be listed on BOTH exchanges. BTC: the two exchanges' funding is nearly the
-                                # same (16 days to 28 Nov: about $0.10-0.30 per $1,000 a week either way), so the
-                                # given direction is cheap to hold. SOL cost $2.17 per $1,000 in the week of 20 Nov
+markets: [BTC]                  # must be listed on BOTH exchanges. The MARKET decides how many hours can be boosted
+                                # at all: on BTC both exchanges settled the same funding in about seven hours out
+                                # of ten (23 Oct - 10 Dec), and an hour with no gap has no direction that closes
+                                # it. SOL and XRP had a gap in half of the hours or more (docs/delta-neutral.md 11)
 capital_usd: 250                # collateral on Robinhood Chain (USDG)
 dn:
   primary_env: rh               # the points leg: Lighter on Robinhood Chain
@@ -41,9 +44,19 @@ dn:
   # never moves money itself. In paper, rehearse it:   lbot.ctl --to dn-paper-lighter-hedge paper-transfer 60 to hedge
   boost:
     # 1 = LONG Robinhood Chain / short Core.  -1 = SHORT Robinhood Chain / long Core.  0 = not held.
-    # W16 (27 Nov - 3 Dec 2026), Crypto: long Core, short RH  ->  -1.   (W15 was the reverse: +1.)
+    # With `auto` on this is only where each market STARTS: the rule takes over at the first read of the settled
+    # funding, and a restart goes on from the direction the rule had.
     directions: {BTC: -1}
-    min_carry_pct_h: 0.0        # enter only while the given direction is not paying funding away
+    auto: {window_h: 48, lead: 6}   # the hourly rule. Count the last 48 settled hours: Robinhood Chain's funding
+                                # higher than Core's (short RH closes that gap) against lower (long RH closes it).
+                                # The direction turns only when the other one leads by MORE than 6 hours: a turn
+                                # costs about 7 bps of the position (measured in paper), so it must be rare. The
+                                # numbers behind 48 and 6: docs/delta-neutral.md 11, tools/dn_gap_backtest.py
+    min_carry_pct_h: 0.0        # enter only while the given direction is not paying funding away. The boosted
+                                # direction is the one that EARNS the gap, so this seldom keeps the pair out
+                                # (no hour on BTC, SOL or XRP in the backtest of 23 Oct - 10 Dec)
+  funding: {settled: true}      # book each hour's funding at what the two exchanges settled, read after the hour;
+                                # hours the bot slept through or was down for are booked afterwards
   carry: {tau_h: 24, seed_h: 168, flip_confirm_h: 6, reentry_cooldown_h: 1}   # the carry EMA starts from the
                                 # last week of settled funding on both exchanges
   costs_bps: {primary: 0.0, legging: 3.0, hedge_taker_share: 1.0}   # Standard accounts: 0/0 fees on both
