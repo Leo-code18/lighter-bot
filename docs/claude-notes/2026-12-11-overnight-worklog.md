@@ -81,6 +81,58 @@ local (UTC+8).
 - Open: whether Lighter's own modify sets the open amount (as the paper book assumes) or the total amount. The fix
   is safe either way. The market maker (`lbot/engine.py`) also sizes its Modify orders and is not changed.
 
+### 4. The fix went onto the running bot (07:01)
+
+- Brought commit `3bbf534` into `D:\lighter-bot` (fast-forward) and stopped the bot process at 07:00:51, mid-hour.
+  The supervisor started it again 30 s later: "paper run: CONTINUES after 30 s down", same balances, same
+  position (-0.0151 / +0.0151 BTC), same end time.
+
+### 5. Funding was booked at the wrong rate (found 07:00)
+
+- At 07:00 the bot booked the Robinhood Chain leg at +0.0006 %/h, the rate it had polled a minute before the hour.
+  Both exchanges then settled +0.0007. Small here, but the hourly rule below is decided on exactly these numbers,
+  so the bot must use what was settled, not what was polled.
+
+### 6. Lighter's new hourly rule: study, then build (07:05-08:00)
+
+What the rule says (points page, read again at 07:30): from 11 Dec 00:00 UTC the boosted direction is decided
+"for each hour separately based on the direction which closes the funding gap between the two venues at the end of
+the hour (when funding is paid)". My reading: when Robinhood Chain's funding for the hour is higher than Core's,
+short RH / long Core is the boosted side; when it is lower, long RH / short Core. The boosted side is also the one
+that is paid the difference.
+
+What the settled funding of both exchanges shows (public data, 23 Oct - 10 Dec, 8 liquid crypto markets;
+`tools/dn_gap_backtest.py`, $1,000 a side, a full turn costed at 7 bps, which is what the paper runs measured):
+
+| Rule | Hours boosted | Wrong direction | No gap | Turns a week | Net $ a week |
+|---|---|---|---|---|---|
+| One direction, never changed (what the bot did) | 24% | 21% | 56% | 0 | +0.11 |
+| Follow the last hour's sign | 38% | 6% | 56% | 9.9 | -6.28 |
+| Count over 48 h, turn on a lead of more than 6 (built) | 34% | 10% | 56% | 0.6 | +0.04 |
+| Knowing each hour in advance (not possible) | 44% | 0% | 56% | 9.8 | -6.14 |
+
+- **In more than half of all hours there is no gap at all.** Both exchanges then pay exactly the base rate
+  (0.0012 %/h; 994 of BTC's 1,002 equal hours). On BTC that is 7 hours in 10. What Lighter gives for such an hour
+  is not published. So the bot counts both ways: "strict" (a no-gap hour earns no boost) and "lenient" (it does).
+- **The market matters more than the rule.** Last 4 weeks, boosted / wrong / no gap: BTC 31 / 3 / 65, SOL 48 / 10 /
+  43, XRP 62 / 9 / 29, ETH 39 / 17 / 44. Strict: SOL and XRP get about twice BTC's boosted hours. Lenient: BTC 97%,
+  SOL and XRP 91%. Week by week it swings a lot (BTC 0% to 41%, XRP 18% to 77%).
+- Chasing every hour loses money. A slow count gets three quarters of what hindsight would get, for one turn every
+  week or two.
+
+Built (commit `90778cf`, 704 tests pass; details in `docs/delta-neutral.md` section 11):
+
+- `dn.boost.auto: {window_h: 48, lead: 6}`: the direction of each market follows the settled gap as in the table.
+  It is saved across restarts; hours missed while the bot was down are run through one by one. `ctl boost BTC
+  short` pins a market by hand, `ctl boost BTC auto` hands it back.
+- `dn.funding.settled: true`: funding is booked at what the exchanges settled, read 20 s after each hour. Hours
+  the laptop slept through are booked afterwards.
+- Every market-hour is written to the journal as boosted / wrong / no gap / flat, with the hedge ratio, and the
+  totals are in `status`, `plan` and `python -m lbot.dn report`. This is the number to watch.
+- The planner turns a position round without the 1-hour re-entry wait, never before the 4-hour minimum hold, and
+  not while the weekly cost budget is spent.
+- `tools/dn_gap_backtest.py`: re-runnable study; its model of the planner is tested against the bot's own planner.
+
 ## Tooling notes
 
 - `/verify` (gstack) cannot run this repo's tests: it looks for `pytest` on PATH and the repo keeps it in `.venv`.

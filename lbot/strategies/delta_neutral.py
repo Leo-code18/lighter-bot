@@ -2161,6 +2161,10 @@ class PairController:
         usd = abs(u_tx) * px
         held = sgn(u_tx) if usd >= 1.0 else 0            # dust is not a position
         covered = bool(held) and sgn(u_hl) == -held and abs(u_hl) >= abs(u_tx) * (1.0 - 1e-9)
+        # the rule's own example counts in dollars ("$100 ... hedged for $50"): with the same units on both legs the
+        # hedge is worth a hair less whenever its exchange's price is the lower one. Kept apart: nobody outside
+        # Lighter knows whether that costs anything
+        usd_hl = abs(u_hl) * m["mid"][1] if m["mid"][0] and m["mid"][1] else None
         res = dn_gap.classify(held, gap)
         L = self.ledger
         if res == "boosted":
@@ -2179,7 +2183,9 @@ class PairController:
         self.journal.write("gap", sym=sym, hour=ts, primary_pct_h=None if a is None else a[0],
                            hedge_pct_h=None if b is None else b[0], gap_pct_h=None if gap is None else round(gap, 6),
                            held=held, usd=round(usd, 2), hedge_ratio=round(-u_hl / u_tx, 6) if u_tx else None,
-                           covered=covered, result=res)
+                           covered=covered, hedge_usd=None if usd_hl is None else round(usd_hl, 2),
+                           covered_usd=None if usd_hl is None or not held else bool(covered and usd_hl >= usd),
+                           result=res)
 
     def _gap_decide(self, sym: str) -> bool:
         """dn.boost.auto: run the hours settled since the last look through the count (dn_gap.majority_dir), one

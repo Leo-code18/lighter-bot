@@ -65,7 +65,7 @@ def boost_hours(gaps: list[dict]) -> dict:
     for r in gaps:
         seen[(r.get("sym"), r.get("hour"))] = r
     out = {"hours": 0, "boosted": 0, "wrong": 0, "nogap": 0, "flat": 0, "unknown": 0, "underhedged": 0,
-           "by_market": {}}
+           "short_usd": 0, "by_market": {}}
     for (sym, _), r in seen.items():
         res = r.get("result")
         if res not in ("boosted", "wrong", "nogap", "flat", "unknown"):
@@ -77,6 +77,8 @@ def boost_hours(gaps: list[dict]) -> dict:
             d[res] += 1
         if r.get("held") and not r.get("covered"):
             out["underhedged"] += 1
+        elif r.get("held") and r.get("covered_usd") is False:
+            out["short_usd"] += 1                        # as many units, worth less at its own exchange's price
     n = out["hours"] - out["unknown"]
     out["strict"] = out["boosted"] / n if n else None
     out["lenient"] = (out["boosted"] + out["nogap"]) / n if n else None
@@ -149,5 +151,6 @@ def report_cli(folder: str) -> int:
             print(f"| {sym} | {m['hours']} | {m['boosted']} | {m['wrong']} | {m['nogap']} | {m['flat']} | {m['unknown']} |")
         print(f"\nBoosted share: {pct(b['strict'])} if an hour with no gap earns no boost, {pct(b['lenient'])} if it "
               f"does (Lighter has not said). Direction changes by the hourly rule: {a['turns']}. Held hours with a "
-              f"hedge smaller than the position: {b['underhedged']}.")
+              f"hedge smaller than the position: {b['underhedged']} in units, and {b['short_usd']} more in dollars "
+              f"only (the same units, the hedge exchange's price the lower one).")
     return 0

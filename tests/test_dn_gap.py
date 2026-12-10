@@ -525,7 +525,24 @@ async def test_a_hedge_smaller_than_the_position_is_counted(tmp_path, clock):
     await tick_all(ctl)
     (g,) = records(ctl, "gap")
     assert g["result"] == "boosted" and not g["covered"] and g["hedge_ratio"] == pytest.approx(0.0149 / 0.015, rel=1e-5)
-    assert ctl.ledger.underhedged_h == 1
+    assert ctl.ledger.underhedged_h == 1 and g["covered_usd"] is False
+
+
+async def test_a_hedge_of_the_same_units_can_be_worth_less_in_dollars(tmp_path, clock):
+    """The rule's example counts dollars. The same units on both legs are worth a little less on the exchange with
+    the lower price: journalled apart, so a run shows how often (what Lighter makes of it is not published)."""
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, gap_cfg(tmp_path, window_h=0), carry=0.0)
+    await tick_all(ctl)
+    hold(tx_ex, hl_ex, "BTC", -0.015)
+    await next_hour(ctl, clock, txf, hlf)
+    mid_tx, mid_hl = ctl._fund_pending[HOUR0 + 3600]["m"]["BTC"]["mid"]
+    feed(ctl, "BTC", {HOUR0 + 3600: (0.0010, 0.0004)})
+    await tick_all(ctl)
+    (g,) = records(ctl, "gap")
+    assert g["covered"] and g["hedge_ratio"] == 1.0 and g["hedge_usd"] == pytest.approx(0.015 * mid_hl, abs=0.01)
+    assert g["covered_usd"] is (mid_hl >= mid_tx) and ctl.ledger.underhedged_h == 0
+    rep = boost_hours([g, {**g, "hour": g["hour"] + 3600, "covered_usd": False}, {**g, "hour": 1, "covered_usd": None}])
+    assert rep["underhedged"] == 0 and rep["short_usd"] == (2 if g["covered_usd"] is False else 1)
 
 
 def test_the_report_counts_a_market_hour_once():
@@ -535,6 +552,7 @@ def test_the_report_counts_a_market_hour_once():
             {"kind": "gap", "sym": "BTC", "hour": 3, "result": "unknown", "held": -1, "covered": True}]
     b = boost_hours(recs)
     assert b["hours"] == 3 and b["boosted"] == 1 and b["nogap"] == 1 and b["unknown"] == 1 and b["underhedged"] == 1
+    assert b["short_usd"] == 0
     assert b["strict"] == pytest.approx(0.5) and b["lenient"] == pytest.approx(1.0)
     assert boost_hours([])["strict"] is None
 
