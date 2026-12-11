@@ -40,14 +40,20 @@ log = logging.getLogger("lbot.paper")
 BOOK_FIRST_S = 2.0
 # 12 Dec audit, paper-3: a trade whose venue timestamp is more than this before our order rested cannot have hit it.
 # A tolerance, not a bare compare, because the venue's clock and this computer's differ by up to a few hundred ms.
+# 12 Dec audit 2, paper2-2: used only while no skew is learnt (_trade_clock).
 TRADE_TS_TOL_S = 1.0
 # 12 Dec audit, paper-3 (review): the venue's clock and this computer's can differ by more than the tolerance, and
 # paper checks no skew. The offset is estimated as the smallest (arrival - venue stamp) over this window of our
 # clock: that is the skew plus the fastest delivery, never less than the skew, so a correction by it never skips a
 # trade that the true skew would let through. A late message has a larger lag and cannot lower it. Used only after
-# the samples have run for SKEW_WARMUP_S; before that (and after a quiet window) the bare check applies.
+# the samples have run for SKEW_WARMUP_S; before that (and after a quiet window) the bare check applies, unless an
+# earlier estimate is still kept (SKEW_KEEP_S).
 SKEW_WINDOW_S = 300.0
 SKEW_WARMUP_S = 60.0
+# 12 Dec audit 2, paper2-3 (skeptic's improvement): the last learnt skew is kept through a quiet window and the
+# warm-up that follows it, and expires this long after it was last learnt. Not saved: after a restart it is rebuilt
+# from the trades, and until then the bare check applies, as before.
+SKEW_KEEP_S = 3600.0
 
 
 def _venue_s(ts: int) -> float:
@@ -90,12 +96,29 @@ class PaperExchange(Exchange):
         self.mmr = mmr
         self.orders: dict[int, LiveOrder] = {}
         self._pending_mod: dict[int, tuple[float, float, float]] = {}   # cid -> (price, size, at)
-        self._book_cut: dict[int, tuple[float, float, float]] = {}      # paper-2: cid -> (cut size, price, at)
+        # paper-2: cid -> the book cuts not yet taken by their trade messages, oldest first, each (size, price, at).
+        # 12 Dec audit 2, paper2-4: a list, so that each cut expires BOOK_FIRST_S after its own book update; a sum
+        # dated by the newest update kept old cuts alive on a busy level. Pruned on every new cut, dropped with the
+        # order.
+        self._book_cut: dict[int, list[tuple[float, float, float]]] = {}
+        # 12 Dec audit 2, paper2-1/paper2-2: cid -> the level at its price last seen while the order was on its way
+        # (pending). A drop of that level is a cut like one on a resting order. Dropped when it opens or is gone.
+        self._seen: dict[int, float] = {}
+        # 12 Dec audit 2, review E: the same for a Modify on its way, which re-queues at the back of its new price
+        # (Lighter): cid -> (new price, level there last seen, since when), and the drops of that level as cuts
+        # (size, price, at). Kept apart from _book_cut because the order still rests at the old price until the
+        # Modify lands; moved into _book_cut when it re-queues. Dropped wherever _pending_mod is.
+        self._seen_mod: dict[int, tuple[float, float, float]] = {}
+        self._mod_cut: dict[int, list[tuple[float, float, float]]] = {}
+        # review E: non-IOC orders cancelled while still on their way. They rest from active_at until the cancel
+        # lands, so they are activated then (post-only check, queue measured) instead of trading with queue 0.
+        self._unopened: set[int] = set()
         # paper-3 review: (arrival, lag) with lags rising, so the front is the window's smallest lag; and since when
         # the samples have run without a gap of SKEW_WINDOW_S
         self._lags: deque[tuple[float, float]] = deque()
         self._lags_since: float | None = None
         self._skew_warned = False
+        self._last_skew: tuple[float, float] | None = None    # paper2-3: (last learnt skew, when)
         # paper-1, per batch of trades (on_trades): each taker order's trades, the size it already filled into our
         # orders, and the size it gave to the queue ahead of each of our orders
         self._taker_trades: dict = {}
@@ -126,6 +149,9 @@ class PaperExchange(Exchange):
                     orig_size=op.size, created=now, modified=now, status="pending",
                     reduce_only=op.reduce_only, tag=op.tag, tif=op.tif,
                     active_at=now + (self.lat_taker if op.tif == "ioc" else self.lat_place))
+                bk = self.feed.books.get(op.symbol)
+                if op.tif != "ioc" and bk is not None and bk.ready:   # 12 Dec audit 2, paper2-1: see on_book
+                    self._seen[op.cid] = bk.size_at(op.price, op.is_ask)
                 rep.results.append(OpResult(True, "accepted"))
             elif isinstance(op, Modify):
                 self.modifies += 1
@@ -134,6 +160,11 @@ class PaperExchange(Exchange):
                     rep.results.append(OpResult(False, "unknown-order"))
                     continue
                 self._pending_mod[op.cid] = (op.price, op.size, now + max(self.lat_place, self.lat_cancel))
+                bk = self.feed.books.get(o.symbol)
+                if o.tif != "ioc" and bk is not None and bk.ready:   # review E: paper2-1 for a re-queue, see on_book
+                    prev = self._seen_mod.get(op.cid)
+                    since = prev[2] if prev is not None and abs(prev[0] - op.price) <= 1e-12 else now
+                    self._seen_mod[op.cid] = (op.price, bk.size_at(op.price, o.is_ask), since)
                 o.modified = now
                 rep.results.append(OpResult(True, "modify-accepted"))
             elif isinstance(op, Cancel):
@@ -142,18 +173,24 @@ class PaperExchange(Exchange):
                 if o is None:
                     rep.results.append(OpResult(False, "unknown-order"))
                     continue
+                if o.status == "pending" and o.tif != "ioc":
+                    self._unopened.add(op.cid)               # review E: it still rests until the cancel lands
                 o.status = "cancelling"
                 o.cancel_at = now + self.lat_cancel
-                self._pending_mod.pop(op.cid, None)
+                self._drop_mod(op.cid)
                 rep.results.append(OpResult(True, "cancel-accepted"))
             elif isinstance(op, CancelAll):
                 for o in self.orders.values():
                     if op.symbol is None or o.symbol == op.symbol:
                         if o.status != "cancelling":
+                            if o.status == "pending" and o.tif != "ioc":
+                                self._unopened.add(o.cid)
                             o.status = "cancelling"
                             o.cancel_at = now + self.lat_cancel
                 if op.symbol is None:
                     self._pending_mod.clear()
+                    self._seen_mod.clear()
+                    self._mod_cut.clear()
                 rep.results.append(OpResult(True, "cancel-all-accepted"))
         self.advance(now)
         return rep
@@ -189,6 +226,16 @@ class PaperExchange(Exchange):
         self.orders.clear()
         self._pending_mod.clear()
         self._book_cut.clear()
+        self._seen.clear()
+        self._seen_mod.clear()
+        self._mod_cut.clear()
+        self._unopened.clear()
+
+    def _drop_mod(self, cid: int) -> None:
+        """A pending Modify is gone (cancelled, filled, order removed): forget it and what was seen for it."""
+        self._pending_mod.pop(cid, None)
+        self._seen_mod.pop(cid, None)
+        self._mod_cut.pop(cid, None)
 
     def liq_distance_pct(self, sym: str) -> float | None:
         marks = self.marks()
@@ -209,6 +256,8 @@ class PaperExchange(Exchange):
             pm = self._pending_mod.get(cid)
             if pm and now >= pm[2] and o.status != "cancelling":
                 del self._pending_mod[cid]
+                seen_mod = self._seen_mod.pop(cid, None)
+                mod_cuts = self._mod_cut.pop(cid, [])
                 if self.modify_keeps_queue and o.status == "open":
                     # amended in place: no re-queue at the back. Moving to a new price, assume half the level
                     # arrived before our original time (the venue keeps our sequence, the book does not say
@@ -226,11 +275,31 @@ class PaperExchange(Exchange):
                 o.orig_size = pm[1]
                 o.status = "pending"
                 o.active_at = now
+                # 12 Dec audit 2, review E (paper2-1 for a re-queue): the queue is measured below on the level as it is
+                # now, so the drops of that level seen since the Modify was sent become this order's cuts, as for a
+                # Place that opens late. Earlier cuts at the same price stay, but only those from before the Modify
+                # (the later ones are in mod_cuts already); cuts at the old price are dropped.
+                since = seen_mod[2] if seen_mod is not None else now
+                cuts = [c for c in self._book_cut.get(cid, ()) if abs(c[1] - o.price) <= 1e-12 and c[2] < since]
+                cuts += [c for c in mod_cuts if abs(c[1] - o.price) <= 1e-12]
+                if cuts:
+                    self._book_cut[cid] = cuts
+                else:
+                    self._book_cut.pop(cid, None)
             if o.status == "pending" and now >= o.active_at:
                 self._activate(o, now)
+            elif (cid in self._unopened and now >= o.active_at
+                  and (o.cancel_at is None or o.active_at < o.cancel_at)):
+                # review E: cancelled on its way, but it reached the venue before the cancel did: it rests until then
+                self._unopened.discard(cid)
+                self._activate(o, now)
+                if cid not in self.orders:         # refused as post-only
+                    continue
             if o.status == "cancelling" and o.cancel_at is not None and now >= o.cancel_at:
                 del self.orders[cid]
-                self._pending_mod.pop(cid, None)
+                self._drop_mod(cid)
+                self._seen.pop(cid, None)          # paper2-1: a cancel can come before the order ever opened
+                self._unopened.discard(cid)
 
     def _activate_ioc(self, o: LiveOrder, now: float) -> None:
         """Reduce-only taker order: walks the REAL book at arrival time, fills what is inside its
@@ -266,6 +335,8 @@ class PaperExchange(Exchange):
             self.on_order_event("ioc-done", o, f"filled {got:.6f} of {o.size:.6f}")
 
     def _activate(self, o: LiveOrder, now: float) -> None:
+        # paper2-1: from here on, on_book cuts the queue itself; the cuts seen while it was on its way stay in _book_cut
+        self._seen.pop(o.cid, None)
         if o.tif == "ioc":
             self._activate_ioc(o, now)
             return
@@ -280,6 +351,8 @@ class PaperExchange(Exchange):
                 del self.orders[o.cid]
                 return
             o.queue_ahead = bk.size_at(o.price, o.is_ask)
+        if o.status == "cancelling":               # review E: rests until its cancel lands; no "open" event
+            return
         o.status = "open"
         if self.on_order_event:
             self.on_order_event("open", o, "")
@@ -289,17 +362,88 @@ class PaperExchange(Exchange):
         bk = self.feed.books[sym]
         now = self.clock()
         for o in self.orders.values():
-            if o.symbol == sym and o.status in ("open", "cancelling") and o.queue_ahead > 0:
+            if (o.symbol == sym and (o.status == "pending" or o.cid in self._unopened) and o.tif != "ioc"
+                    and bk.ready):
+                # 12 Dec audit 2, paper2-1/paper2-2: the order is on its way (or due, but not yet opened: the strategy
+                # advances paper only on its tick, a submit or a trade batch). It will open on the level as the book
+                # shows it then, so a trade this update already shows must not shorten its queue again when its
+                # message comes: record the drop as a cut. A drop by cancels is recorded too: stricter, see BOOK_FIRST_S.
+                lvl = bk.size_at(o.price, o.is_ask)
+                seen = self._seen.get(o.cid)
+                if seen is not None and lvl < seen:
+                    self._add_cut(o, seen - lvl, now)
+                self._seen[o.cid] = lvl
+            elif o.symbol == sym and o.status in ("open", "cancelling") and o.queue_ahead > 0:
                 lvl = bk.size_at(o.price, o.is_ask)
                 if lvl < o.queue_ahead:
                     # 12 Dec audit, paper-2: remember what this update removed, so that the trade message behind it
                     # (if a trade caused it) does not shorten the queue a second time in _match
-                    c = self._book_cut.get(o.cid)
-                    prev = c[0] if c and c[1] == o.price and now - c[2] <= BOOK_FIRST_S else 0.0
-                    self._book_cut[o.cid] = (prev + o.queue_ahead - lvl, o.price, now)
+                    self._add_cut(o, o.queue_ahead - lvl, now)
                     o.queue_ahead = lvl
-        for cid in [c for c in self._book_cut if c not in self.orders]:
-            del self._book_cut[cid]
+        # 12 Dec audit 2, review E: a Modify on its way that will re-queue at its new price: a drop of that level is
+        # a cut for the re-queued order, exactly as for a Place on its way (above)
+        for cid, (mp, seen, since) in list(self._seen_mod.items()):
+            o = self.orders.get(cid)
+            if o is None or o.symbol != sym or o.status == "cancelling" or not bk.ready:
+                continue
+            lvl = bk.size_at(mp, o.is_ask)
+            if lvl < seen:
+                self._add_cut(o, seen - lvl, now, mp, self._mod_cut)
+            self._seen_mod[cid] = (mp, lvl, since)
+        for d in (self._book_cut, self._seen, self._seen_mod, self._mod_cut):
+            for cid in [c for c in d if c not in self.orders]:
+                del d[cid]
+
+    def _add_cut(self, o: LiveOrder, size: float, now: float, price: float | None = None,
+                 store: dict | None = None) -> None:
+        """12 Dec audit 2, paper2-4: a new cut is kept beside the earlier ones, each with its own date, so each expires
+        BOOK_FIRST_S after its own book update. Expired cuts and cuts at another price are dropped here, so the list
+        holds at most the cuts of the last BOOK_FIRST_S. (review E: price/store default to the order's price and
+        _book_cut; a pending Modify's cuts use its new price and _mod_cut.)"""
+        price = o.price if price is None else price
+        store = self._book_cut if store is None else store
+        cuts = [c for c in store.get(o.cid, ())
+                if abs(c[1] - price) <= 1e-12 and now - c[2] <= BOOK_FIRST_S]
+        cuts.append((size, price, now))
+        store[o.cid] = cuts
+
+    def _take_cut(self, o: LiveOrder, size: float, now: float, price: float | None = None,
+                  store: dict | None = None) -> float:
+        """paper-2: how much of a trade at our price (size) the cuts the book already made take, oldest cut first
+        (paper2-4: the trade messages behind them come in that order); the cuts are reduced by it. An expired cut
+        or one at another price takes nothing and is dropped."""
+        price = o.price if price is None else price
+        store = self._book_cut if store is None else store
+        taken = 0.0
+        keep = []
+        for c_size, c_price, c_at in store.get(o.cid, ()):
+            if abs(c_price - price) > 1e-12 or now - c_at > BOOK_FIRST_S:
+                continue
+            done = min(c_size, size - taken)
+            taken += done
+            if c_size - done > 1e-12:
+                keep.append((c_size - done, c_price, c_at))
+        if keep:
+            store[o.cid] = keep
+        else:
+            store.pop(o.cid, None)
+        return taken
+
+    def _flight_trade(self, sym: str, tr: Trade, now: float) -> None:
+        """12 Dec audit 2, review E: a trade message that arrives while our order (or its Modify) is still on its way
+        takes the cut its book update made, as it would on a resting order; it touches nothing else (the order is
+        not on the venue yet). Otherwise the cut outlives its trade and swallows the first real trade after the
+        order rests. Never looser than the venue: a message whose book update has not come yet takes an earlier cut,
+        and its own update then makes a new cut that can only absorb a later trade."""
+        for o in self.orders.values():
+            if o.symbol != sym or o.tif == "ioc" or tr.taker_is_buy != o.is_ask:
+                continue
+            if ((o.status == "pending" or o.cid in self._unopened) and o.cid in self._book_cut
+                    and abs(tr.price - o.price) <= 1e-12):
+                self._take_cut(o, tr.size, now)
+            sm = self._seen_mod.get(o.cid)
+            if sm is not None and o.cid in self._mod_cut and abs(tr.price - sm[0]) <= 1e-12:
+                self._take_cut(o, tr.size, now, sm[0], self._mod_cut)
 
     @staticmethod
     def _taker_key(tr: Trade):
@@ -335,8 +479,9 @@ class PaperExchange(Exchange):
                 g = sorted((trades[i] for i in idx), key=lambda t: t.price if t.taker_is_buy else -t.price)
                 for i, t in zip(idx, g):
                     order[i] = t
-        skew = self._skew(now)
+        skew, tol = self._trade_clock(now)
         for tr in order:
+            self._flight_trade(sym, tr, now)
             for o in sorted(self.orders.values(), key=lambda x: (x.created, x.cid)):
                 if o.symbol != sym or o.status not in ("open", "cancelling") or o.size <= 1e-12:
                     continue
@@ -347,7 +492,7 @@ class PaperExchange(Exchange):
                 # 12 Dec audit, paper-3: a late message can carry a trade that executed before our order rested on
                 # the venue; it cannot have hit us. ts_ms 0 = unknown (dYdX, tests): checked on arrival time only.
                 # The stamp is moved onto our clock by the estimated skew (review; 0 until it is known)
-                if tr.ts_ms > 0 and _venue_s(tr.ts_ms) + skew < o.active_at - TRADE_TS_TOL_S:
+                if tr.ts_ms > 0 and _venue_s(tr.ts_ms) + skew < o.active_at - tol:
                     continue
                 self._match(o, tr, now)
         self._note_lag(now, trades)
@@ -367,7 +512,21 @@ class PaperExchange(Exchange):
             self._skew_warned = True
             log.warning("paper: this computer's clock and the venue's differ by about %.1f s (more than the %.1f s "
                         "tolerance); trade times are corrected by it", skew, TRADE_TS_TOL_S)
+        self._last_skew = (skew, now)
         return skew
+
+    def _trade_clock(self, now: float) -> tuple[float, float]:
+        """(skew, tolerance) for the paper-3 check of a trade's venue stamp against our order's rest time.
+
+        12 Dec audit 2, paper2-2: once a skew is learnt, no tolerance. The estimate is the skew plus the fastest
+        delivery, so a stamp corrected by it is never earlier than the trade really was: a trade it puts before our
+        order rested really was, and the 1 s tolerance only let such trades (already in the book our queue was
+        measured on) hit us a second time. paper2-3: the last learnt skew stays in use through a quiet window and
+        the warm-up after it, up to SKEW_KEEP_S. With none learnt (a fresh start): no correction, 1 s tolerance."""
+        self._skew(now)                                     # refreshes _last_skew while the window has one
+        if self._last_skew is not None and now - self._last_skew[1] <= SKEW_KEEP_S:
+            return self._last_skew[0], 0.0
+        return 0.0, TRADE_TS_TOL_S
 
     def _note_lag(self, now: float, trades: list[Trade]) -> None:
         stamps = [_venue_s(t.ts_ms) for t in trades if t.ts_ms > 0]
@@ -394,21 +553,10 @@ class PaperExchange(Exchange):
         avail = tr.size
         key = self._taker_key(tr)
         if at:
-            spent = 0.0
-            c = self._book_cut.get(o.cid)
-            if c is not None:
-                # 12 Dec audit, paper-2: the part of this trade that a book update already cut from our queue went
-                # to the makers ahead of us; it neither shortens the queue again nor fills us
-                if abs(c[1] - o.price) > 1e-12 or now - c[2] > BOOK_FIRST_S:
-                    del self._book_cut[o.cid]
-                else:
-                    done = min(c[0], avail)
-                    avail -= done
-                    spent += done
-                    if c[0] - done > 1e-12:
-                        self._book_cut[o.cid] = (c[0] - done, c[1], c[2])
-                    else:
-                        del self._book_cut[o.cid]
+            # 12 Dec audit, paper-2: the part of this trade that a book update already cut from our queue went to the
+            # makers ahead of us; it neither shortens the queue again nor fills us
+            spent = self._take_cut(o, avail, now) if o.cid in self._book_cut else 0.0
+            avail -= spent
             take = min(o.queue_ahead, avail)
             o.queue_ahead -= take
             avail -= take
@@ -442,6 +590,6 @@ class PaperExchange(Exchange):
         self.fills.append(f)
         if o.size <= self.specs[o.symbol].step / 2:
             self.orders.pop(o.cid, None)
-            self._pending_mod.pop(o.cid, None)
+            self._drop_mod(o.cid)
         if self.on_fill:
             self.on_fill(f)

@@ -96,41 +96,144 @@ def boost_hours(gaps: list[dict]) -> dict:
     return out
 
 
-def analyse(recs: list[dict]) -> dict:
+def _fresh(r: dict) -> bool:
+    return r.get("kind") == "start" and r.get("resumed") is False
+
+
+def split_runs(recs: list[dict]) -> list[list[dict]]:
+    """12 Dec audit 2, journal-1 / journal-2: a channel folder keeps every run it ever had. A new run begins at a
+    `start` record with `resumed: false`; a restart that resumed the saved run (`resumed: true`) stays inside its
+    run. Journals older than that field carry no marker: everything before the first fresh start stays one block."""
+    runs, cur = [], []
+    for r in recs:
+        if _fresh(r) and cur:
+            runs.append(cur)
+            cur = []
+        cur.append(r)
+    if cur:
+        runs.append(cur)
+    return runs
+
+
+_LEDGER_SUM = ("tx_volume", "tx_maker_volume", "tx_fees", "tx_fills", "hl_volume", "hl_fees", "hl_fills",
+               "funding_tx", "funding_hl", "legging_cost", "cost_usd", "hours", "hours_in_market",
+               "forced_flattens", "boosted_h", "wrong_h", "nogap_h", "flat_h", "underhedged_h")
+
+
+def _week_ledgers(run: list[dict]) -> list[dict]:
+    """The final ledger of each points epoch in one run: the `epoch` record journalled at the roll, or, for the
+    current week, its newest 5-minute `ledger` record (12 Dec audit 2, clock-4: never chosen by kind).
+
+    12 Dec audit 2, review E: the record with the most `hours`, the newest on a tie, not simply the newest. A ledger
+    is cumulative within its week (a resumed restart rolls it back by at most the 2 s between state saves), so the
+    full record wins, while clock-3's empty duplicate `epoch` record, journalled later after a clock step back over
+    Monday 00:00, cannot replace it."""
+    per = {}
+    key = lambda r: ((r.get("hours") or 0), (r.get("t") or 0))            # noqa: E731
+    for r in run:
+        if r.get("kind") in ("ledger", "epoch"):
+            k = r.get("epoch") or 0
+            if k not in per or key(r) >= key(per[k]):
+                per[k] = r
+    return [per[k] for k in sorted(per)]
+
+
+def _processes(run: list[dict]) -> list[list[dict]]:
+    """review E: one run cut at EVERY `start` record, resumed or not: each piece is one process's lifetime, so the
+    time between two pieces is downtime. Older records with no run marker still have their `start` records."""
+    out, cur = [], []
+    for r in run:
+        if r.get("kind") == "start" and cur:
+            out.append(cur)
+            cur = []
+        cur.append(r)
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _sum_ledgers(weeks: list[dict]) -> dict:
+    """Weekly ledgers added up, so the '(ledger)' rows span what the journal rows span. avg_oi_usd is
+    hours-weighted; a single week is returned as it is."""
+    if len(weeks) <= 1:
+        return dict(weeks[0]) if weeks else {}
+    out = {k: sum(w.get(k) or 0 for w in weeks) for k in _LEDGER_SUM}
+    h = sum(w.get("hours") or 0 for w in weeks)
+    out["avg_oi_usd"] = round(sum((w.get("avg_oi_usd") or 0) * (w.get("hours") or 0) for w in weeks) / h, 2) if h else None
+    out["epoch"] = weeks[-1].get("epoch")
+    out["weeks"] = len(weeks)
+    return out
+
+
+def analyse(recs: list[dict], all_runs: bool = False, run: int = -1) -> dict:
+    # 12 Dec audit 2, journal-1: by default only the LAST run in the list (from its last fresh `start`), so the
+    # summed journal rows and the '(ledger)' rows describe the same trades and `hours` is that run's own.
+    # all_runs=True is the old whole-folder view. review E: `run` picks one run by its index in split_runs()
+    # (negative from the end), so an earlier run stays readable after a newer one started in the same folder.
+    runs = split_runs(recs)
+    runs_total = len(runs)
+    unmarked = bool(runs) and not _fresh(runs[0][0])       # a leading block with no run marker (older journals)
+    sel = None
+    if not all_runs and runs:
+        if not -runs_total <= run < runs_total:
+            raise ValueError(f"no run {run}: the folder holds runs 0 to {runs_total - 1}")
+        sel = run % runs_total
+        runs = [runs[sel]]
+    recs = [r for run in runs for r in run]
     by = defaultdict(list)
     for r in recs:
         by[r.get("kind")].append(r)
     fills = by["fill"]
     tx = [f for f in fills if f["leg"] == "txflow"]
     hl = [f for f in fills if f["leg"] == "hedge"]
-    # hedge delay: each TxFlow fill to the first later hedge fill on the same market
+    # hedge delay: each TxFlow fill to the first later hedge fill on the same market. 12 Dec audit 2, journal-2:
+    # within its own run only (a dust fill left unhedged when a run ended is not hedged by the next run's fill);
+    # restarts that resumed the run are inside it, so a restart between a fill and its hedge still counts.
     delays = []
-    for f in tx:
-        nxt = next((h for h in hl if h["sym"] == f["sym"] and h["t"] >= f["t"]), None)
-        if nxt is not None:
-            delays.append(nxt["t"] - f["t"])
+    for run in runs:
+        rhl = [f for f in run if f.get("kind") == "fill" and f["leg"] == "hedge"]
+        for f in run:
+            if f.get("kind") != "fill" or f["leg"] != "txflow":
+                continue
+            nxt = next((h for h in rhl if h["sym"] == f["sym"] and h["t"] >= f["t"]), None)
+            if nxt is not None:
+                delays.append(nxt["t"] - f["t"])
     naked = [r["after_s"] for r in by["hedged"]]
-    holds = []
     plans = by["plan"]
-    for a, b in zip(plans, plans[1:]):
-        holds.append((b["t"] - a["t"]) / 3600)
+    # 12 Dec audit 2, clock-4: the newest ledger, by epoch then time. `ledger + epoch` lists put every finished
+    # week's `epoch` record after the current week's ledgers, so the report showed a stale week as current.
     ledgers = by["ledger"] + by["epoch"]
-    last = ledgers[-1] if ledgers else {}
-    t0 = recs[0]["t"] if recs else None
-    t1 = recs[-1]["t"] if recs else None
+    last = max(ledgers, key=lambda r: (r.get("epoch") or 0, r.get("t") or 0)) if ledgers else {}
+    weeks = [w for run in runs for w in _week_ledgers(run)]
+    ledger_runs = sum(1 for run in runs if any(r.get("kind") in ("ledger", "epoch") for r in run))
+    # hours: each run's own span, added up (the gaps between runs are not run time). review E: in the whole-folder
+    # view, or for the unmarked block, each process's own span, so the downtime between its old runs does not count.
+    span_unmarked = unmarked and (all_runs or sel == 0)
+    hours = sum((seg[-1]["t"] - seg[0]["t"]) / 3600 for run in runs
+                for seg in (_processes(run) if span_unmarked or all_runs else [run]))
     # 12 Dec audit, funding-1: a restart inside the 2 s before a state save books and journals a settled hour a
     # second time (the ledger rolls back with the state, the journal does not). Each leg books each hour at most
     # once, so records that carry an `hour` count once per (leg, sym, hour), the last one kept, as boost_hours does
-    # for `gap`. Records of the legacy hourly path carry no `hour` and are all summed, as before.
+    # for `gap`. Records of the legacy hourly path carry no `hour` and are all summed, as before. (12 Dec audit 2,
+    # journal-1: and per run, since two runs are two paper accounts.)
     fund_hour, fund_legacy = {}, []
-    for r in by["funding"]:
-        if r.get("hour") is None:
-            fund_legacy.append(r)
-        else:
-            fund_hour[(r.get("leg"), r.get("sym"), r.get("hour"))] = r
+    for i, run in enumerate(runs):
+        for r in run:
+            if r.get("kind") != "funding":
+                continue
+            if r.get("hour") is None:
+                fund_legacy.append(r)
+            else:
+                fund_hour[(i, r.get("leg"), r.get("sym"), r.get("hour"))] = r
+    first = runs[-1][0] if runs else {}
     return {
+        "runs": len(runs), "runs_total": runs_total, "all_runs": all_runs, "run_index": sel,
+        "unmarked": span_unmarked,                             # the span holds records with no run marker
+        "run_start": (first.get("run_started") or first.get("t")) if _fresh(first) else None,
+        "restarts": sum(1 for r in by["start"] if r.get("resumed") is True),
+        "ledger": _sum_ledgers(weeks), "ledger_weeks": weeks, "ledger_runs": ledger_runs,
         "boost": boost_hours(by["gap"]), "turns": sum(1 for r in by["boost"] if r.get("why") == "gap"),
-        "hours": (t1 - t0) / 3600 if recs else 0.0,
+        "hours": hours,
         "tx_fills": len(tx), "hl_fills": len(hl),
         "tx_volume": sum(f["px"] * f["sz"] for f in tx), "hl_volume": sum(f["px"] * f["sz"] for f in hl),
         "tx_fees": sum(f["fee"] for f in tx), "hl_fees": sum(f["fee"] for f in hl),
@@ -145,24 +248,91 @@ def analyse(recs: list[dict]) -> dict:
     }
 
 
-def report_cli(folder: str) -> int:
+def _utc(t) -> str:
+    return "-" if not t else time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(t)))
+
+
+def _run_list(recs: list[dict]) -> str:
+    """review E: one line naming each run in the folder (its index for --run, fresh start, last record, TxFlow
+    fills), so an earlier run can be picked after a newer one started."""
+    parts = []
+    for i, run in enumerate(split_runs(recs)):
+        st = (run[0].get("run_started") or run[0].get("t")) if _fresh(run[0]) else None
+        n = sum(1 for r in run if r.get("kind") == "fill" and r.get("leg") == "txflow")
+        parts.append(f"{i}: {'fresh ' + _utc(st) if st else 'no run marker, from ' + _utc(run[0].get('t'))} to "
+                     f"{_utc(run[-1].get('t'))}, {n} TxFlow fills")
+    return "Runs in this folder (--run N shows one, negative counts from the end): " + "; ".join(parts) + "."
+
+
+def report_cli(folder: str, all_runs: bool = False, run: int = -1) -> int:
     p = Path(folder)
     recs = load(p)
     if not recs:
         print(f"no dn-*.jsonl journals in {p}")
         return 1
-    a = analyse(recs)
-    L = a["last_ledger"]
-    print(f"## Pair run {p} ({a['hours']:.1f} h)\n")
+    try:
+        a = analyse(recs, all_runs=all_runs, run=run)
+    except ValueError as e:
+        print(f"{e}\n{_run_list(recs)}")
+        return 1
+    # 12 Dec audit 2, journal-1: the header says which run(s) the table covers; the '(ledger)' rows are the
+    # covered runs' weekly ledgers added up (clock-4: never a stale week's record shown as current).
+    L = a["ledger"]
+    last = a["run_index"] == a["runs_total"] - 1
+    if all_runs:
+        marked = a["runs_total"] - (1 if a["unmarked"] else 0)
+        print(f"## Pair runs {p}: every run in the folder, added up ({marked} with a fresh-start record"
+              + (", plus earlier records with no run marker" if a["unmarked"] else "")
+              + f"; {a['hours']:.1f} h, each process's own span, the downtime between them left out)\n")
+    elif a["run_start"]:
+        # older journals carry no run marker, so the number of earlier runs is not known: say only that they exist
+        more = ""
+        if a["runs_total"] > 1:
+            more = ("; the folder holds earlier runs too, --all adds them up" if last
+                    else f"; run {a['run_index']} of the {a['runs_total']} in the folder, not the newest")
+        print(f"## Pair run {p}: the run that started fresh {_utc(a['run_start'])} ({a['hours']:.1f} h, "
+              f"{a['restarts']} resumed restart(s)" + more + ")\n")
+    elif a["runs_total"] > 1:
+        print(f"## Pair run {p}: the records before the first fresh-start record ({a['hours']:.1f} h, each process's "
+              f"own span; they carry no run marker, so the runs among them count as one)\n")
+    else:
+        print(f"## Pair run {p} ({a['hours']:.1f} h, each process's own span; no fresh-start record, so every record "
+              f"in the folder)\n")
+    if a["runs_total"] > 1:
+        print(_run_list(recs) + "\n")
     print("| Item | Value |\n|---|---|")
     for k in ("tx_fills", "hl_fills", "tx_volume", "hl_volume", "tx_fees", "hl_fees", "tx_maker_share",
               "funding_usd", "hedge_delay_med_s", "hedge_delay_max_s", "naked_episodes", "naked_max_s",
               "forced_flattens", "liq_warnings", "vetoes", "venue_down", "plans"):
         print(f"| {k} | {_fmt(a[k], 3) if isinstance(a[k], float) else a[k]} |")
     if L:
-        print(f"| legging_cost (ledger) | {_fmt(L.get('legging_cost'), 3)} |")
-        print(f"| avg_oi_usd (ledger) | {_fmt(L.get('avg_oi_usd'))} |")
-        print(f"| cost_usd (ledger: fees + legging - funding) | {_fmt(L.get('cost_usd'), 3)} |")
+        weeks = a["ledger_weeks"]
+        # review E: in --all two runs can share a calendar week; each run's week is then its own row and ledger
+        n_ep = len({w.get("epoch") for w in weeks})
+        tag = ("ledger" if len(weeks) == 1 else f"ledger, {len(weeks)} weeks added up" if n_ep == len(weeks)
+               else f"ledger, {len(weeks)} run-weeks over {n_ep} calendar week{'s' if n_ep != 1 else ''} added up")
+        print(f"| legging_cost ({tag}) | {_fmt(L.get('legging_cost'), 3)} |")
+        print(f"| avg_oi_usd ({tag}) | {_fmt(L.get('avg_oi_usd'))} |")
+        print(f"| cost_usd ({tag}: fees + legging - funding) | {_fmt(L.get('cost_usd'), 3)} |")
+        f_l = (L.get("funding_tx") or 0) + (L.get("funding_hl") or 0)
+        print(f"\nThe ledger over the same span (journalled every 5 minutes, so it may trail the rows above by that "
+              f"much): tx_fills {L.get('tx_fills', '-')}, tx_volume {_fmt(L.get('tx_volume'))}, funding {f_l:.3f}.")
+        if a["ledger_runs"] < a["runs"]:
+            print(f"Only {a['ledger_runs']} of the {a['runs']} runs journalled a ledger: the ledger rows cover "
+                  f"those, the journal rows all of them.")
+        if a["unmarked"]:
+            print("Records before the first fresh-start record carry no run marker: the runs among them count as one, "
+                  "so their ledger rows show only the last ledger of each week.")
+        if len(weeks) > 1:
+            if n_ep < len(weeks):
+                print("One row per run and week: a week that two runs shared has a row for each.")
+            print("\n| Week from | Ledger at | Hours | TxFlow fills | TxFlow volume | Funding | Legging | cost_usd "
+                  "| avg OI |\n|---|---|---|---|---|---|---|---|---|")
+            for w in weeks:
+                fw = (w.get("funding_tx") or 0) + (w.get("funding_hl") or 0)
+                print(f"| {_utc(w.get('epoch'))} | {_utc(w.get('t'))} | {_fmt(w.get('hours'))} | "
+                      f"{w.get('tx_fills', '-')} | {_fmt(w.get('tx_volume'))} | {fw:.3f} | "
+                      f"{_fmt(w.get('legging_cost'), 3)} | {_fmt(w.get('cost_usd'), 3)} | {_fmt(w.get('avg_oi_usd'))} |")
     b = a["boost"]
     if b["hours"]:
         pct = lambda x: "-" if x is None else f"{100 * x:.1f}%"                # noqa: E731

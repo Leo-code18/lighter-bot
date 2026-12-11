@@ -38,13 +38,18 @@ def main(argv=None) -> int:
                    help="paper.resume: start a new paper run even if a saved one could continue")
     rep = sub.add_parser("report")
     rep.add_argument("folder", nargs="?", default="logs/dn-paper")
+    # 12 Dec audit 2, journal-1: the report covers the folder's last run; --all is the old whole-folder view
+    rep.add_argument("--all", action="store_true", help="add up every run in the folder, not only the last one")
+    # 12 Dec audit 2, review E: an earlier run stays readable after a newer one started in the same folder
+    rep.add_argument("--run", type=int, default=-1, metavar="N",
+                     help="show run N of the folder (0 = oldest, negative counts from the end; default -1, the last)")
     sub.add_parser("check")
     sub.add_parser("selftest")
     a = ap.parse_args(argv)
 
     if a.cmd == "report":
         from .strategies.dn_report import report_cli
-        return report_cli(a.folder)
+        return report_cli(a.folder, all_runs=a.all, run=a.run)
     try:
         cfg = dncfg.load_dn_config(a.config)
     except (core.ConfigError, EnvError) as e:
