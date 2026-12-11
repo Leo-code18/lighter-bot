@@ -189,9 +189,14 @@ class VolGuard:
         self.trips: list[tuple[float, str, str, float, float]] = []   # (t, sym, kind, range, move), last 200
         self.on_trip: Callable[[str, str, float, float], None] | None = None   # (sym, kind, range, move)
         self._warned: set = set()
-        if self.p["enabled"] and (self.event_blackout or self.p["pair"]["enabled"]) and self.next_event() is None:
-            log.warning("volguard: the event calendar has no future events: event blackouts and pair advice do "
-                        "nothing until data/events.yaml is extended")
+        if self.p["enabled"] and (self.event_blackout or self.p["pair"]["enabled"]):
+            if self.next_event() is None:
+                log.warning("volguard: the event calendar has no future events: event blackouts and pair advice do "
+                            "nothing until data/events.yaml is extended")
+            elif self.kinds_run_out():
+                log.warning("volguard: the event calendar has no %s left: event blackouts and pair advice do nothing "
+                            "for %s until data/events.yaml is extended", self.run_out_text(),
+                            "it" if len(self.kinds_run_out()) == 1 else "them")
 
     @classmethod
     def from_cfg(cls, cfg: dict, root=None, clock: Callable[[], float] = time.time, *,
@@ -279,6 +284,20 @@ class VolGuard:
             if e.end > now:
                 return e
         return None
+
+    def kinds_run_out(self, now: float | None = None) -> dict[str, float]:
+        """Kinds that come round (three or more in the calendar) and have none left: {kind: end of its last one}.
+        A calendar that still holds next year's FOMC meetings says nothing about a CPI that is missing."""
+        now = self.clock() if now is None else now
+        last: dict[str, list[float]] = {}
+        for e in self.events:
+            last.setdefault(e.kind, []).append(e.end)
+        return {k: max(v) for k, v in sorted(last.items()) if len(v) >= 3 and max(v) <= now}
+
+    def run_out_text(self, now: float | None = None) -> str:
+        """'CPI (the last one 2026-12-10) or NFP (the last one 2026-12-04)'; '' when no kind has run out."""
+        return " or ".join(f"{k} (the last one {datetime.fromtimestamp(t, timezone.utc):%Y-%m-%d})"
+                           for k, t in self.kinds_run_out(now).items())
 
     def scheduled(self, now: float | None = None) -> str | None:
         if not self.p["enabled"]:

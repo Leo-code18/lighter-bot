@@ -1844,6 +1844,9 @@ class PairController:
                 if self.vg.next_event(now) is None:
                     log.warning("volatility guard: no scheduled event left in data/events.yaml: pre-event advice "
                                 "is off until the calendar is extended")
+                elif self.vg.kinds_run_out(now):
+                    log.warning("volatility guard: no %s left in data/events.yaml: no pre-event advice for those "
+                                "until the calendar is extended", self.vg.run_out_text(now))
             except Exception:  # noqa: BLE001
                 pass
         self._delever_guard(now)

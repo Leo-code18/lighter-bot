@@ -7,6 +7,14 @@
 #   CPI and NFP (Employment Situation): bls.gov/schedule/2026/home.htm (08:30 ET; BLS may still move dates:
 #         re-check before each month)
 #
+# 2027, read 11 Dec 2026:
+#   FOMC: the same page (last updated 9 Dec 2026). It lists eight two-day meetings for 2027, the last one in
+#         November, and says "Each meeting date is tentative until confirmed at the meeting immediately
+#         preceding it": re-check after each meeting. The statement is on the second day.
+#   CPI and NFP for 2027 are NOT in this file yet: bls.gov refuses automated readers. Read
+#         bls.gov/schedule/2027/home.htm in a browser and add the lines. Until then the guard warns at every
+#         start that those two kinds have run out.
+#
 # Blackout = [at - before_min, at + after_min], from config volguard.events (default 30/30); the per-kind
 # values below override it. An event with start/end instead of at blacks out exactly that span.
 kinds:
@@ -21,6 +29,14 @@ events:
   - {kind: FOMC, at: "2026-09-16 14:00"}
   - {kind: FOMC, at: "2026-10-28 14:00"}
   - {kind: FOMC, at: "2026-12-09 14:00"}
+  - {kind: FOMC, at: "2027-01-27 14:00"}
+  - {kind: FOMC, at: "2027-03-17 14:00"}
+  - {kind: FOMC, at: "2027-04-28 14:00"}
+  - {kind: FOMC, at: "2027-06-09 14:00"}
+  - {kind: FOMC, at: "2027-07-28 14:00"}
+  - {kind: FOMC, at: "2027-09-15 14:00"}
+  - {kind: FOMC, at: "2027-10-27 14:00"}
+  - {kind: FOMC, at: "2027-11-17 14:00"}
   - {kind: CPI, at: "2026-05-12 08:30"}
   - {kind: CPI, at: "2026-06-10 08:30"}
   - {kind: CPI, at: "2026-07-14 08:30"}

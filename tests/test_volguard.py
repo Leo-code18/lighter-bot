@@ -7,7 +7,7 @@ import pytest
 
 from lbot import config as cfgmod
 from lbot.orders import Place, Veto
-from lbot.volguard import ET, DEFAULTS, VolGuard, load_calendar, merge, parse_local, parse_windows
+from lbot.volguard import ET, DEFAULTS, Event, VolGuard, load_calendar, merge, parse_local, parse_windows
 from conftest import build_engine, refresh
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -160,8 +160,44 @@ def test_pair_advice_before_and_during_an_event_only(events):
 def test_expired_calendar_warns(events, caplog):
     import logging
     with caplog.at_level(logging.WARNING):
-        VolGuard({}, events, clock=lambda: ts("2027-02-01T00:00"))
+        VolGuard({}, events, clock=lambda: events[-1].end + 1.0)
     assert "no future events" in caplog.text
+
+
+def test_a_kind_that_ran_out_warns_while_others_go_on(caplog):
+    """11 Dec 2026: the calendar ended with the CPI of 10 Dec and every bot said "no future events". With next
+    year's FOMC meetings added that line goes quiet, and the CPI and jobs reports would be missing unnoticed."""
+    import logging
+    ev = [Event(k, k, ts(d + "T13:30"), ts(d + "T13:00"), ts(d + "T14:00"))
+          for k, dates in (("FOMC", ("2026-10-28", "2026-12-09", "2027-01-27", "2027-03-17")),
+                           ("CPI", ("2026-10-14", "2026-11-10", "2026-12-10")),
+                           ("NFP", ("2026-11-06", "2026-12-04")),
+                           ("ELECTION", ("2026-11-03",)))
+          for d in dates]
+    g = VolGuard({}, ev, clock=lambda: ts("2026-11-01T00:00"))
+    assert g.kinds_run_out() == {} and g.run_out_text() == ""
+    now = ts("2027-01-05T00:00")
+    assert g.kinds_run_out(now) == {"CPI": ts("2026-12-10T14:00")}       # two jobs reports and one election: not
+    assert g.run_out_text(now) == "CPI (the last one 2026-12-10)"        # kinds known to come round
+    assert g.kinds_run_out(ts("2027-04-01T00:00")) == {"CPI": ts("2026-12-10T14:00"), "FOMC": ts("2027-03-17T14:00")}
+    with caplog.at_level(logging.WARNING):
+        VolGuard({}, ev, clock=lambda: now)
+    assert "no CPI (the last one 2026-12-10) left" in caplog.text and "no future events" not in caplog.text
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        VolGuard({}, ev, clock=lambda: ts("2026-11-01T00:00"))
+        VolGuard({"pair": {"enabled": False}}, ev, clock=lambda: now)    # nothing uses the calendar: nothing to say
+    assert "left" not in caplog.text
+
+
+def test_the_calendar_file_says_what_it_is_missing(events):
+    """The file as it stands on 11 Dec 2026: FOMC through November 2027; CPI and jobs reports end in Dec 2026."""
+    g = VolGuard({}, events, clock=lambda: ts("2026-12-11T00:30"))
+    assert g.next_event().kind == "FOMC" and g.next_event().at == ts("2027-01-27T19:00")     # 14:00 EST
+    assert sorted(g.kinds_run_out()) == ["CPI", "NFP"]
+    assert sum(1 for e in events if e.kind == "FOMC" and e.at > ts("2027-01-01T00:00")) == 8
+    jun = next(e for e in events if e.kind == "FOMC" and ts("2027-06-01T00:00") < e.at < ts("2027-07-01T00:00"))
+    assert jun.at == ts("2027-06-09T18:00")                              # 14:00 EDT
 
 
 # ------------------------------------------------------------------ calendar details
