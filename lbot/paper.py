@@ -113,6 +113,14 @@ class PaperExchange(Exchange):
         # review E: non-IOC orders cancelled while still on their way. They rest from active_at until the cancel
         # lands, so they are activated then (post-only check, queue measured) instead of trading with queue 0.
         self._unopened: set[int] = set()
+        # 12 Dec audit 3, papersim-5: orders that reached the venue while their book was not ready (a data-socket
+        # reconnect resets every book). Their queue and the post-only check wait for the first ready book; until then
+        # they take no trade (as if the queue ahead were endless), so they never jump to the front of the level.
+        self._unmeasured: set[int] = set()
+        # 12 Dec audit 3, review F (papersim-6): cid -> when the order last opened on the venue (_activate; a Modify
+        # that re-queues opens it again). A trade the paper-3 check skips uses up only the cuts recorded before then,
+        # the ones seen while the order travelled; a cut recorded since belongs to a later trade's message.
+        self._rested_at: dict[int, float] = {}
         # paper-3 review: (arrival, lag) with lags rising, so the front is the window's smallest lag; and since when
         # the samples have run without a gap of SKEW_WINDOW_S
         self._lags: deque[tuple[float, float]] = deque()
@@ -230,12 +238,73 @@ class PaperExchange(Exchange):
         self._seen_mod.clear()
         self._mod_cut.clear()
         self._unopened.clear()
+        self._unmeasured.clear()
+        self._rested_at.clear()
 
     def _drop_mod(self, cid: int) -> None:
         """A pending Modify is gone (cancelled, filled, order removed): forget it and what was seen for it."""
         self._pending_mod.pop(cid, None)
         self._seen_mod.pop(cid, None)
         self._mod_cut.pop(cid, None)
+
+    def _forget(self, cid: int) -> None:
+        """12 Dec audit 3, papersim-4: an order the venue refused or cancelled on its own is removed with every
+        per-order record, so nothing it left behind (a pending Modify above all) outlives it."""
+        self.orders.pop(cid, None)
+        self._drop_mod(cid)
+        self._book_cut.pop(cid, None)
+        self._seen.pop(cid, None)
+        self._unopened.discard(cid)
+        self._unmeasured.discard(cid)
+        self._rested_at.pop(cid, None)
+
+    def _ro_cap(self, o: LiveOrder, qty: float) -> float:
+        """12 Dec audit 3, papersim-1: the part of a fill of `qty` that a reduce-only order may take NOW, held to the
+        position at fill time as the venue does: 0 when flat or when the fill would add to the position, else at most
+        the position. A close of exactly the position fills in full despite float noise (a position of
+        0.014299999999999998 against 0.0143: the position then lands within 1e-12 of zero, which Pos snaps to 0)."""
+        if not o.reduce_only:
+            return qty
+        pos = self.book.size(o.symbol)
+        if abs(pos) <= 1e-12 or (pos > 0) != o.is_ask:
+            return 0.0
+        room = abs(pos)
+        if qty <= room + 1e-12:
+            return qty
+        return self.specs[o.symbol].floor_sz(room) or room
+
+    def _crosses(self, o: LiveOrder, bk) -> bool:
+        """A post-only order that would cross the (ready) book is refused, as on the exchange: counted, reported,
+        removed. True when it was refused."""
+        ba, bb = bk.best_ask, bk.best_bid
+        if (not o.is_ask and ba is not None and o.price >= ba) or (o.is_ask and bb is not None and o.price <= bb):
+            self.post_only_rejects += 1
+            self.rejects += 1
+            if self.on_order_event:
+                self.on_order_event("rejected", o, "post-only would cross")
+            self._forget(o.cid)                    # papersim-4: also its pending Modify and flight cuts
+            return True
+        return False
+
+    def _measure(self, sym: str) -> None:
+        """12 Dec audit 3, papersim-5: orders that arrived while the book of `sym` was not ready get the post-only
+        check and their queue from the first ready book. Stricter than the venue, never looser: the level may have
+        shrunk during the gap, and a crossing book refuses an order the venue may have taken."""
+        if not self._unmeasured:
+            return
+        bk = self.feed.books[sym]
+        if not bk.ready:
+            return
+        for cid in list(self._unmeasured):
+            o = self.orders.get(cid)
+            if o is None:
+                self._unmeasured.discard(cid)
+                continue
+            if o.symbol != sym:
+                continue
+            self._unmeasured.discard(cid)
+            if not self._crosses(o, bk):
+                o.queue_ahead = bk.size_at(o.price, o.is_ask)
 
     def liq_distance_pct(self, sym: str) -> float | None:
         marks = self.marks()
@@ -295,18 +364,27 @@ class PaperExchange(Exchange):
                 self._activate(o, now)
                 if cid not in self.orders:         # refused as post-only
                     continue
+            elif (o.tif == "ioc" and o.status == "cancelling" and now >= o.active_at
+                  and (o.cancel_at is None or o.active_at < o.cancel_at)):
+                # 12 Dec audit 3, papersim-2/papersim-3: an IOC cancelled on its way that reached the venue before
+                # its cancel executes there as an IOC (Lighter runs an account's transactions in nonce order, so a
+                # later cancel cannot stop it). It never rests: on_trades skips IOCs. _activate_ioc removes it.
+                self._activate(o, now)
+                continue
             if o.status == "cancelling" and o.cancel_at is not None and now >= o.cancel_at:
                 del self.orders[cid]
                 self._drop_mod(cid)
                 self._seen.pop(cid, None)          # paper2-1: a cancel can come before the order ever opened
                 self._unopened.discard(cid)
+                self._unmeasured.discard(cid)      # papersim-5
+                self._rested_at.pop(cid, None)     # review F
 
     def _activate_ioc(self, o: LiveOrder, now: float) -> None:
         """Reduce-only taker order: walks the REAL book at arrival time, fills what is inside its
         limit, cancels the rest. Standard tier charges no taker fee; fee_bps applies if set."""
         sp = self.specs[o.symbol]
         bk = self.feed.books[o.symbol]
-        left = o.size
+        left = self._ro_cap(o, o.size)              # 12 Dec audit 3, papersim-1: the venue drops the rest
         got = cost = 0.0
         if bk.ready:
             if o.is_ask:      # selling into bids, best first
@@ -341,16 +419,20 @@ class PaperExchange(Exchange):
             self._activate_ioc(o, now)
             return
         bk = self.feed.books[o.symbol]
+        self._unmeasured.discard(o.cid)            # a Modify that lands re-queues it on the book as it is now
+        # review F (papersim-6): the cuts in _book_cut now are the flight cuts; any added from here on are not. The
+        # time of this call, not active_at: a flight cut can be stamped after active_at while a due order waits for
+        # advance(). (Removed again if it is refused just below: _forget.)
+        self._rested_at[o.cid] = now
         if bk.ready:
-            ba, bb = bk.best_ask, bk.best_bid
-            if (not o.is_ask and ba is not None and o.price >= ba) or (o.is_ask and bb is not None and o.price <= bb):
-                self.post_only_rejects += 1
-                self.rejects += 1
-                if self.on_order_event:
-                    self.on_order_event("rejected", o, "post-only would cross")
-                del self.orders[o.cid]
+            if self._crosses(o, bk):               # papersim-4: removed with its pending Modify and cuts
                 return
             o.queue_ahead = bk.size_at(o.price, o.is_ask)
+        else:
+            # 12 Dec audit 3, papersim-5: no book to measure on (a reconnect is resyncing it). Queue 0 here would put
+            # the order at the front of the level for good (on_book only lowers a queue): measure it, and run the
+            # post-only check, on the first ready book instead (_measure); until then it takes no trade.
+            self._unmeasured.add(o.cid)
         if o.status == "cancelling":               # review E: rests until its cancel lands; no "open" event
             return
         o.status = "open"
@@ -361,6 +443,7 @@ class PaperExchange(Exchange):
         """Real level shrank: the queue ahead of us cannot be longer than the level itself."""
         bk = self.feed.books[sym]
         now = self.clock()
+        self._measure(sym)                          # papersim-5: orders that arrived while this book resynced
         for o in self.orders.values():
             if (o.symbol == sym and (o.status == "pending" or o.cid in self._unopened) and o.tif != "ioc"
                     and bk.ready):
@@ -390,9 +473,11 @@ class PaperExchange(Exchange):
             if lvl < seen:
                 self._add_cut(o, seen - lvl, now, mp, self._mod_cut)
             self._seen_mod[cid] = (mp, lvl, since)
-        for d in (self._book_cut, self._seen, self._seen_mod, self._mod_cut):
+        # 12 Dec audit 3, papersim-4: _pending_mod too, as a backstop for any removal path that skips _drop_mod
+        for d in (self._book_cut, self._seen, self._seen_mod, self._mod_cut, self._pending_mod, self._rested_at):
             for cid in [c for c in d if c not in self.orders]:
                 del d[cid]
+        self._unmeasured.intersection_update(self.orders)
 
     def _add_cut(self, o: LiveOrder, size: float, now: float, price: float | None = None,
                  store: dict | None = None) -> None:
@@ -408,16 +493,20 @@ class PaperExchange(Exchange):
         store[o.cid] = cuts
 
     def _take_cut(self, o: LiveOrder, size: float, now: float, price: float | None = None,
-                  store: dict | None = None) -> float:
+                  store: dict | None = None, until: float | None = None) -> float:
         """paper-2: how much of a trade at our price (size) the cuts the book already made take, oldest cut first
         (paper2-4: the trade messages behind them come in that order); the cuts are reduced by it. An expired cut
-        or one at another price takes nothing and is dropped."""
+        or one at another price takes nothing and is dropped. 12 Dec audit 3, review F: with `until`, a cut recorded
+        at or after it takes nothing and is kept as it is (a tie counts as after: the stricter side)."""
         price = o.price if price is None else price
         store = self._book_cut if store is None else store
         taken = 0.0
         keep = []
         for c_size, c_price, c_at in store.get(o.cid, ()):
             if abs(c_price - price) > 1e-12 or now - c_at > BOOK_FIRST_S:
+                continue
+            if until is not None and c_at >= until:
+                keep.append((c_size, c_price, c_at))
                 continue
             done = min(c_size, size - taken)
             taken += done
@@ -480,10 +569,15 @@ class PaperExchange(Exchange):
                 for i, t in zip(idx, g):
                     order[i] = t
         skew, tol = self._trade_clock(now)
+        self._measure(sym)                          # papersim-5: the book may be ready again before on_book ran
         for tr in order:
             self._flight_trade(sym, tr, now)
             for o in sorted(self.orders.values(), key=lambda x: (x.created, x.cid)):
                 if o.symbol != sym or o.status not in ("open", "cancelling") or o.size <= 1e-12:
+                    continue
+                # 12 Dec audit 3, papersim-3: an IOC never rests on the book; it fills only in _activate_ioc.
+                # papersim-5: an order whose queue is not measured yet takes no trade.
+                if o.tif == "ioc" or o.cid in self._unmeasured:
                     continue
                 if o.status == "cancelling" and o.cancel_at is not None and now >= o.cancel_at:
                     continue
@@ -493,6 +587,14 @@ class PaperExchange(Exchange):
                 # the venue; it cannot have hit us. ts_ms 0 = unknown (dYdX, tests): checked on arrival time only.
                 # The stamp is moved onto our clock by the estimated skew (review; 0 until it is known)
                 if tr.ts_ms > 0 and _venue_s(tr.ts_ms) + skew < o.active_at - tol:
+                    # 12 Dec audit 3, papersim-6: such a trade is what a book update seen while the order travelled
+                    # already cut: it still uses up that cut (never the queue, never a fill), or the stale cut would
+                    # swallow the first real trade after the order rested. Review F: only a cut recorded while the
+                    # order travelled; one recorded since it rested belongs to a later trade (taking it would count
+                    # that later trade twice, looser than the venue)
+                    if (tr.taker_is_buy == o.is_ask and o.cid in self._book_cut
+                            and abs(tr.price - o.price) <= 1e-12):
+                        self._take_cut(o, tr.size, now, until=self._rested_at.get(o.cid, o.active_at))
                     continue
                 self._match(o, tr, now)
         self._note_lag(now, trades)
@@ -576,6 +678,15 @@ class PaperExchange(Exchange):
         left = reach - self._taker_spent.get(key, 0.0) - self._taker_q.get((key, o.cid), 0.0)
         qty = min(o.size, avail if at else o.size, left)
         if qty <= 1e-12:
+            return
+        # 12 Dec audit 3, papersim-1: a reduce-only order is held to the position at fill time. With nothing left to
+        # reduce (flat, or the position already turned) the venue cancels it (Lighter: canceled-reduce-only); paper
+        # used to fill it and open a reversed, unhedged position.
+        qty = self._ro_cap(o, qty)
+        if qty <= 1e-12:
+            if self.on_order_event:
+                self.on_order_event("cancelled", o, "reduce-only: nothing to reduce")
+            self._forget(o.cid)
             return
         qty = self.specs[o.symbol].floor_sz(qty) or qty
         if qty <= 1e-12:

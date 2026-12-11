@@ -78,7 +78,9 @@ def hours_args(hours: float | None, deadline: float | None, first: bool, now: fl
     if first or deadline is None:
         return ["--hours", str(hours)]
     left = (deadline - now) / 3600.0
-    return None if left <= 0 else ["--hours", f"{left:.4f}"]
+    # 12 Dec audit 3, super-4: under 0.00005 h left printed as "0.0000", which the bot read as no --hours (no end
+    # time at all). The smallest value 4 decimals can carry instead: the bot starts and ends within a second
+    return None if left <= 0 else ["--hours", f"{max(left, 0.0001):.4f}"]
 
 
 def main() -> int:

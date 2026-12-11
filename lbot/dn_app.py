@@ -28,6 +28,7 @@ import logging
 import math
 import re
 import signal
+import sys
 import time
 from pathlib import Path
 
@@ -90,7 +91,9 @@ class DnPaperExchange(PaperExchange):
         eaten = self._eaten.setdefault(o.symbol, {})
         for k in [k for k, (_, at) in eaten.items() if now - at > self.eat_s]:
             del eaten[k]
-        left, got, cost = o.size, 0.0, 0.0
+        # 12 Dec audit 3, papersim-1: a reduce-only IOC takes at most the position at arrival (none from flat); the
+        # venue drops the rest. Only what is taken is eaten from the mirror.
+        left, got, cost = self._ro_cap(o, o.size), 0.0, 0.0
         if bk.ready:
             levels = sorted(bk.bids.items(), reverse=True) if o.is_ask else sorted(bk.asks.items())
             for p, sz in levels:
@@ -232,6 +235,23 @@ class DnApp:
         # the two bots start in, at least one of them sees the other
         if mode != "paper" and singleton.held_elsewhere(singleton.BOT[mode]):
             raise EnvError(f"the market maker's {mode} bot is running: one bot per account (self-matching risk)")
+        acct = "paper" if mode == "paper" else tx_creds.account[-8:]
+        # paper positions start flat every run, so a paper run keeps no plan, day or tuning state between runs:
+        # unless paper.resume is on, when the simulated accounts are saved with the plan and a restart continues
+        keep = mode != "paper" or bool(cfg["paper"].get("resume"))
+        sdir = self.root / "state"
+        state = sdir / f"{self.channel}-{cfg['env']}-{acct}.json" if keep else None
+        tuning = sdir / f"{self.channel}-tuning-{acct}.json" if keep else None
+        day = sdir / f"{self.channel}-day-{cfg['env']}-{acct}.json" if keep else None
+        if mode == "paper" and keep:
+            # 12 Dec audit 3, super-2: decided BEFORE the network spec loads below (a start that died there used up
+            # the supervisor's --fresh and the restart continued the old run), and AFTER our own mutex (a second copy
+            # that refuses to start must never set the running bot's files aside)
+            self.fresh_why = paper_resume_check(state, cfg, time.time(), self.fresh)
+            if self.fresh_why is not None:               # a fresh run: nothing of the old one may leak into it
+                for p in (state, tuning, day):
+                    if p.exists():
+                        p.replace(p.with_name(p.name + ".prev"))
 
         self.primary = dncfg.primary_venue(cfg)
         mmr_primary = float(cfg["dn"]["mmr"].get("primary", cfg["dn"]["mmr"]["txflow"]))
@@ -306,20 +326,6 @@ class DnApp:
         else:
             tx_ex = await self._txflow_exchange(tx_env, tx_creds, tx_specs, tx_max)
             hl_ex = await self._hedge_exchange(h_creds, h_specs, h_max)
-        acct = "paper" if mode == "paper" else tx_creds.account[-8:]
-        # paper positions start flat every run, so a paper run keeps no plan, day or tuning state between runs:
-        # unless paper.resume is on, when the simulated accounts are saved with the plan and a restart continues
-        keep = mode != "paper" or bool(cfg["paper"].get("resume"))
-        sdir = self.root / "state"
-        state = sdir / f"{self.channel}-{cfg['env']}-{acct}.json" if keep else None
-        tuning = sdir / f"{self.channel}-tuning-{acct}.json" if keep else None
-        day = sdir / f"{self.channel}-day-{cfg['env']}-{acct}.json" if keep else None
-        if mode == "paper" and keep:
-            self.fresh_why = paper_resume_check(state, cfg, time.time(), self.fresh)
-            if self.fresh_why is not None:               # a fresh run: nothing of the old one may leak into it
-                for p in (state, tuning, day):
-                    if p.exists():
-                        p.replace(p.with_name(p.name + ".prev"))
         tx_risk = LegRisk(dncfg.leg_risk_params(cfg, TX), cap, tx_specs, self.root, leg=TX, dn=cfg["dn"])
         hl_risk = LegRisk(dncfg.leg_risk_params(cfg, HEDGE), hl_cap, h_specs, self.root, leg=HEDGE, dn=cfg["dn"])
         pair = RiskManager(dncfg.leg_risk_params(cfg), cap + hl_cap, tx_specs, self.root, day_store=DayStore(day))
@@ -388,9 +394,12 @@ class DnApp:
         if not c.paper_resume:
             return {}
         ri = dict(c.run_info) if c.resumed else {}
+        # 12 Dec audit 3, super-4: `is not None`: an explicit --hours 0 (a restart in the run's last instant) ends
+        # the run now; it used to read as no --hours at all, a run with no end time
         if not ri.get("started"):
-            ri = {"started": now, "deadline": now + self.hours * 3600.0 if self.hours else None, "hours": self.hours}
-        elif ri.get("deadline") is None and self.hours:      # it had no end time: this start gives it one
+            ri = {"started": now, "deadline": now + self.hours * 3600.0 if self.hours is not None else None,
+                  "hours": self.hours}
+        elif ri.get("deadline") is None and self.hours is not None:   # it had no end time: this start gives it one
             ri.update(deadline=now + self.hours * 3600.0, hours=self.hours)
         c.run_info = ri
         c.save_state()
@@ -627,7 +636,16 @@ class DnApp:
         self.tasks = [asyncio.create_task(self.tx_feed.run(), name="feed-txflow"),
                       asyncio.create_task(self.hl_feed.run(), name="feed-hedge")]
         if not (await self.tx_feed.wait_ready(40.0) and await self.hl_feed.wait_ready(40.0)):
-            raise EnvError("order books did not arrive within 40 s on both venues; check connectivity")
+            # 12 Dec audit 3, super-1: this was an EnvError, i.e. exit 2, which every supervisor (the running ones
+            # too) reads as a config/key problem and stops for good: a network blip at a restart ended the run.
+            # Exit 1 is retried 30 s later by every supervisor version. Shut down cleanly first (feeds, keep-awake,
+            # journal); nothing has traded, and the engine never starts without both books
+            msg = "order books did not arrive within 40 s on both venues (network?): exit 1, the supervisor will retry"
+            log.error("%s", msg)
+            print(msg, file=sys.stderr)
+            self.exit_code = 1
+            await self.shutdown()
+            return
         await self._seed_carry()
         if dncfg.settled_feed(self.cfg):
             try:                                         # so the first plan already trades this hour's direction
@@ -646,7 +664,8 @@ class DnApp:
         log.info("pair ready: %s on %s + %s (%s)%s", self.cfg["markets"],
                  self.cfg["dn"].get("primary_env") or self.cfg["env"], self.cfg["dn"]["hedge_env"], self.mode,
                  " [two accounts, one order book: cross-account guard on]" if dncfg.same_book(self.cfg) else "")
-        deadline = time.time() + hours * 3600 if hours else None
+        # 12 Dec audit 3, super-4: an explicit --hours 0 (or less) means "end now", not "no end"; absent is no end
+        deadline = time.time() + hours * 3600 if hours is not None else None
         if self.ctl.paper_resume:
             deadline = self.ctl.run_info.get("deadline")     # a run that continues keeps its own end time
             self._say_paper_run(deadline)
@@ -863,6 +882,12 @@ HELP = """pair bot commands (python -m lbot.ctl --to dn-<mode> <command>):
 The STOP file in the bot folder cancels every resting order on both venues and sends nothing else."""
 
 
+def _day_flat(c) -> bool:
+    """12 Dec audit 3, review F: a same-day daily-loss halt with risk.flatten_on_loss_halt flattens whatever the
+    console says (`flattening` in _trade reads it), and `resume` does not stop it: the halt stays until 00:00 UTC."""
+    return bool(c.pair_risk.loss_halt) and bool(c.cfg["risk"].get("flatten_on_loss_halt", True))
+
+
 async def handle(app: DnApp, line: str) -> str:
     c = app.ctl
     parts = line.split()
@@ -892,10 +917,34 @@ async def handle(app: DnApp, line: str) -> str:
     if cmd in ("kill", "pause"):
         pr.paused, pr.flatten = "killed from console", False
         c.save_state()
+        day_flat = _day_flat(c)
+        # review F: `kill` stops a console `flatten` only; a loss-halt or outage flatten keeps going, so the reply
+        # must not say the positions stay
+        if day_flat:
+            return ("paused: resting TxFlow orders are cancelled on the next tick; the daily-loss flatten keeps "
+                    "running (reduce-only IOCs) until 00:00 UTC, `resume` does not stop it")
+        if c.loss_flatten or c.urgent_flatten:
+            return ("paused: resting TxFlow orders are cancelled on the next tick; the "
+                    f"{'loss-halt' if c.loss_flatten else 'outage'} flatten keeps running (reduce-only IOCs) "
+                    "until `resume`")
         return "paused: resting TxFlow orders are cancelled on the next tick; positions and hedging stay"
     if cmd == "exit":
         c.exit_all = True
         c.save_state()
+        # 12 Dec audit 3, console-5: under a pause or halt no maker order goes out, and `resume` (the way out of a
+        # pause) clears exit_all too, so "maker orders take every market to flat" was not true. The reply says what
+        # happens; the pause is left as it is (a paused bot must not start trading on its own)
+        if _day_flat(c):                           # review F: before the halted() branch, which it is one of
+            return ("exit noted; the daily-loss halt is already flattening: reduce-only IOCs take every market to "
+                    "flat, and it stays until 00:00 UTC (`resume` does not stop it)")
+        if c.urgent_flatten or c.loss_flatten or (pr.paused and pr.flatten):
+            return ("exit noted; a flatten is already under way: reduce-only IOCs take every market to flat "
+                    "(`resume` clears both)")
+        h = pr.halted()
+        if h is not None:
+            return (f"exit noted, but NOTHING exits yet: the bot is paused/halted ({h[0]}) and sends no maker order "
+                    f"while it is, and `resume` clears this exit too. To exit with maker orders: `resume` first, "
+                    f"then `exit`; `flatten` exits now with reduce-only IOCs (not while the STOP file is there)")
         return "exit: maker orders take every market to flat; hedges follow (`resume` to trade again)"
     if cmd == "flatten":
         pr.paused, pr.flatten = "flatten from console", True

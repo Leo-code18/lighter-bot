@@ -221,7 +221,14 @@ class App:
         self.tasks = [asyncio.create_task(self.feed.run(), name="feed")]
         self.tasks += [asyncio.create_task(s.run(), name=f"ref-{s.name}") for s in self.sources]
         if not await self.feed.wait_ready(40.0):
-            raise EnvError("order books did not arrive within 40 s; check connectivity")
+            # 12 Dec audit 3, super-1 (as in dn_app): a transient data outage is exit 1, which the supervisor
+            # retries, not EnvError/exit 2 ("config/key problem", the supervisor stops for good); clean shutdown first
+            msg = "order books did not arrive within 40 s (network?): exit 1, the supervisor will retry"
+            log.error("%s", msg)
+            print(msg, file=sys.stderr)
+            self.exit_code = 1
+            await self.shutdown()
+            return
         log.info("market data ready for %s on %s (%s)", list(self.specs), self.cfg["env"], self.mode)
         for eng in self.engines.values():
             self.tasks.append(asyncio.create_task(eng.run(), name=f"engine-{eng.name}"))
@@ -231,7 +238,8 @@ class App:
             self.tasks.append(asyncio.create_task(self._paper_report_loop(), name="report"))
             if self.cfg["paper"].get("lpp_markets"):
                 self.tasks.append(asyncio.create_task(self._lpp_loop(), name="lpp"))
-        deadline = time.time() + hours * 3600 if hours else None
+        # 12 Dec audit 3, super-4: an explicit --hours 0 (or less) means "end now", not "no end"; absent is no end
+        deadline = time.time() + hours * 3600 if hours is not None else None
         try:
             while not self.stop_event.is_set():
                 await asyncio.sleep(0.5)

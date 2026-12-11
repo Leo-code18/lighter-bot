@@ -822,6 +822,9 @@ class PairController:
         self.cooldown_until = 0.0
         self.exit_all = False                           # console `exit` / loss halt: targets 0 until `resume`
         self.urgent_flatten = False                      # outage flatten (paused until `resume`)
+        # 12 Dec audit 3, console-1: the flatten of a loss halt carried over 00:00 UTC, in its own flag so that a
+        # console `kill` (which sets pair_risk.flatten False) cannot stop it; only `resume` clears it
+        self.loss_flatten = False
         self.flattening = False                          # main loop: a flatten is in progress (hedges reduce only)
         self.stopped = False                             # STOP handled (cancels sent)
         self.disabled: set[str] = set()
@@ -935,9 +938,11 @@ class PairController:
                 # it had just closed. Only together with its pause: `resume` clears both, so a flag can never
                 # outlive the pause it came with. A file written before this has no key: False, as before
                 self.urgent_flatten = bool(d.get("urgent_flatten", False))
+                # 12 Dec audit 3, console-1: the carried loss halt's flatten, the same way (no key: False)
+                self.loss_flatten = bool(d.get("loss_flatten", False))
                 # and from the first tick: the safety loop hedges before the main loop's first _trade sets this, and
                 # a hedge that does not reduce must not re-open the leg being closed
-                self.flattening = self.urgent_flatten or self.pair_risk.flatten
+                self.flattening = self.urgent_flatten or self.pair_risk.flatten or self.loss_flatten
             log.info("dn state restored from %s: %s paused=%s", self.state_path,
                      {s: p.__dict__ for s, p in self.plans.items()}, self.pair_risk.paused)
         except (OSError, ValueError, KeyError, TypeError, IndexError):
@@ -1038,6 +1043,7 @@ class PairController:
                      "exit_all": self.exit_all, "disabled": sorted(self.disabled),
                      "paused": self.pair_risk.paused, "flatten": self.pair_risk.flatten,
                      "urgent_flatten": self.urgent_flatten,              # 12 Dec audit 2, exits-4
+                     "loss_flatten": self.loss_flatten,                  # 12 Dec audit 3, console-1
                      "down_since": {l.name: l.down_since for l in (self.tx, self.hl)},
                      "hold_only": self.hold_only, "taker_day": self.taker_day,
                      "activity_at": self.activity_at, "funding": self.fb.dump(),
@@ -1987,13 +1993,20 @@ class PairController:
             # stays unset (the halt is the old day's), so the flatten rides on a pause + flatten, which the state
             # file keeps and `resume` clears, as the console `flatten` does. Off: the halt would have held the pair
             # until 00:00 UTC and then exited through exit_all, which is what exit_all alone does now
-            flat = bool(self.cfg["risk"].get("flatten_on_loss_halt", True)) and not pr.flatten
+            flat_on = bool(self.cfg["risk"].get("flatten_on_loss_halt", True))
+            flat = flat_on and not pr.flatten
             if flat:
                 pr.paused = pr.paused or (f"pair loss halt (the day before): daily loss {eq - ref:.2f} USD <= "
                                           f"-{limit:.2f} held over 00:00 UTC: positions flattened; `resume` when checked")
                 pr.flatten = True
                 self._sync_halts()
-            if not self.exit_all or flat:
+            # 12 Dec audit 3, console-1: pr.flatten alone was undone by a console `kill`, which stopped the flatten
+            # (a same-day halt keeps flattening: `flattening` reads loss_halt). Its own flag, saved, cleared by
+            # `resume` only, keeps this halt flattening as a same-day one does
+            newly = flat_on and not self.loss_flatten
+            if flat_on:
+                self.loss_flatten = True
+            if not self.exit_all or flat or newly:
                 self.exit_all = True
                 self.save_state()
         elif now > until:
@@ -2041,7 +2054,7 @@ class PairController:
     async def _trade(self, now: float) -> None:
         pr = self.pair_risk
         halted = pr.halted()
-        self.flattening = (self.urgent_flatten or (pr.paused is not None and pr.flatten) or
+        self.flattening = (self.urgent_flatten or (pr.paused is not None and pr.flatten) or self.loss_flatten or
                            (bool(pr.loss_halt) and bool(self.cfg["risk"].get("flatten_on_loss_halt", True))))
         if self.flattening:
             await self._flatten_step()
@@ -2062,11 +2075,34 @@ class PairController:
                     await self._unwind(self.tx, s, u - goal)
         elif halted is not None:
             await self._cancel_work(f"halted: {halted[0]}")
+            await self._trim_off_grid()
         else:
             if now - self.last_plan >= self.d["plan_every_s"]:
                 self._plan(now)
             for s in self.markets:
                 await self._execute(s, now)
+
+    async def _trim_off_grid(self) -> None:
+        """12 Dec audit 3, console-4: a halt (`kill`, a rate halt, ...) cancels the entry whatever its fill state, and
+        a partly filled entry on a market whose hedge step is coarser leaves the primary off the pair grid: the hedge
+        can match only the grid floor, so the pair is underhedged for the whole pause (_execute keeps such a remainder,
+        the halted branch did not). The off-grid part is trimmed with a reduce-only IOC, down to the floor the hedge
+        matches, never below it, and never a new entry. Not under STOP (it sends nothing but cancels), not while our
+        entry's cancel is still on its way, and not when the part is under the smallest order _unwind sends (it would
+        round that up and cut below the floor)."""
+        h = self.tx.risk.halted()
+        if h is not None and not h[1]:
+            return                                       # STOP file: nothing but cancels
+        for s in self.markets:
+            pos = self.tx.exchange.pos_units(s)
+            if not pos or self.on_pair_grid(s, pos) or self.work[s] is not None or self.tx_unsettled(s):
+                continue
+            g = self.pair_step(s)
+            off = self.tx.specs[s].floor_sz(abs(pos) - math.floor(abs(pos) / g + 1e-6) * g)
+            mid = self.tx.mid(s) or 0.0
+            if off <= 0 or not mid or off * mid < self.min_usd(self.tx, s, mid) * 1.02:
+                continue
+            await self._unwind(self.tx, s, off, why="halted: trim to the pair grid (the hedge's step)")
 
     async def _flatten_step(self) -> None:
         """Reduce-only IOCs on every reachable leg that holds a position. While flattening, hedges may only
@@ -2121,6 +2157,7 @@ class PairController:
         """Console `resume`: clears pause, flatten, exit, outage flatten, and both legs' rate halts (L5)."""
         self.exit_all = False
         self.urgent_flatten = False
+        self.loss_flatten = False                        # 12 Dec audit 3, console-1: only `resume` clears it
         for leg in (self.tx, self.hl):
             leg.risk.rate_halt = None
             leg.breaches.clear()
@@ -2532,6 +2569,14 @@ class PairController:
         if not self.planner.boost_on:
             return "this config does not run the fixed-direction rule (dn.boost.directions is empty)"
         name = {1: "LONG primary / short hedge", -1: "SHORT primary / long hedge", 0: "not held"}
+        # 12 Dec audit 3, console-6: under the hourly rule only the markets the CONFIG lists keep their direction
+        # across a restart (_restore_boost), so a direction for any other market is refused, as `auto` was, instead
+        # of being accepted and silently lost at the next restart. Checked against the config, not planner.boost,
+        # which an accepted console direction used to extend
+        listed = (self.d.get("boost") or {}).get("directions") or {}
+        if self.gap_auto is not None and sym not in listed:
+            return (f"{sym} is not listed in dn.boost.directions: the hourly rule does not run it; add {sym} to "
+                    f"dn.boost.directions in the config (and restart) to set its direction")
         if direction is None:
             if self.gap_auto is None:
                 return "this config does not run the hourly rule (dn.boost.auto.window_h is 0)"

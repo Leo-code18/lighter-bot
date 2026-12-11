@@ -15,13 +15,28 @@ processes its sessions started when it restarts. Notes go to logs/supervisor-<ch
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import run_bot
 from lbot import singleton
 from run_bot import CREATE_NO_WINDOW, PY, RESTART_S, ROOT
+
+
+def fresh_taken(state: Path | None, since: float) -> bool:
+    """12 Dec audit 3, super-2: has a start of this supervisor opened its fresh paper run? True once the saved run
+    (the bot's state file) was started at or after `since`, the supervisor's own start. A start that died before
+    the bot's paper.resume check leaves the old run in place (or none), so the next start must still get --fresh."""
+    if state is None:
+        return True                                      # no saved paper run to tell from: first start only
+    try:
+        d = json.loads(state.read_text(encoding="utf-8"))
+        return float((d.get("run") or {}).get("started") or 0.0) >= since
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False                                     # missing or unreadable: a fresh run either way
 
 
 def main() -> int:
@@ -36,8 +51,13 @@ def main() -> int:
     (ROOT / "logs").mkdir(exist_ok=True)
     from lbot.dn_app import DN_BOT, DN_SUPERVISOR
     from lbot.strategies import dn_config as dncfg
+    state = None                                         # the saved paper run (paper.resume), for --fresh
     try:
-        channel = dncfg.channel(mode, dncfg.load_dn_config(a.config))
+        cfg = dncfg.load_dn_config(a.config)
+        channel = dncfg.channel(mode, cfg)
+        if mode == "paper" and (cfg.get("paper") or {}).get("resume"):
+            # the path DnApp.build saves a paper run to
+            state = Path(cfg.get("_root") or ROOT) / "state" / f"{channel}-{cfg.get('env')}-paper.json"
     except Exception:                                    # the bot itself will report the config problem
         channel = f"dn-{mode}"
     run_bot.BOT_LOG = ROOT / "logs" / f"bot-{channel}.log"
@@ -49,8 +69,9 @@ def main() -> int:
     cmd = [str(PY), "-m", "lbot.dn"] + (["--config", a.config] if a.config else []) + ["run", "--mode", mode]
     if mode == "live":
         cmd.append("--live")
-    deadline = time.time() + a.hours * 3600 if a.hours else None
-    first = True
+    started = time.time()
+    deadline = started + a.hours * 3600 if a.hours else None
+    first, fresh = True, bool(a.fresh)
     while True:
         if (ROOT / "STOP").exists():
             run_bot.note(channel, "STOP file present; not starting the bot")
@@ -63,14 +84,16 @@ def main() -> int:
         if hrs is None:
             run_bot.note(channel, "the run's hours are up (they passed while the bot was down); supervisor exits")
             return 0
-        # --fresh goes to the FIRST start only: a restart after a crash must continue the run it interrupted
-        run, first = cmd + hrs + (["--fresh"] if first and a.fresh else []), False
+        # --fresh goes to the starts until one has opened the fresh run (12 Dec audit 3, super-2: a first start that
+        # died before the bot's paper.resume check used it up); after that a restart must continue that run
+        run, first = cmd + hrs + (["--fresh"] if fresh else []), False
         with open(ROOT / "logs" / f"console-{channel}-out.txt", "ab") as out, \
                 open(ROOT / "logs" / f"console-{channel}-err.txt", "ab") as err:
             p = subprocess.Popen(run, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                  creationflags=CREATE_NO_WINDOW)
             run_bot.note(channel, f"bot started, pid {p.pid}: {' '.join(run[1:])}")
             code = run_bot.watch(channel, p)
+        fresh = fresh and not fresh_taken(state, started)
         run_bot.note(channel, f"bot exited ({code})")
         if code == 0:
             run_bot.note(channel, "clean exit (requested stop or --hours reached); supervisor exits")
