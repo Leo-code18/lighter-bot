@@ -297,6 +297,18 @@ Reading:
 - Not in any of this: points themselves, the market boosts Lighter names (earnings weeks, pre-IPO and new
   listings), and the cost of getting in and out. `--books` samples spread, depth and trade flow of both books.
 
+The rule's speed on the same 20 weeks, mean of eight markets (SOL, XRP, GOOGL, NVDA, BTC, ETH, NEAR, INTC):
+
+| Count over, lead | Boosted | Wrong | No gap, position held | No position | Changes of position a week | Funding earned, $ a week per $1,000 |
+|---|---|---|---|---|---|---|
+| 12 h, +2 | 40.3% | 6.0% | 46.7% | 7.1% | 2.0 | +0.80 |
+| 24 h, +3 | 40.3% | 7.7% | 48.3% | 3.7% | 1.4 | +0.77 |
+| **48 h, +6 (built)** | 39.5% | 9.7% | 49.7% | 1.2% | 0.8 | +0.70 |
+| 96 h, +12 | 37.9% | 11.5% | 50.0% | 0.6% | 0.4 | +0.63 |
+
+A faster count turns wrong hours mostly into hours with no position, not into boosted ones: under one point more
+boosted hours for two and a half times the turns, and fewer hours held when a no-gap hour counts. 48 h +6 stays.
+
 ### Commands
 
 | Want | Do |
