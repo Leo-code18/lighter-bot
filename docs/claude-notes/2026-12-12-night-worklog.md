@@ -206,3 +206,69 @@ modify (TxFlow primary only); slept hours missing from the ledger's hour counter
   examined further.
 
 Bot pids since 05:13: BTC 18112, SOL+XRP 36176, stocks 39900.
+
+## 7. A third audit: the edges around the trading core (05:20-06:45)
+
+Four auditors: the paper exchange under random simulation (90 runs of 4,000 steps with invariants checked after
+every step), the supervisor and the start-up, the console commands at awkward moments, and every printed number
+of the report and the tools against a recount by hand. 18 findings, 13 confirmed. Tests in
+`tests/audit_dec12d/`; the list is `tests/audit_dec12d/FINDINGS.json` on branch `aud3-dec12` (local).
+
+The numbers came out right: every figure of the report, `dn_points`, `dn_matrix` and `dn_weekly` equals the
+recount on the three live journals; NVDA's turn is scored with the side that was held when the hour was paid.
+
+| Id | Rated | What was wrong | Now |
+|---|---|---|---|
+| papersim-1 | MED | Paper filled a reduce-only order past the position: a resting close could take a leg through zero, or open one from flat. A real exchange never does | fixed: held to the position at fill time; with nothing to reduce the order is cancelled |
+| super-1 | MED | Order books later than 40 s at a start ended the run for good: exit 2, which the supervisor reads as a config problem. One network blip during a restart would have ended a week-long run | fixed: clean shutdown, exit 1, retried after 30 s (works with the supervisors already running) |
+| papersim-2, -3 | LOW | An IOC cancelled on its way never executed, and could fill as a maker meanwhile | fixed |
+| papersim-4 | LOW | A record leaked for every order modified on its way and then refused | fixed |
+| papersim-5 | LOW | An order arriving while its book resynced joined at the front of the queue with no post-only check | fixed: it waits for the first ready book |
+| papersim-6 | LOW | New on 12 Dec: a stale queue cut swallowed the first real trade after an order rested | fixed |
+| console-1 | LOW | New on 12 Dec: `kill` stopped the flatten of a loss halt carried over midnight | fixed: its own saved flag, cleared only by `resume` |
+| console-4 | LOW | `kill` cancelled a partly filled entry and left the primary larger than the hedge could match | fixed: the excess is trimmed, reduce-only |
+| console-5 | LOW | `exit` while paused promised an exit that could not run | fixed: the reply says so; `kill` and `exit` replies are true during a flatten |
+| console-6 | LOW | A console direction for a market not in `dn.boost.directions` was accepted, then lost at a restart | fixed: refused, naming the config key |
+| super-2 | LOW | `--fresh` was used up by a first start that died before it took effect | fixed (supervisor: from its next start) |
+| super-4 | LOW | A restart in the run's last 0.18 s got `--hours 0.0000`, read as "no end" | fixed |
+
+Judged not faults: `boost SYM auto` restarts the rule from the console's direction (console-3); `resume` with
+STOP present clears the flags before refusing (console-2); `dn_matrix` on a testnet folder (tools-1); the
+report's two hour counts (tools-2). Known already: super-3.
+
+- **06:42, on the running bots:** commit `17fb6af`. Written by two engineers, attacked by a reviewer (three
+  problems, all repaired; the worst: the first papersim-6 fix made paper fill too easily in one case), read by
+  me. 1,195 tests pass; the direction-change fuzz tests pass. Restarted mid-hour, all three resumed, no errors.
+  **From 06:42 the paper model changed a third time**, again only toward the exchange: a reduce-only order no
+  longer over-fills, and an order placed during a data reconnect no longer jumps the queue.
+- The supervisors of the three runs still run the code they were started with: the
+  supervisor changes of this night (`--fresh`, `--hours`) take effect at their next start. Nothing they do in
+  the meantime depends on them.
+- `tools/dn_points.py` read the last ledger record of the file; from Monday it could have shown the finished
+  week as the current one for a few minutes. Fixed the same way as the report.
+
+### Still open after round three
+
+- super-3: if a supervisor is started again after a resumed run's saved end time, it opens a new run.
+- An IOC and a cancel that arrive at the same instant are settled for the cancel (hedge leg, equal latencies).
+- No cap on restarts when a venue stays down: the bot is retried every 30 s until the run's end time.
+- The trim of console-4 also runs under other halts (rate halt, exchange halt); never under STOP.
+- Everything under "Still open after round two" except the points noted as fixed above.
+
+## 8. A check of round three itself (06:45-07:15)
+
+Two more auditors read only round three's change. The paper exchange part came out clean: the real controller
+driven on two paper exchanges through turns, flattens and a book resync ends flat or equal and opposite, and a
+capped or cancelled reduce-only order is noticed and counted from the real fill. The new trim under a halt
+(console-4) had three small faults, all LOW, now fixed:
+
+- ops-1, ops-2: it also trimmed the primary of a partly filled exit, where the hedge is the larger leg, which
+  made the net larger (and with the hedge venue down left a hedge step uncovered). It now trims only what the
+  hedge does not cover.
+- ops-3: a trim that could not fill (a book wider than the slippage cap) was sent again on every tick, about
+  120 orders a minute during a pause. It now waits 2 s, 4 s ... 30 s between tries.
+- ops-4, judged not a fault after reading the code: the start-up's shutdown runs a health check that keeps a
+  restored outage start when the feeds are really down.
+
+Of the five live markets, XRP and NVDA have different size steps on the two exchanges and could reach the trim,
+and only under a halt with a partly filled order. No halt happened between 06:42 and the fix.

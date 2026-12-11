@@ -16,7 +16,11 @@ POOL = 1_250_000
 
 
 def last_ledger(folder: Path) -> dict | None:
-    last = None
+    """The newest week's last ledger record. Not simply the last record in the file: after Monday 00:00 UTC the bot
+    writes a corrected `epoch` record for the week that just ended a few seconds after the new week's first ledger
+    (12 Dec audit 2, clock-4, as in dn_report.last_ledger), and that finished week must not be read as the current
+    one."""
+    last, key = None, None
     for f in sorted(folder.glob("dn-*.jsonl")):
         for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
@@ -24,7 +28,9 @@ def last_ledger(folder: Path) -> dict | None:
             except ValueError:
                 continue
             if r.get("kind") in ("ledger", "epoch"):
-                last = r
+                k = (float(r.get("epoch") or 0.0), float(r.get("t") or 0.0))
+                if key is None or k >= key:
+                    last, key = r, k
     return last
 
 

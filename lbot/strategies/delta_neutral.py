@@ -785,6 +785,7 @@ class PairController:
         self._loss_carry: tuple[float, float, float] | None = None   # (seen, old day's start, until): clock-5
         self._basis_wait: dict[tuple[str, int], float] = {}   # (sym, order sign) -> waiting for a timed basis since
         self.hedge_fail: dict[str, tuple[int, float]] = {}   # sym -> (venue refusals in a row, retry not before)
+        self._trim_wait: dict[str, tuple[float, int, float]] = {}   # sym -> (position, tries, not before): ops-3
         self._delever_last_ratio = 1e9                   # worst distance / T when the last trim finished
         self._down_trim_said = 0.0
         self._calendar_said = 0.0
@@ -2093,15 +2094,36 @@ class PairController:
         h = self.tx.risk.halted()
         if h is not None and not h[1]:
             return                                       # STOP file: nothing but cancels
+        now = self.clock()
         for s in self.markets:
             pos = self.tx.exchange.pos_units(s)
-            if not pos or self.on_pair_grid(s, pos) or self.work[s] is not None or self.tx_unsettled(s):
+            if not pos or self.on_pair_grid(s, pos):
+                self._trim_wait.pop(s, None)             # flat or on the grid: nothing waits
                 continue
+            if self.work[s] is not None or self.tx_unsettled(s):
+                continue
+            hp = self.hl.exchange.pos_units(s)
+            if hp and (hp > 0) == (pos > 0):
+                continue                                 # both legs on one side: not a hedged pair, not this trim's case
             g = self.pair_step(s)
-            off = self.tx.specs[s].floor_sz(abs(pos) - math.floor(abs(pos) / g + 1e-6) * g)
+            sp = self.tx.specs[s]
+            off = sp.floor_sz(abs(pos) - math.floor(abs(pos) / g + 1e-6) * g)
+            # 12 Dec check of audit 3, ops-1 and ops-2: only the part the hedge does not cover. A partly filled EXIT
+            # leaves the hedge larger than the primary; trimming the primary there made the net larger (and with the
+            # hedge venue down, left a whole hedge step naked). A trim never grows the net, whichever venue is down
+            off = min(off, sp.floor_sz(max(abs(pos) - abs(hp), 0.0) + 1e-9))
             mid = self.tx.mid(s) or 0.0
             if off <= 0 or not mid or off * mid < self.min_usd(self.tx, s, mid) * 1.02:
                 continue
+            # ops-3: an IOC that cannot fill (a book wider than the unwind's slippage cap) was sent again on every
+            # tick of the pause, about 120 a minute against the venue's rate budget. Same position as at the last
+            # trim: wait 2 s, 4 s ... 30 s before the next
+            last = self._trim_wait.get(s)
+            same = last is not None and abs(last[0] - pos) < sp.step / 2
+            if same and now < last[2]:
+                continue
+            n = min(last[1] + 1, 4) if same else 0
+            self._trim_wait[s] = (pos, n, now + min(30.0, 2.0 * 2 ** n))
             await self._unwind(self.tx, s, off, why="halted: trim to the pair grid (the hedge's step)")
 
     async def _flatten_step(self) -> None:
@@ -2158,6 +2180,7 @@ class PairController:
         self.exit_all = False
         self.urgent_flatten = False
         self.loss_flatten = False                        # 12 Dec audit 3, console-1: only `resume` clears it
+        self._trim_wait.clear()
         for leg in (self.tx, self.hl):
             leg.risk.rate_halt = None
             leg.breaches.clear()
@@ -2825,8 +2848,9 @@ class PairController:
                         and not self.venue_takes(self.tx, sym, o.size, mid)):
                     # 12 Dec audit 2, combo-2: the remainder of a close of the WHOLE position, under the venue's
                     # minimum. Cancelled for a reprice it could never be placed again (dust on an exit, for good).
-                    # It stays where it is, at its old price: no Modify either (the paper book does not hold a
-                    # reduce-only order to the position, so a Modify that crossed a fill could sell past flat)
+                    # It stays where it is, at its old price: no Modify either (when this was written the paper
+                    # book did not hold a reduce-only order to the position, so a Modify that crossed a fill could
+                    # sell past flat; paper holds it since 12 Dec audit 3, papersim-1, and the rule is kept)
                     return
                 if o.size + new > abs(diff) + sp.step / 2:
                     await self.send(self.tx, [Cancel(sym, o.cid)])
