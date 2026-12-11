@@ -2374,6 +2374,18 @@ class PairController:
                 if o is None:
                     self.work[s] = None
 
+    def entry_room(self, sym: str, px: float) -> float:
+        """Units an entry order at `px` may still add under the primary leg's inventory cap. A plan is written in
+        units at the price of that moment and the cap is the plan's dollars with nothing to spare, while the gate
+        values the position an order would leave at the ORDER's price. So once the price is above the plan's, the
+        plan's own units no longer fit, and asking for them is refused every time (11 Dec: SOL planned at 57.86 was
+        entered from 57.99; after the first slice every order was vetoed "max-inventory" and the position sat at
+        56% of its plan). The entry is sized to what the cap leaves instead: the same dollars, a few units less."""
+        if not px or px <= 0:
+            return 0.0
+        cap = float(self.tx.risk.p["max_inventory_usd"])
+        return max(0.0, (cap + 1e-6) / px - abs(self.tx.exchange.pos_units(sym)))
+
     def _touch_price(self, sym: str, buy: bool) -> float | None:
         """entry.offset_ticks: -1 = one tick inside the spread (when there is room), 0 = join the touch,
         k > 0 = k ticks behind it (tuned within its bounds by loop 1)."""
@@ -2429,6 +2441,16 @@ class PairController:
         px = self._touch_price(sym, buy)
         if px is None:
             return
+        if not reduce:
+            room = sp.floor_sz(self.entry_room(sym, px))
+            if room < size:                              # the price is above the plan's: the cap's dollars decide
+                size = room
+                if size <= 0 or size * mid < min_usd:    # nothing tradable fits: the entry is as big as it gets here
+                    if o is not None and o.status != "cancelling":
+                        await self.send(self.tx, [Cancel(sym, o.cid)])
+                        self.journal.write("cancel", sym=sym, cid=o.cid, why="entry: the inventory cap is reached "
+                                                                             "at this price")
+                    return
         if o is not None:
             if o.status == "cancelling":
                 return
@@ -2486,6 +2508,8 @@ class PairController:
         levels = sorted(bk.asks.items()) if buy else sorted(bk.bids.items(), reverse=True)
         depth = sum(sp.sz_f(s) for p, s in levels if (sp.px_f(p) <= lim if buy else sp.px_f(p) >= lim))
         size = sp.floor_sz(min(size, depth * float(e["taker_depth_frac"])))
+        if not reduce:
+            size = min(size, sp.floor_sz(self.entry_room(sym, px)))      # the gate counts at the IOC's limit price
         mid = self.tx.mid(sym) or touch
         if size <= 0 or size * mid < max(self.min_usd(self.tx, sym, mid), self.min_usd(self.hl, sym)):
             return
