@@ -1134,6 +1134,19 @@ class PairController:
         sp = leg.specs[sym]
         return max(sp.min_quote, sp.min_base * (leg.mid(sym) or 0.0))
 
+    def venue_takes(self, leg: Leg, sym: str, size: float, mid: float | None = None) -> bool:
+        """Would the venue itself take an order of `size` (no padding of ours)? min_base exactly; min_quote with 1% to
+        spare, because the order carries its own price (a buy rests at the bid, an IOC sells within its slip), not the
+        mid (12 Dec review: compared at the mid, a buy closing a short could be refused a hair under min_quote)."""
+        sp = leg.specs[sym]
+        mid = mid or leg.mid(sym) or 0.0
+        return size > 0 and size >= sp.min_base * (1.0 - 1e-9) and size * mid >= sp.min_quote * 1.01
+
+    def on_pair_grid(self, sym: str, units: float) -> bool:
+        """Is `units` a whole number of pair steps (a size the hedge leg can match to the unit)?"""
+        g = self.pair_step(sym)
+        return abs(abs(units) / g - round(abs(units) / g)) < 1e-6
+
     def tol(self, sym: str) -> float:
         """Net delta below this is not a naked leg: legging.tolerance_usd, or the hedge venue's minimum order when
         that is larger (a residual the venue would refuse to trade cannot be hedged, so it must not count)."""
@@ -1893,7 +1906,9 @@ class PairController:
             # the distance kept shrinking: trim TxFlow with reduce-only IOCs; the hedges follow as IOCs too
             await self._cancel_work("delever")              # our own resting bid/ask would block the IOC (self-cross)
             for s in self.markets:
-                u, goal = abs(self.tx.exchange.pos_units(s)), abs(self.plans[s].units)
+                pos, plan = self.tx.exchange.pos_units(s), self.plans[s].units
+                # a plan on the other side (a turn the trim left alone: 12 Dec audit, risk-1) keeps none of the old side
+                u, goal = abs(pos), abs(plan) if sgn(plan) == sgn(pos) else 0.0
                 if u > goal + self.tx.specs[s].step:
                     await self._unwind(self.tx, s, u - goal)
         elif halted is not None:
@@ -2366,6 +2381,22 @@ class PairController:
         p = self.plans[sym]
         cur = self.tx.exchange.pos_units(sym)
         if cur and sgn(p.units) != sgn(cur):
+            # 12 Dec audit, hedge-2: old-side dust worth less than the venue's own minimum can never be closed on its
+            # own, so "close first" would hold the turn back for good. The new side is entered at once instead:
+            # _execute sends that order as an entry across zero, which nets the dust. A plain exit (plan 0) leaves
+            # such dust where it is: no order can trade it.
+            # The test is the one _execute's whole-position close uses (venue_takes), so every dust size has exactly
+            # one of the two. Once an entry netting the dust rests, it stays the choice until the dust is worth 5%
+            # more (12 Dec review: where min_quote binds, every mid crossing of the line flipped a resting close and a
+            # resting entry, a cancel and a place each time).
+            mid = self.tx.mid(sym)
+            if p.units and mid:
+                dust = self.tx.specs[sym].floor_sz(abs(cur))
+                cid = self.work[sym]
+                o = self.tx.exchange.order(cid) if cid is not None else None
+                netting = o is not None and o.status != "cancelling" and not o.reduce_only and o.is_ask == (cur > 0)
+                if not self.venue_takes(self.tx, sym, dust / 1.05 if netting else dust, mid):
+                    return p.units
             return 0.0
         return p.units
 
@@ -2422,6 +2453,13 @@ class PairController:
         new = math.floor((a + size) / g + 1e-7) * g
         return sp.floor_sz(max(0.0, new - a))
 
+    def cross_slice(self, sym: str, cur: float, new: float) -> float:
+        """Size of a primary entry that crosses zero (12 Dec audit, hedge-2: a turn whose old side `cur` is dust
+        under the venue's minimum): all of the dust, plus at most `new` units on the new side, cut so the position
+        it leaves is a whole number of pair steps there. 0 when not even one pair step fits."""
+        part = self.grid_slice(sym, 0.0, new, False)
+        return self.tx.specs[sym].floor_sz(abs(cur) + part) if part > 0 else 0.0
+
     def _touch_price(self, sym: str, buy: bool) -> float | None:
         """entry.offset_ticks: -1 = one tick inside the spread (when there is room), 0 = join the touch,
         k > 0 = k ticks behind it (tuned within its bounds by loop 1)."""
@@ -2446,20 +2484,49 @@ class PairController:
         if mid is None:
             return
         cur = self.tx.exchange.pos_units(sym)
-        diff = self.goal_units(sym) - cur
+        goal = self.goal_units(sym)
+        diff = goal - cur
         min_usd = max(self.min_usd(self.tx, sym, mid), self.min_usd(self.hl, sym))   # its hedge must be tradable
-        if abs(diff) * mid < min_usd:
-            if o is not None and o.status != "cancelling":
-                await self.send(self.tx, [Cancel(sym, o.cid)])
-            return
         buy = diff > 0
-        reduce = cur != 0 and sgn(diff) != sgn(cur)
-        size = min(abs(diff), self.d["entry"]["slice_usd"] / mid)
-        if reduce:
-            size = min(size, abs(cur))
-        size = self.grid_slice(sym, cur, size, reduce)
-        if size <= 0 or size * mid < min_usd:
-            return
+        # 12 Dec audit, hedge-2: a goal on the other side of a held position only comes from goal_units' dust rule;
+        # that order is an ENTRY across zero (not reduce-only: it nets the dust and opens the new side)
+        cross = cur != 0 and goal != 0 and sgn(goal) != sgn(cur)
+        reduce = cur != 0 and sgn(diff) != sgn(cur) and not cross
+        small = 0.0
+        if abs(diff) * mid < min_usd:
+            # 12 Dec audit, hedge-1/2/3: what is left is under the minimum order. Cancelling here used to cancel the
+            # very order whose remainder (after a partial fill) would have landed the position on the pair grid or
+            # closed it, and nothing ever closed what was left. A resting order that can only move the position
+            # toward the goal (its side, its reduce-only flag, at most what is left) is kept and repriced below like
+            # any other. With no order resting, the one new order sent from here is a reduce-only close of the
+            # WHOLE position, down to the venue's own minimum (closing dust lowers risk; the hedge leg follows).
+            # (12 Dec review, hedge-1: the other is an entry top-up that lands an off-grid position on the pair grid.
+            # The reprice block cancels a kept remainder whenever the touch moves (a modify could fill twice); this
+            # places it again at the new touch, else the primary stayed off the grid for good. What it leaves
+            # unhedged is at most one pair step, under tol.)
+            if (o is not None and o.status != "cancelling" and diff and o.is_ask != buy and o.reduce_only == reduce
+                    and o.size <= abs(diff) + sp.step / 2):
+                small = o.size
+            elif (o is None and reduce and sgn(goal) != sgn(cur)
+                    and self.venue_takes(self.tx, sym, sp.floor_sz(abs(cur)), mid)):
+                small = sp.floor_sz(abs(cur))            # (floored: a float sum reads 0.0001 as 0.0000999...)
+            elif o is None and diff and cur and not reduce and not cross and not self.on_pair_grid(sym, cur):
+                top = self.grid_slice(sym, cur, abs(diff), False)
+                if self.on_pair_grid(sym, abs(cur) + top) and self.venue_takes(self.tx, sym, top, mid):
+                    small = top
+            if small <= 0:
+                if o is not None and o.status != "cancelling":
+                    await self.send(self.tx, [Cancel(sym, o.cid)])
+                return
+        if small > 0:
+            size = small
+        else:
+            size = min(abs(diff), self.d["entry"]["slice_usd"] / mid)
+            if reduce:
+                size = min(size, abs(cur))
+            size = self.cross_slice(sym, cur, size - abs(cur)) if cross else self.grid_slice(sym, cur, size, reduce)
+            if size <= 0 or size * mid < min_usd:
+                return
         blockers = self.exit_blockers(sym) if reduce else self.entry_blockers(sym, size if buy else -size)
         if reduce and not blockers and not self.delever and not self.exit_all and self.basis.warm(sym):
             blockers = self.basis_blockers(sym, size if buy else -size)   # voluntary exits wait for a fair basis
@@ -2479,8 +2546,9 @@ class PairController:
             return
         if not reduce:
             room = sp.floor_sz(self.entry_room(sym, px))
-            if room < size:                              # the price is above the plan's: the cap's dollars decide
-                size = self.grid_slice(sym, cur, room, False)
+            have = abs(cur) if cross else 0.0            # a cross nets the old-side dust first: room is the new side's
+            if room < size - have:                       # the price is above the plan's: the cap's dollars decide
+                size = self.cross_slice(sym, cur, room) if cross else self.grid_slice(sym, cur, room, False)
                 if size <= 0 or size * mid < min_usd:    # nothing tradable fits: the entry is as big as it gets here
                     if o is not None and o.status != "cancelling":
                         await self.send(self.tx, [Cancel(sym, o.cid)])
@@ -2544,11 +2612,21 @@ class PairController:
         levels = sorted(bk.asks.items()) if buy else sorted(bk.bids.items(), reverse=True)
         depth = sum(sp.sz_f(s) for p, s in levels if (sp.px_f(p) <= lim if buy else sp.px_f(p) >= lim))
         size = sp.floor_sz(min(size, depth * float(e["taker_depth_frac"])))
+        pos = self.tx.exchange.pos_units(sym)
+        cross = not reduce and pos != 0 and (pos > 0) != buy   # 12 Dec audit, hedge-2: an entry that nets old dust
+        have = abs(pos) if cross else 0.0
         if not reduce:
-            size = min(size, sp.floor_sz(self.entry_room(sym, px)))      # the gate counts at the IOC's limit price
-        size = self.grid_slice(sym, self.tx.exchange.pos_units(sym), size, reduce)
+            size = min(size, sp.floor_sz(self.entry_room(sym, px)) + have)   # the gate counts at the IOC's limit price
+        size = self.cross_slice(sym, pos, size - have) if cross else self.grid_slice(sym, pos, size, reduce)
         mid = self.tx.mid(sym) or touch
-        if size <= 0 or size * mid < max(self.min_usd(self.tx, sym, mid), self.min_usd(self.hl, sym)):
+        # 12 Dec audit, hedge-2/3: the reduce-only close of the WHOLE position may go below the padded minimum, down
+        # to the venue's own (_execute sends one only when the goal is flat or on the other side); so may the entry
+        # top-up that lands an off-grid position on the pair grid (12 Dec review, hedge-1)
+        whole = reduce and size == sp.floor_sz(abs(pos)) and self.venue_takes(self.tx, sym, size, mid)
+        land = (not reduce and not cross and pos != 0 and not self.on_pair_grid(sym, pos)
+                and self.on_pair_grid(sym, abs(pos) + size) and self.venue_takes(self.tx, sym, size, mid))
+        if size <= 0 or (size * mid < max(self.min_usd(self.tx, sym, mid), self.min_usd(self.hl, sym))
+                         and not whole and not land):
             return
         cid = self.next_cid()
         self._last_take[sym] = now
@@ -2599,7 +2677,17 @@ class PairController:
         mk = self.maker_hedge(sym)
         # one slice at most (max_order_usd), never more than the net (audit L1)
         size = sp.floor_sz(min(abs(net), self.cfg["risk"]["max_order_usd"] * 0.98 / mid))
+        last = False
         if size <= 0 or size * mid < self.min_usd(self.hl, sym, mid):
+            # 12 Dec audit, hedge-3: the hedge leg's last remainder is closed below the padded minimum, down to the
+            # venue's own, when that one reduce-only order closes the WHOLE hedge position and leaves a smaller net
+            # (the primary is flat or nearly so). This never opens or grows a hedge.
+            whole = sp.floor_sz(abs(hl_u))
+            last = (whole > 0 and sgn(hl_u) == (1 if sell else -1) and abs(net) >= abs(hl_u) - sp.step / 2
+                    and abs(net - sgn(net) * whole) < abs(net) and self.venue_takes(self.hl, sym, whole, mid))
+            if last:
+                size = whole
+        if not last and (size <= 0 or size * mid < self.min_usd(self.hl, sym, mid)):
             if mk is not None and mk.status != "cancelling":    # a resting hedge for a net that is gone: urgent
                 await self.send(self.hl, [Cancel(sym, mk.cid)], urgent=True)
             return
@@ -2837,11 +2925,14 @@ class PairController:
             else:
                 if worst is not None and worst[0] < 1.0:     # still under T: deepen when a bigger cut is needed (L2)
                     r2 = self._trim_factor()
+                    # only over plans a trim may lower (12 Dec review: a turn, which the trim leaves alone, read
+                    # "deeper" on every tick, and each tick cut every OTHER market again by r2: ETH 1.0 -> 0.60 in
+                    # ten ticks while BTC turned)
                     deeper = any(abs(self.tx.exchange.pos_units(s)) * r2 < abs(self.plans[s].units) * 0.95
-                                 for s in self.markets if self.tx.exchange.pos_units(s))
-                    if deeper:
-                        self._apply_trim(r2, f"delever deeper x{r2:.2f}: {worst[1].name} {worst[2]} "
-                                             f"{worst[3]:.2f}% < T {worst[4]:.2f}%", now)
+                                 for s in self.markets if self._trimmable(s))
+                    # (12 Dec audit, risk-1: the event is journalled only when a plan was actually lowered)
+                    if deeper and self._apply_trim(r2, f"delever deeper x{r2:.2f}: {worst[1].name} {worst[2]} "
+                                                       f"{worst[3]:.2f}% < T {worst[4]:.2f}%", now):
                         self.journal.write("delever_deeper", factor=round(r2, 4), distance_pct=round(worst[3], 3))
                 if not dv["urgent"] and worst is not None and (
                         worst[0] < dl["urgent_frac"] or (now - dv["t"] >= dl["maker_wait_s"] and worst[0] < 1.0)):
@@ -2908,18 +2999,34 @@ class PairController:
         return max(self.min_usd(self.tx, sym), self.min_usd(self.hl, sym))
 
     def _trim_left_usd(self, sym: str) -> float:
-        """TxFlow notional still above the plan (0 when at or under it)."""
+        """TxFlow notional still above the plan (0 when at or under it). A plan on the other side of the position (a
+        turn, which a trim now leaves alone: 12 Dec audit, risk-1) keeps none of it."""
         mid = self.tx.mid(sym) or 0.0
-        return max(0.0, abs(self.tx.exchange.pos_units(sym)) - abs(self.plans[sym].units)) * mid
+        u, p = self.tx.exchange.pos_units(sym), self.plans[sym].units
+        keep = abs(p) if sgn(p) == sgn(u) else 0.0
+        return max(0.0, abs(u) - keep) * mid
 
-    def _apply_trim(self, r: float, why: str, now: float) -> None:
+    def _trimmable(self, sym: str) -> bool:
+        """A plan a deleverage trim may lower: held, not exiting, and on the position's own side (12 Dec audit,
+        risk-1). One rule for _apply_trim and _delever_guard's "deeper" test, so the two cannot drift apart."""
+        u, p = self.tx.exchange.pos_units(sym), self.plans[sym]
+        return bool(u) and p.dir != 0 and p.units != 0 and sgn(p.units) == sgn(u)
+
+    def _apply_trim(self, r: float, why: str, now: float) -> int:
         """Every held market's plan to |TxFlow position| x r. Each cut is at least one venue-minimum order, and a
-        remainder smaller than one is closed too: a trim that no order can carry out never stalls (audit 5, M3)."""
+        remainder smaller than one is closed too: a trim that no order can carry out never stalls (audit 5, M3).
+        A trim only ever LOWERS a target on the position's own side (12 Dec audit, risk-1/2): a plan that is exiting,
+        turning to the other side, or already at or under the trimmed size is left as it is. Returns how many plans
+        it changed."""
+        n = 0
         for s in self.markets:
             u = self.tx.exchange.pos_units(s)
             mid = self.tx.mid(s) or 0.0
             if not u or not mid:
                 continue
+            if not self._trimmable(s):
+                continue     # risk-1: rebuilding it from the position re-opened (and re-dated) what was being closed
+            p = self.plans[s]
             step = self.tx.specs[s].step
             mn = math.ceil(self._trim_min_usd(s) / mid / step - 1e-9) * step   # whole TxFlow steps, rounded UP
             keep = abs(u) * r
@@ -2927,9 +3034,12 @@ class PairController:
                 keep = max(0.0, abs(u) - mn)
             if keep * mid < self._trim_min_usd(s):
                 keep = 0.0
-            p = self.plans[s]
+            if abs(p.units) <= keep + step / 2:
+                continue     # risk-2: a cut still being carried out must not be raised back up (changed_at kept)
             self.plans[s] = MarketPlan(p.dir or sgn(u), keep * mid, sgn(u) * keep, now)
             self.why[s] = why
+            n += 1
+        return n
 
     def _cost_so_far(self) -> float:
         L = self.ledger
