@@ -782,6 +782,7 @@ class PairController:
         self._last_take: dict[str, float] = {}           # sym -> last taker IOC sent (entry.taker_gap_s)
         self._fill_mid: dict[str, tuple[float, float]] = {}   # sym -> (mid at the last primary fill, when)
         self._loss_seen: float | None = None             # pair loss past the limit since (dn.loss_confirm_s)
+        self._loss_carry: tuple[float, float, float] | None = None   # (seen, old day's start, until): clock-5
         self._basis_wait: dict[tuple[str, int], float] = {}   # (sym, order sign) -> waiting for a timed basis since
         self.hedge_fail: dict[str, tuple[int, float]] = {}   # sym -> (venue refusals in a row, retry not before)
         self._delever_last_ratio = 1e9                   # worst distance / T when the last trim finished
@@ -826,6 +827,10 @@ class PairController:
         self.disabled: set[str] = set()
         self.ledger = Ledger(epoch=epoch_start(clock()))
         self.ledgers: list[dict] = []
+        # 12 Dec audit 2, clock-1: the archived weeks' Ledger objects, so an hour paid in a week that has since
+        # ended (settled late, after a sleep or a restart) is still booked into that week; and the weeks so changed
+        self._closed: dict[float, Ledger] = {}
+        self._late: set[float] = set()
         self.pieces: dict[str, deque[TxPiece]] = {s: deque() for s in self.markets}
         self._cid = int(clock() * 1000) * 100
         self._last_tick = clock()
@@ -921,15 +926,46 @@ class PairController:
                         self.ledger.days_traded = set(v)
                     elif hasattr(self.ledger, k) and k not in ("avg_oi_usd", "cost_usd"):
                         setattr(self.ledger, k, v)
+            else:
+                self._archive_saved(L)
             if d.get("paused"):                          # a kill / STOP / outage pause survives a restart
                 self.pair_risk.paused = str(d["paused"])
                 self.pair_risk.flatten = bool(d.get("flatten", False))
+                # 12 Dec audit 2, exits-4: the outage flatten goes on after a restart, or the hedger re-opens the leg
+                # it had just closed. Only together with its pause: `resume` clears both, so a flag can never
+                # outlive the pause it came with. A file written before this has no key: False, as before
+                self.urgent_flatten = bool(d.get("urgent_flatten", False))
+                # and from the first tick: the safety loop hedges before the main loop's first _trade sets this, and
+                # a hedge that does not reduce must not re-open the leg being closed
+                self.flattening = self.urgent_flatten or self.pair_risk.flatten
             log.info("dn state restored from %s: %s paused=%s", self.state_path,
                      {s: p.__dict__ for s, p in self.plans.items()}, self.pair_risk.paused)
         except (OSError, ValueError, KeyError, TypeError, IndexError):
             log.exception("dn state file unreadable: starting from the venues' positions, PAUSED")
             self.pair_risk.paused = "dn state file unreadable: check positions, then `resume`"
             self.load_error = True                       # paper.resume: dn_app starts a fresh run instead
+
+    def _archive_saved(self, L: dict) -> None:
+        """12 Dec audit 2, clock-2: a saved ledger of a week that has ended since (a restart over Monday 00:00 UTC)
+        is archived and journalled as that week's `epoch` record, not dropped: it holds what the week gathered
+        since its last 5-minute `ledger` record, and the restored hours of that week are booked into it (clock-1).
+        Anything unreadable is logged and dropped as before: it must never make the state file unreadable."""
+        try:
+            e = L.get("epoch")
+            if not isinstance(e, (int, float)) or isinstance(e, bool) or not e < self.ledger.epoch:
+                return                                   # none, or not an older week: dropped, as before
+            old = Ledger(epoch=float(e))
+            for k, v in L.items():                       # the same fields as the restore of the current week
+                if k == "days_traded":
+                    old.days_traded = set(v)
+                elif k != "epoch" and k in Ledger.__dataclass_fields__:
+                    setattr(old, k, v)
+            old.as_dict()                                # a bad value fails here, before anything is kept
+            self._archive(old)
+            log.info("the saved ledger is of the week of %s, ended since: archived",
+                     datetime.fromtimestamp(old.epoch, timezone.utc).strftime("%Y-%m-%d"))
+        except Exception:  # noqa: BLE001 - a bad old ledger costs that ledger only
+            log.exception("the saved ledger of an ended week is unreadable: dropped")
 
     def _restore_funding(self, d: dict) -> None:
         """paper.resume: the hours that pass while a paper bot is down are booked once it is back (its accounts
@@ -1001,6 +1037,7 @@ class PairController:
                      "last_rebalance": self.last_rebalance, "cooldown_until": self.cooldown_until,
                      "exit_all": self.exit_all, "disabled": sorted(self.disabled),
                      "paused": self.pair_risk.paused, "flatten": self.pair_risk.flatten,
+                     "urgent_flatten": self.urgent_flatten,              # 12 Dec audit 2, exits-4
                      "down_since": {l.name: l.down_since for l in (self.tx, self.hl)},
                      "hold_only": self.hold_only, "taker_day": self.taker_day,
                      "activity_at": self.activity_at, "funding": self.fb.dump(),
@@ -1438,6 +1475,7 @@ class PairController:
             else:
                 L.taker_hedge_usd += notional
             self._hedged(f, signed, now)
+        self._true_up_pieces(f.symbol)
         self.journal.write("fill", leg=leg.name, sym=f.symbol, side="sell" if f.is_ask else "buy", px=f.price,
                            sz=f.size, fee=round(f.fee_usd, 6), maker=f.maker, cid=f.cid,
                            pos=leg.exchange.pos_units(f.symbol))
@@ -1496,6 +1534,35 @@ class PairController:
         hl_fee = f.fee_usd * (notional / (f.price * f.size)) if f.size else 0.0
         self.tuner.observe(Sample(now, f.symbol, notional, tx_fee + hl_fee + cost, now - first_t, slip,
                                   sum(waits) / len(waits) if waits else None, arm))
+
+    def _true_up_pieces(self, sym: str) -> None:
+        """12 Dec audit 2, exits-5: the pieces are the primary fills still waiting for their hedge, so together they can
+        never be more than the true net (primary + hedge positions, both already updated for this fill). A fill that
+        moves the net without matching a piece (a flatten closing the hedge leg first, then the primary's closing sell)
+        left a "phantom" piece for good: its old price skewed the legging guard's reference and the next hedge booked
+        legging cost against it. Pieces of the other sign than the net (all of them when the net is under half a
+        primary step) are dropped, and the OLDEST of the net's sign are trimmed until they total at most |net| (hedges
+        match the oldest first, so the newest are the ones still unhedged). Only ever trims: a piece the true net still
+        backs stays, so a real naked net keeps its reference at once."""
+        q = self.pieces.get(sym)
+        if not q:
+            return
+        net = self.tx.exchange.pos_units(sym) + self.hl.exchange.pos_units(sym)
+        s = sgn(net) if abs(net) > self.tx.specs[sym].step / 2 else 0
+        keep = [p for p in q if s and sgn(p.units) == s]
+        excess = sum(abs(p.units) for p in keep) - abs(net)
+        if len(keep) == len(q) and excess <= 1e-12:
+            return                                       # the usual case: nothing to change
+        while keep and excess > 1e-12:
+            head = keep[0]
+            take = min(abs(head.units), excess)
+            head.fee -= head.fee * (take / abs(head.units))   # pro rata, as _add_piece nets them
+            head.units -= sgn(head.units) * take
+            excess -= take
+            if abs(head.units) < 1e-12:
+                keep.pop(0)
+        q.clear()
+        q.extend(keep)
 
     def unhedged_vwap(self, sym: str, sign: int) -> float | None:
         u = c = 0.0
@@ -1874,8 +1941,13 @@ class PairController:
 
     def _day(self, now: float) -> None:
         self._sync_halts()
-        eq = self.trusted_equity()
+        eq = trusted = self.trusted_equity()
         pr = self.pair_risk
+        if self._loss_seen is not None and not pr.loss_halt and pr.start_equity is not None and \
+                pr.day_key is not None and pr.day_key != pr.utc_day():
+            # 12 Dec audit 2, clock-5: UTC midnight came while a loss past the limit waited for loss_confirm_s.
+            # The new day starts as before; the old day's loss is still judged against the old day's start
+            self._loss_carry = (self._loss_seen, pr.start_equity, now + float(self.d["loss_confirm_s"]))
         if eq is not None and pr.start_equity is not None and pr.day_key == pr.utc_day() and \
                 eq - pr.start_equity <= -float(pr.p["daily_loss_usd"]):
             # a real pair loss persists; a mark glitch does not: the halt waits dn.loss_confirm_s
@@ -1885,6 +1957,8 @@ class PairController:
         else:
             self._loss_seen = None
         pr.tick_day(eq)
+        if self._loss_carry is not None:
+            self._carried_loss(now, trusted)
         self._sync_halts()
         if self.pair_risk.loss_halt and not self._was_loss_halted:
             # the day is over for this bot: after the flatten it stays flat until a human says `resume` (audit L4)
@@ -1893,6 +1967,37 @@ class PairController:
             log.error("pair loss halt: %s; positions %s, then flat until `resume`", self.pair_risk.loss_halt,
                       "flattened" if self.cfg["risk"].get("flatten_on_loss_halt", True) else "held")
         self._was_loss_halted = bool(self.pair_risk.loss_halt)
+
+    def _carried_loss(self, now: float, eq: float | None) -> None:
+        """12 Dec audit 2, clock-5: a loss past the limit seen before UTC midnight and not yet confirmed. Still past
+        the old day's limit once it has held loss_confirm_s: the old day's halt (flat until `resume`; the halt
+        itself is the old day's and is not carried into the new one). Recovered first: a mark glitch, dropped.
+        No trusted equity until loss_confirm_s after midnight: dropped, as the same-day wait drops it."""
+        seen, ref, until = self._loss_carry
+        limit = float(self.pair_risk.p["daily_loss_usd"])
+        if eq is not None and eq - ref > -limit:
+            self._loss_carry = None
+        elif eq is not None and now - seen >= float(self.d["loss_confirm_s"]):
+            self._loss_carry = None
+            log.error("pair loss halt (the day before): daily loss %.2f USD <= -%.2f held over 00:00 UTC; flat until "
+                      "`resume`", eq - ref, limit)
+            pr = self.pair_risk
+            # 12 Dec audit 2 review, clock-5: exit as a same-day halt does. With risk.flatten_on_loss_halt (default
+            # true) that is the reduce-only IOC flatten, not exit_all's post-only maker exit. The new day's loss_halt
+            # stays unset (the halt is the old day's), so the flatten rides on a pause + flatten, which the state
+            # file keeps and `resume` clears, as the console `flatten` does. Off: the halt would have held the pair
+            # until 00:00 UTC and then exited through exit_all, which is what exit_all alone does now
+            flat = bool(self.cfg["risk"].get("flatten_on_loss_halt", True)) and not pr.flatten
+            if flat:
+                pr.paused = pr.paused or (f"pair loss halt (the day before): daily loss {eq - ref:.2f} USD <= "
+                                          f"-{limit:.2f} held over 00:00 UTC: positions flattened; `resume` when checked")
+                pr.flatten = True
+                self._sync_halts()
+            if not self.exit_all or flat:
+                self.exit_all = True
+                self.save_state()
+        elif now > until:
+            self._loss_carry = None
 
     def _guards(self, now: float) -> None:
         if self.vg is not None and now - self._calendar_said >= 86400:
@@ -2180,7 +2285,8 @@ class PairController:
                 self._paper_dirty = True
             if not p["m"]:
                 del self._fund_pending[ts]
-        turned = [s for s in sorted(self._gap_new) if self._gap_decide(s)]
+        self._close_late()
+        turned =[s for s in sorted(self._gap_new) if self._gap_decide(s)]
         self._gap_new.clear()
         if turned:
             self.save_state()
@@ -2206,10 +2312,11 @@ class PairController:
         if leg.paper:
             leg.funding_paid += pay
             self._paper_dirty = True
+        L = self._ledger_at(ts)                          # the week it was paid in (12 Dec audit 2, clock-1)
         if leg is self.tx:
-            self.ledger.funding_tx += pay
+            L.funding_tx += pay
         else:
-            self.ledger.funding_hl += pay
+            L.funding_hl += pay
         self.journal.write("funding", leg=leg.name, sym=sym, units=u, rate_pct_h=rate, usd=round(pay, 6),
                            estimate=not leg.paper, settled=row is not None, hour=ts)
 
@@ -2232,7 +2339,7 @@ class PairController:
         # Lighter knows whether that costs anything
         usd_hl = abs(u_hl) * m["mid"][1] if m["mid"][0] and m["mid"][1] else None
         res = dn_gap.classify(held, gap)
-        L = self.ledger
+        L = self._ledger_at(ts)                          # the week it was paid in (12 Dec audit 2, clock-1)
         if res == "boosted":
             L.boosted_h += 1.0
             L.boosted_usd_h += usd
@@ -2308,10 +2415,43 @@ class PairController:
 
     def _roll_epoch(self, now: float) -> None:
         e = epoch_start(now)
-        if e != self.ledger.epoch:
-            self.journal.write("epoch", **self.ledger.as_dict())
-            self.ledgers.append(self.ledger.as_dict())
+        # 12 Dec audit 2, clock-3: only forward. A clock stepped back over Monday 00:00 (a time sync) keeps booking
+        # into the newer week, instead of archiving it and an empty copy of the old week after it
+        if e > self.ledger.epoch:
+            self._archive(self.ledger)
             self.ledger = Ledger(epoch=e)
+
+    def _archive(self, L: Ledger) -> None:
+        """A finished week: journalled as an `epoch` record, kept in self.ledgers, and its Ledger kept (clock-1)."""
+        self.journal.write("epoch", **L.as_dict())
+        self.ledgers.append(L.as_dict())
+        self._closed[L.epoch] = L
+
+    def _ledger_at(self, ts: float) -> Ledger:
+        """12 Dec audit 2, clock-1: the ledger of the week an hour was paid in (`ts`, the hour's end). An hour paid
+        before the current week began goes into that week's archived ledger, corrected in the journal by
+        _close_late. A week archived before this process started (and not rebuilt at the restart) is not here: its
+        hours go to the current week, as before.
+        12 Dec audit 2 review: by epoch_start(ts - 1), as the skeptic's fix_notes ask. The hour paid at Monday 00:00
+        was held Sunday 23:00-24:00: it is the old week's (its funding, boost and cost), and settles after the roll,
+        so each Monday it adds one corrected `epoch` record of the old week."""
+        e = epoch_start(ts - 1)
+        if e >= self.ledger.epoch or e not in self._closed:
+            return self.ledger
+        self._late.add(e)
+        return self._closed[e]
+
+    def _close_late(self) -> None:
+        """A finished week that took a late hour: its archived dict is replaced and a new `epoch` record is
+        journalled; readers of the journal (dn report, dn_weekly, dn_matrix) take the last `epoch` record of a week."""
+        for e in sorted(self._late):
+            L = self._closed[e]
+            for i in range(len(self.ledgers) - 1, -1, -1):
+                if self.ledgers[i].get("epoch") == e:
+                    self.ledgers[i] = L.as_dict()
+                    break
+            self.journal.write("epoch", **L.as_dict(), corrected=True)
+        self._late.clear()
 
     # ------------------------------------------------------------------ planning
     def total_target_usd(self) -> float:
@@ -2553,8 +2693,16 @@ class PairController:
             # The reprice block cancels a kept remainder whenever the touch moves (a modify could fill twice); this
             # places it again at the new touch, else the primary stayed off the grid for good. What it leaves
             # unhedged is at most one pair step, under tol.)
+            # 12 Dec audit 2, combo-1: a reduction is sized by grid_slice to land on the pair step AT OR BELOW its
+            # goal, up to one pair step more than diff. Its remainder after a partial fill is kept too when it lands
+            # the position on the pair grid, at most that grid target (it was cancelled, and the primary stayed off
+            # the grid for good)
+            grid_cut = (self.grid_slice(sym, cur, abs(diff), True)
+                        if reduce and diff and sgn(goal) == sgn(cur) else 0.0)
             if (o is not None and o.status != "cancelling" and diff and o.is_ask != buy and o.reduce_only == reduce
-                    and o.size <= abs(diff) + sp.step / 2):
+                    and (o.size <= abs(diff) + sp.step / 2
+                         or (grid_cut > 0 and o.size <= grid_cut + sp.step / 2
+                             and self.on_pair_grid(sym, abs(cur) - o.size)))):
                 small = o.size
             elif (o is None and reduce and sgn(goal) != sgn(cur)
                     and self.venue_takes(self.tx, sym, sp.floor_sz(abs(cur)), mid)):
@@ -2563,6 +2711,13 @@ class PairController:
                 top = self.grid_slice(sym, cur, abs(diff), False)
                 if self.on_pair_grid(sym, abs(cur) + top) and self.venue_takes(self.tx, sym, top, mid):
                     small = top
+            elif o is None and grid_cut > 0 and not self.on_pair_grid(sym, cur):
+                # 12 Dec audit 2, combo-1: the reduction's own top-up. Nothing rests (the reprice below cancels a kept
+                # remainder when the touch moves), the position is off the pair grid on the goal's side: a reduce-only
+                # order lands it on the grid step at or below the goal, as grid_slice sizes any reduction. Once there
+                # this branch is off (on the grid), and an entry back up never fits (grid_slice floors it)
+                if self.on_pair_grid(sym, abs(cur) - grid_cut) and self.venue_takes(self.tx, sym, grid_cut, mid):
+                    small = grid_cut
             if small <= 0:
                 if o is not None and o.status != "cancelling":
                     await self.send(self.tx, [Cancel(sym, o.cid)])
@@ -2621,6 +2776,13 @@ class PairController:
                 # is gone: a fill that meets a cancel is just a fill. (11 Dec: the last slice of an entry filled
                 # 0.00208 while its reprice travelled, the reprice re-armed 0.00212 and that filled too: 87% past
                 # the plan, and more than the hedge leg's cap let it hedge.)
+                if (reduce and o.reduce_only and o.size >= sp.floor_sz(abs(cur)) - sp.step / 2
+                        and not self.venue_takes(self.tx, sym, o.size, mid)):
+                    # 12 Dec audit 2, combo-2: the remainder of a close of the WHOLE position, under the venue's
+                    # minimum. Cancelled for a reprice it could never be placed again (dust on an exit, for good).
+                    # It stays where it is, at its old price: no Modify either (the paper book does not hold a
+                    # reduce-only order to the position, so a Modify that crossed a fill could sell past flat)
+                    return
                 if o.size + new > abs(diff) + sp.step / 2:
                     await self.send(self.tx, [Cancel(sym, o.cid)])
                     self.journal.write("cancel", sym=sym, cid=o.cid, why="reprice: a modify could fill twice here")
@@ -2910,10 +3072,21 @@ class PairController:
         size = sp.floor_sz(min(units, abs(pos), self.cfg["risk"]["max_order_usd"] * 0.98 / px))
         # the venue's minimum, rounded up; valued at the order's own price (12 Dec audit, hedge-4: min_base is no
         # longer padded, so at the mid a buy's limit above it could round under min_base)
-        mn = sp.floor_sz(self.min_usd(leg, sym, px) / px) + sp.step
+        # 12 Dec audit 2, exits-3: a true ceiling, as tol() rounds. floor + one step added a whole step when the
+        # minimum is already on the grid (min_base binding, now unpadded): asked to cut one minimum, it sent two
+        min_px = self.min_usd(leg, sym, px)
+        k = math.ceil(min_px / px / sp.step - 1e-9)
+        if sp.sz_f(k) * px < min_px:                     # a float hair under the minimum: one step more
+            k += 1
+        mn = sp.sz_f(k)
         if size < mn:
             size = min(sp.floor_sz(abs(pos)), mn)                            # never more than the position
-        if size <= 0 or size * px < self.venue_min_usd(leg, sym) * 0.999:
+        # 12 Dec audit 2, exits-1: the venue's own test (min_base in units, min_quote at this order's price). Valued
+        # at a sell's limit, 14 bps under the mid, a long of exactly min_base read as dust and was never closed.
+        # 12 Dec audit 2 review: without venue_takes' 1% min_quote slack. That slack is for callers that value at the
+        # mid; this order is valued at its own limit, as the venue values it, so the slack counted twice and a close
+        # worth $10.00-10.10 where min_quote ($10) binds was held back while _flatten_step kept asking for it
+        if size <= 0 or size < sp.min_base * (1.0 - 1e-9) or size * px < sp.min_quote * (1.0 - 1e-9):
             return             # dust under the venue's minimum: it would be refused on every tick (audit 6, N3)
         cid = self.next_cid()
         why = why or ("delever (taker)" if self.delever and self.delever["urgent"] else "risk: unwind")
@@ -3094,6 +3267,11 @@ class PairController:
             keep = abs(u) * r
             if abs(u) - keep < mn:
                 keep = max(0.0, abs(u) - mn)
+            # 12 Dec audit 2, combo-3: whole pair steps, rounded DOWN (a bigger cut, so still at least mn). The maker
+            # trim lands on the grid through grid_slice; the urgent one unwinds exactly u - keep, which left the
+            # primary between two pair steps and the hedge a fraction larger, for good
+            g = self.pair_step(s)
+            keep = self.tx.specs[s].floor_sz(math.floor(keep / g + 1e-7) * g)
             if self.tx.specs[s].floor_sz(keep) * mid < self._trim_min_usd(s):   # (floored, as _execute sizes it)
                 keep = 0.0
             if abs(p.units) <= keep + step / 2:
