@@ -255,7 +255,7 @@ report's two hour counts (tools-2). Known already: super-3.
 - The trim of console-4 also runs under other halts (rate halt, exchange halt); never under STOP.
 - Everything under "Still open after round two" except the points noted as fixed above.
 
-## 8. A check of round three itself (06:45-07:15)
+## 8. A check of round three itself (06:45-07:05)
 
 Two more auditors read only round three's change. The paper exchange part came out clean: the real controller
 driven on two paper exchanges through turns, flattens and a book resync ends flat or equal and opposite, and a
@@ -272,3 +272,22 @@ capped or cancelled reduce-only order is noticed and counted from the real fill.
 
 Of the five live markets, XRP and NVDA have different size steps on the two exchanges and could reach the trim,
 and only under a halt with a partly filled order. No halt happened between 06:42 and the fix.
+
+- **07:05, on the running bots:** commit `5e5fc8d` (the trim fix). 1,204 tests pass. Restarted mid-hour, all
+  three resumed with the same positions, no errors. The 07:00 hour (the first full hour on round three's code)
+  was booked once per market and leg.
+
+## End of the night (07:10)
+
+- Three audit rounds and one check: 20 + 17 + 13 + 3 confirmed faults, all fixed except the ones listed as open.
+  Tests went from 766 to 1,204. Six commits of code on the bots: 02:55, 03:37, 03:48, 05:13, 06:42, 07:05.
+- The paper fill model changed at 03:48, 05:13 and 06:42, each time toward what the exchange would do. Numbers
+  of the three runs from before 03:48 on 12 Dec were made with an easier model: compare whole days from 12 Dec.
+- The three runs were restarted seven times this night (75 to 90 s down each); positions, ledgers and the run's
+  end time carried over every time. State of the runs at 07:07: BTC short 0.0143, boosted hours 15 of 23;
+  SOL+XRP short, 19 of 46; GOOGL short and NVDA long (turned at 04:00), 3 of 44. Each run within $0.30 of its
+  start.
+- Bot pids since 07:05: BTC 17632, SOL+XRP 38448, stocks 15156. Supervisors unchanged since 11 Dec.
+- Local worktrees with the audit tests and finding lists, safe to remove: `.claude/worktrees/aud-dec12`,
+  `fixes-b`, `aud2`, `fixes-e`, `aud3`, `aud4` (branches `aud-dec12`, `fixes-b`, `aud2-dec12`, `fixes-e`,
+  `aud3-dec12`, `aud4-dec12`).
