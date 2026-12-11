@@ -891,6 +891,10 @@ class PairController:
             for s, p in (d.get("plans") or {}).items():
                 if s in self.plans:
                     self.plans[s] = MarketPlan(int(p["dir"]), float(p["usd"]), float(p["units"]), float(p["changed_at"]))
+            # 12 Dec audit, gaprule-2: the exits made by a turn of the hourly rule, so the way back in after a restart
+            # still skips reentry_cooldown_h. A file written before this has no "turned": nothing to restore. It is
+            # compared exactly with the plan's changed_at, also saved (JSON keeps a float exactly)
+            self.planner.turned = {k: float(v) for k, v in (d.get("turned") or {}).items() if k in self.plans}
             self.last_rebalance = d.get("last_rebalance")
             self.cooldown_until = float(d.get("cooldown_until", 0.0))
             self.exit_all = bool(d.get("exit_all", False))
@@ -1002,6 +1006,7 @@ class PairController:
                      "activity_at": self.activity_at, "funding": self.fb.dump(),
                      "act_last": self._act_last, "why": self.why,
                      "below_since": self._below_since, "shortfall": self._shortfall,
+                     "turned": dict(self.planner.turned),                # 12 Dec audit, gaprule-2
                      "ledger": self.ledger.as_dict()}
             if self.gap_auto is not None:
                 state["boost"] = {"dirs": dict(self.planner.boost), "hour": self.gap_hour, "lead": self.gap_lead,
@@ -1031,14 +1036,34 @@ class PairController:
 
     def sync_plans_to_positions(self) -> None:
         """At start: the venues' positions are the truth. A market held in the opposite direction to the saved
-        plan (or with no plan) adopts the held direction; min hold restarts from now."""
+        plan (or with no plan) adopts the held direction; min hold restarts from now. Two exceptions keep the saved
+        plan, so the bot goes on doing what it was doing before the restart:
+        - dust: a position the venue itself would not take as one order (12 Dec review of ba8dcc4). Adopted, it set
+          a plan in the dust's direction; left alone, goal_units' dust rule handles it as it did before the restart.
+        - a turn under way (12 Dec audit, gaprule-1): the bot had decided (a saved plan, changed_at set) to leave a
+          direction that the fixed-direction / hourly rule no longer wants. Adopting the remainder dated it now, and
+          the min hold then held the unwanted direction min_hold_h more instead of closing it. Without a saved plan,
+          or when the rule wants the held direction, the position is adopted as before."""
         now = self.clock()
         for s in self.markets:
             u = self.tx.exchange.pos_units(s)
             p = self.plans[s]
             if u and sgn(u) != p.dir:
                 mid = self.tx.mid(s) or 0.0
+                sp = self.tx.specs[s]
+                size = sp.floor_sz(abs(u))
+                # without a mid only the venue's size minimum can be checked (a real position is never skipped)
+                if size < sp.min_base * (1.0 - 1e-9) or (mid > 0 and not self.venue_takes(self.tx, s, size, mid)):
+                    log.warning("dn: %s held %+.6f on TxFlow: dust under the venue's minimum order, plan kept "
+                                "(dir %+d)", s, u, p.dir)
+                    continue
+                pl = self.planner
+                if p.changed_at > 0 and pl.boost_on and pl.boost.get(s, 0) != sgn(u):
+                    log.warning("dn: %s held %+.6f on TxFlow, a direction the rule has left: plan kept (dir %+d), "
+                                "the remainder is still closed", s, u, p.dir)
+                    continue
                 self.plans[s] = MarketPlan(sgn(u), abs(u) * mid, u, now)
+                self.planner.turned.pop(s, None)         # a new plan: no turn's exit is pending for it
                 log.warning("dn: %s held %+.6f on TxFlow; plan adopts it", s, u)
 
     # ------------------------------------------------------------------ pair views (PairView for LegRisk)
@@ -1123,11 +1148,18 @@ class PairController:
         return bool(fn and fn(sym))
 
     def min_usd(self, leg: Leg, sym: str, mid: float | None = None) -> float:
-        """The smallest order this venue takes for `sym`, USD: hedge.min_usd, the venue's min quote, and its min
-        base size at the mid with 5% to spare (Lighter-RH BTC: 0.0002 = about $16; audit 5, M2)."""
+        """The smallest order we send on this venue for `sym`, USD at `mid` (the price the caller values its size
+        at): hedge.min_usd, the venue's min quote with 5% to spare, and its min base size at that price exactly
+        (Lighter-RH BTC: 0.0002 = about $16; audit 5, M2).
+        12 Dec audit, hedge-4: min_base is a size in UNITS, and the venue takes an order of exactly min_base at any
+        price, so it is not padded: padded by 5% in dollars, an order of exactly min_base (one step where the step is
+        the minimum, Lighter Core BTC) was refused by the bot. The 5% stays on the venue's USD minimum (the order
+        carries its own price, not the mid), which keeps this at or above venue_takes' 1% there. A caller that
+        compares a size of one leg with the other leg's minimum passes its own mid, so min_base is compared in
+        units."""
         sp = leg.specs[sym]
         mid = mid or leg.mid(sym) or 0.0
-        return max(float(self.d["hedge"]["min_usd"]), sp.min_quote, 1.05 * sp.min_base * mid)
+        return max(float(self.d["hedge"]["min_usd"]), 1.05 * sp.min_quote, sp.min_base * mid)
 
     def venue_min_usd(self, leg: Leg, sym: str) -> float:
         """The venue's own minimum order, USD, without our padding: below it a position is dust no venue trades."""
@@ -1149,8 +1181,20 @@ class PairController:
 
     def tol(self, sym: str) -> float:
         """Net delta below this is not a naked leg: legging.tolerance_usd, or the hedge venue's minimum order when
-        that is larger (a residual the venue would refuse to trade cannot be hedged, so it must not count)."""
-        return max(float(self.d["legging"]["tolerance_usd"]), self.min_usd(self.hl, sym))
+        that is larger (a residual the venue would refuse to trade cannot be hedged, so it must not count).
+        12 Dec audit, hedge-4: that minimum is the smallest hedge _hedge will actually send: min_usd rounded UP to
+        the hedge's step, valued at the hedge mid as _hedge values it. _hedge floors the net to its step, so a net
+        above this always floors to a size it trades, and a net below it never does: "naked" and "tradable" are the
+        same line (with the padded min_base, a net of 1.05 to 2 steps was naked but never hedged, and always ended in
+        a legging flatten). The line holds at the hedge mid: _legging_guard values the net there too."""
+        floor = self.min_usd(self.hl, sym)
+        sp, mid = self.hl.specs[sym], self.hl.mid(sym) or 0.0
+        if mid > 0:
+            k = math.ceil(floor / mid / sp.step - 1e-9)
+            if sp.sz_f(k) * mid < floor:                 # a float hair under the minimum: one step more
+                k += 1
+            floor = sp.sz_f(k) * mid
+        return max(float(self.d["legging"]["tolerance_usd"]), floor)
 
     def naked_usd(self, sym: str) -> float:
         mid = self.hl.mid(sym) or self.tx.mid(sym) or 0.0
@@ -2486,14 +2530,19 @@ class PairController:
         cur = self.tx.exchange.pos_units(sym)
         goal = self.goal_units(sym)
         diff = goal - cur
-        min_usd = max(self.min_usd(self.tx, sym, mid), self.min_usd(self.hl, sym))   # its hedge must be tradable
+        # its hedge must be tradable. Both at this leg's mid (12 Dec audit, hedge-4: the hedge's min_base is no
+        # longer padded, so it is compared with this order's size in units, not at the other venue's price)
+        min_usd = max(self.min_usd(self.tx, sym, mid), self.min_usd(self.hl, sym, mid))
         buy = diff > 0
         # 12 Dec audit, hedge-2: a goal on the other side of a held position only comes from goal_units' dust rule;
         # that order is an ENTRY across zero (not reduce-only: it nets the dust and opens the new side)
         cross = cur != 0 and goal != 0 and sgn(goal) != sgn(cur)
         reduce = cur != 0 and sgn(diff) != sgn(cur) and not cross
         small = 0.0
-        if abs(diff) * mid < min_usd:
+        # (12 Dec review C, hedge-4: floored, as every size below is. A trim cut of exactly one minimum order, now
+        # that min_base is not padded, came back from goal - cur as 0.00019999999999999998 and read as under the
+        # minimum, so the maker trim was never sent)
+        if sp.floor_sz(abs(diff)) * mid < min_usd:
             # 12 Dec audit, hedge-1/2/3: what is left is under the minimum order. Cancelling here used to cancel the
             # very order whose remainder (after a partial fill) would have landed the position on the pair grid or
             # closed it, and nothing ever closed what was left. A resting order that can only move the position
@@ -2621,11 +2670,12 @@ class PairController:
         mid = self.tx.mid(sym) or touch
         # 12 Dec audit, hedge-2/3: the reduce-only close of the WHOLE position may go below the padded minimum, down
         # to the venue's own (_execute sends one only when the goal is flat or on the other side); so may the entry
-        # top-up that lands an off-grid position on the pair grid (12 Dec review, hedge-1)
+        # top-up that lands an off-grid position on the pair grid (12 Dec review, hedge-1). Both minimums at this
+        # leg's mid, as in _execute (hedge-4)
         whole = reduce and size == sp.floor_sz(abs(pos)) and self.venue_takes(self.tx, sym, size, mid)
         land = (not reduce and not cross and pos != 0 and not self.on_pair_grid(sym, pos)
                 and self.on_pair_grid(sym, abs(pos) + size) and self.venue_takes(self.tx, sym, size, mid))
-        if size <= 0 or (size * mid < max(self.min_usd(self.tx, sym, mid), self.min_usd(self.hl, sym))
+        if size <= 0 or (size * mid < max(self.min_usd(self.tx, sym, mid), self.min_usd(self.hl, sym, mid))
                          and not whole and not land):
             return
         cid = self.next_cid()
@@ -2776,7 +2826,11 @@ class PairController:
             mid = self.hl.mid(sym) * (1 + self.basis.ema.get(sym, 0.0) / 1e4)
         if mid is None:
             return
-        if abs(net_units) * mid <= self.tol(sym):
+        # "naked" is judged at the hedge's price, the price tol() and _hedge value the hedge at (12 Dec review C: at
+        # the primary's mid, a premium or discount shifted the line off the smallest hedge _hedge sends, so a net it
+        # would never hedge read naked, or one it hedges never escalated); `mid` stays for the adverse move
+        hmid = self.hl.mid(sym) or mid
+        if abs(net_units) * hmid <= self.tol(sym):
             if self.naked_since[sym] is not None:
                 self.journal.write("hedged", sym=sym, after_s=round(now - self.naked_since[sym], 2))
             self.naked_since[sym] = None
@@ -2828,7 +2882,7 @@ class PairController:
             return
         tx_u, hl_u = self.tx.exchange.pos_units(sym), self.hl.exchange.pos_units(sym)
         net_units = tx_u + hl_u + self._hedge_inflight_units(sym)   # re-read after the await; a younger hedge IOC
-        if abs(net_units) * mid <= self.tol(sym) or sgn(net_units) != sgn(tx_u + hl_u):   # still counts
+        if abs(net_units) * hmid <= self.tol(sym) or sgn(net_units) != sgn(tx_u + hl_u):   # still counts
             return
         if sgn(tx_u) == sgn(net_units) and self.venue_up(self.tx):
             await self._unwind(self.tx, sym, min(abs(net_units), abs(tx_u)), why="risk: legging guard (naked leg)")
@@ -2854,7 +2908,9 @@ class PairController:
         px = leg.px(sym, raw, up=sell)                   # rounded TOWARD the mid: stays inside the cap
         # sized at the LIMIT price, with a margin: the gate checks price x size there (audit-3 HIGH-1)
         size = sp.floor_sz(min(units, abs(pos), self.cfg["risk"]["max_order_usd"] * 0.98 / px))
-        mn = sp.floor_sz(self.min_usd(leg, sym, mid) / px) + sp.step       # the venue's minimum, rounded up
+        # the venue's minimum, rounded up; valued at the order's own price (12 Dec audit, hedge-4: min_base is no
+        # longer padded, so at the mid a buy's limit above it could round under min_base)
+        mn = sp.floor_sz(self.min_usd(leg, sym, px) / px) + sp.step
         if size < mn:
             size = min(sp.floor_sz(abs(pos)), mn)                            # never more than the position
         if size <= 0 or size * px < self.venue_min_usd(leg, sym) * 0.999:
@@ -2949,8 +3005,9 @@ class PairController:
         if now - self._delever_at < dl["recheck_s"] and (
                 worst[0] >= dl["urgent_frac"] or worst[0] >= self._delever_last_ratio - 1e-9):
             return     # let the venue re-price margin; urgent only on a reading that got worse since (audit 6)
-        if not any(abs(self.tx.exchange.pos_units(s)) * (self.tx.mid(s) or 0.0) >= self._trim_min_usd(s)
-                   for s in self.markets):
+        # (floored: a position of exactly one minimum order, left by a float sum, must not read as under it)
+        if not any(self.tx.specs[s].floor_sz(abs(self.tx.exchange.pos_units(s))) * (self.tx.mid(s) or 0.0)
+                   >= self._trim_min_usd(s) for s in self.markets):
             if now - self._delever_at >= 600:            # nothing big enough to trade: say so every 10 min
                 self._delever_at = now
                 log.error("DELEVERAGE: %s %s %.2f%% to liquidation < T %.2f%% but every position is under a "
@@ -2996,7 +3053,10 @@ class PairController:
         return max(0.0, min(r, 0.95))
 
     def _trim_min_usd(self, sym: str) -> float:
-        return max(self.min_usd(self.tx, sym), self.min_usd(self.hl, sym))
+        # both at the primary's mid, the price its callers value TxFlow units at (12 Dec audit, hedge-4: the hedge's
+        # min_base is no longer padded, so it is compared in units)
+        mid = self.tx.mid(sym)
+        return max(self.min_usd(self.tx, sym, mid), self.min_usd(self.hl, sym, mid))
 
     def _trim_left_usd(self, sym: str) -> float:
         """TxFlow notional still above the plan (0 when at or under it). A plan on the other side of the position (a
@@ -3004,7 +3064,9 @@ class PairController:
         mid = self.tx.mid(sym) or 0.0
         u, p = self.tx.exchange.pos_units(sym), self.plans[sym].units
         keep = abs(p) if sgn(p) == sgn(u) else 0.0
-        return max(0.0, abs(u) - keep) * mid
+        # floored to the step, the size an order could carry (12 Dec review C, hedge-4: a cut of exactly one minimum
+        # order read a float hair under _trim_min_usd, so the deleverage was journalled done with nothing traded)
+        return self.tx.specs[sym].floor_sz(max(0.0, abs(u) - keep)) * mid
 
     def _trimmable(self, sym: str) -> bool:
         """A plan a deleverage trim may lower: held, not exiting, and on the position's own side (12 Dec audit,
@@ -3032,7 +3094,7 @@ class PairController:
             keep = abs(u) * r
             if abs(u) - keep < mn:
                 keep = max(0.0, abs(u) - mn)
-            if keep * mid < self._trim_min_usd(s):
+            if self.tx.specs[s].floor_sz(keep) * mid < self._trim_min_usd(s):   # (floored, as _execute sizes it)
                 keep = 0.0
             if abs(p.units) <= keep + step / 2:
                 continue     # risk-2: a cut still being carried out must not be raised back up (changed_at kept)

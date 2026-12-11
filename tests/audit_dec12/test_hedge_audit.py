@@ -146,7 +146,6 @@ async def test_hedge_3_exit_all_leaves_both_legs_open_after_partial_fills(tmp_pa
         f"exit_all ended at primary {tx_u:+.6f} BTC, hedge {hl_u:+.6f} BTC (net ${ctl.naked_usd('BTC'):.0f})")
 
 
-@pytest.mark.xfail(strict=True, reason="open finding hedge-4: fixed separately")
 async def test_hedge_4_a_net_of_one_hedge_step_is_naked_but_the_hedge_refuses_to_trade_it(tmp_path, clock):
     """MED. A net between 1.05 and 2 hedge steps is above tol() (so the legging guard calls it naked) but _hedge
     refuses to trade it, so it always ends in a forced legging flatten (a taker unwind) instead of a hedge.

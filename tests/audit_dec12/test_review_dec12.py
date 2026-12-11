@@ -76,8 +76,6 @@ async def test_review_hedge_1_a_kept_entry_remainder_survives_a_move_of_the_touc
                            f"{o.size:.6f} was {'cancelled by the reprice' if cancelled else 'lost'} and never re-placed")
 
 
-@pytest.mark.xfail(strict=True, reason="needs open finding hedge-4: the one-step net (0.001 BTC = $80) is under the "
-                                       "hedge's 5%-padded minimum ($84); with the padding removed this test passes")
 async def test_review_hedge_1_the_audit_scenario_ends_with_the_hedge_matching_the_primary(tmp_path, clock):
     """The audit's own hedge-1 run (public sells of 0.0047 BTC). test_hedge_1 passes through its first disjunct only:
     the primary lands on the grid (0.035), but the hedge stays at -0.034. The one-step net (0.001 BTC, $80) is under

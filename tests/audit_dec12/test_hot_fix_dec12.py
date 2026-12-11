@@ -250,11 +250,14 @@ async def _hedge_ticks(ctl, clock, txf, hlf, n=4):
         await ctl._hedge("BTC", clock())
 
 
-async def test_a_hedge_remainder_under_its_padded_minimum_is_closed_whole(tmp_path, clock):
+async def test_a_hedge_remainder_under_its_padded_minimum_is_closed_whole(tmp_path, clock, monkeypatch):
     ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, one_market(tmp_path), hedge_specs=COARSE)
     ctl._plan = lambda now: None
-    held_by_hand(ctl, tx_ex, hl_ex, clock, 0.0, -0.001)            # $80: the venue's minimum, under the padded $84
-    assert 0.001 * 80090.0 < ctl.min_usd(ctl.hl, "BTC") and 0.001 * 80090.5 >= ctl.venue_min_usd(ctl.hl, "BTC")
+    held_by_hand(ctl, tx_ex, hl_ex, clock, 0.0, -0.001)            # $80: the venue's minimum
+    # hedge-4 took the 5% off min_base, so one step is no longer under our minimum by itself: a hedge.min_usd above
+    # it keeps this the case the whole-remainder close is for (under our minimum, not under the venue's)
+    monkeypatch.setitem(ctl.d["hedge"], "min_usd", 100.0)
+    assert 0.001 * 80091.0 < ctl.min_usd(ctl.hl, "BTC") and 0.001 * 80090.5 >= ctl.venue_min_usd(ctl.hl, "BTC")
     sent = spy(ctl)
     await _hedge_ticks(ctl, clock, txf, hlf)
     hp = [op for name, op in sent if name == ctl.hl.name and isinstance(op, Place)]

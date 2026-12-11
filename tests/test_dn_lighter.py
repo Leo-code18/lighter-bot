@@ -538,9 +538,11 @@ async def test_a5_m3_a_trim_below_the_minimum_order_rounds_up_and_completes(tmp_
     hl_ex.liq_distance_pct = lambda s: 2.9 if s == "BTC" and hl_ex.pos_units(s) else None   # 0.97 T: maker trim
     await step(ctl, clock, txf, hlf, s=0.5, n=2)
     assert ctl.delever and not ctl.delever["urgent"]
-    assert ctl.plans["BTC"].units == pytest.approx(u0 - 0.0003)     # 5% = $10 < the $16.8 minimum: 0.0003
+    # 5% = $10 < the $16 minimum (the hedge's min_base 0.0002, in units since 12 Dec audit hedge-4; it was 0.0003
+    # while min_base was padded by 5% in dollars): 0.0002
+    assert ctl.plans["BTC"].units == pytest.approx(u0 - 0.0002)
     o = tx_ex.order(ctl.work["BTC"])
-    assert o is not None and o.is_ask and o.reduce_only and o.size == pytest.approx(0.0003)
+    assert o is not None and o.is_ask and o.reduce_only and o.size == pytest.approx(0.0002)
     hl_ex.liq_distance_pct = lambda s: 3.8 if s == "BTC" and hl_ex.pos_units(s) else None
     clock.advance(0.4)
     tx_ex.advance(clock.t)
