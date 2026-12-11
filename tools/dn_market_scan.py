@@ -251,6 +251,10 @@ async def books(syms: list[str], samples: int, gap_s: float, sizes=(200.0, 400.0
                     asks = sorted(_levels(r.get("asks")), key=lambda x: x[0])
                     await asyncio.sleep(0.35)
                     if not bids or not asks:
+                        # 12 Dec audit, tools-2 (review): an empty side cannot fill any size either; counted as an
+                        # unfillable sample like the walk_book() case below, not dropped
+                        for u in sizes:
+                            acc[(env, s)][u].append(math.inf)
                         continue
                     mid = mids[env] = (bids[0][0] + asks[0][0]) / 2
                     a = acc[(env, s)]
@@ -260,6 +264,11 @@ async def books(syms: list[str], samples: int, gap_s: float, sizes=(200.0, 400.0
                         up, down = walk_book(asks, u), walk_book(bids, u)
                         if up and down:
                             a[u].append(((up - mid) + (mid - down)) / 2 / mid * 1e4)
+                        else:
+                            # 12 Dec audit, tools-2: a sample the book could not fill (in its 50 levels) used to be
+                            # dropped, so a mostly thin book printed the cost of its rare deep samples. It counts as
+                            # infinitely expensive now: the median turns n/a once half the samples could not fill.
+                            a[u].append(math.inf)
                 if len(mids) == 2:
                     basis[s].append((mids["rh"] / mids["mainnet"] - 1) * 1e4)
             if i < samples - 1:
@@ -278,15 +287,25 @@ async def books(syms: list[str], samples: int, gap_s: float, sizes=(200.0, 400.0
         for r in rests.values():
             await r.close()
     med = lambda v: statistics.median(v) if v else float("nan")      # noqa: E731
+
+    def taker(v: list[float]) -> str:
+        """One taker cell, 13 wide: n/a when half the samples or more could not fill the size (or none were
+        taken), a trailing * when some could not (12 Dec audit, tools-2)."""
+        m = med(v)
+        if not math.isfinite(m):
+            return f"{'n/a':>13}"
+        return f"{m:>12.2f}*" if math.inf in v else f"{m:>13.2f}"
+
     print(f"{time.strftime('%H:%M:%S')}  {samples} samples, {gap_s:g} s apart. bps of the mid; taker = one-way cost of "
-          f"crossing the book for that size; trades = the last 100 on Robinhood Chain")
+          f"crossing the book for that size (median; * = some samples could not fill it, n/a = half or more could "
+          f"not); trades = the last 100 on Robinhood Chain")
     print(f"{'':<14}{'spread':>7}{'touch $':>10}" + "".join(f"{f'taker ${u:.0f}':>13}" for u in sizes)
           + f"{'RH-Core':>9}{'size step':>11}{'trades/min':>12}{'median $':>10}")
     for s in syms:
         for env in bt.ENVS:
             a = acc[(env, s)]
             row = f"{s:<8}{('RH' if env == 'rh' else 'Core'):<6}{med(a['spread']):>7.2f}{med(a['touch']):>10,.0f}" \
-                + "".join(f"{med(a[u]):>13.2f}" for u in sizes)
+                + "".join(taker(a[u]) for u in sizes)
             if env == "rh":
                 tp = tape.get(s)
                 row += f"{med(basis[s]):>+9.2f}{step[env][s]:>11g}" + (f"{tp[0]:>12.1f}{tp[1]:>10,.0f}" if tp and tp[0] else "")

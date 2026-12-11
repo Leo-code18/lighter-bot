@@ -18,6 +18,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_shortcuts import ROOT, make  # noqa: E402  (same WScript.Shell recipe as the market maker's)
 
+sys.path.insert(0, str(ROOT))
+from lbot.strategies import dn_config as dncfg  # noqa: E402
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -27,8 +30,10 @@ def main() -> int:
     run = str(ROOT / "run_dn.py")
     paper = f'"{run}" --mode paper' + (f" --hours {a.paper_hours}" if a.paper_hours else "")
     if a.paper_config:
-        stem = Path(a.paper_config).stem.replace("config.dn-", "").replace(".", "-")
-        jobs = [(f"dn-paper-{stem}", paper + f' --config "{a.paper_config}"')]
+        # 12 Dec audit, config-3 (review): the shortcut is named by the bot's own channel (log, journal, state,
+        # mutex), so the two cannot drift apart again; for config.dn-<name>.yaml it is dn-paper-<name> as before
+        name = dncfg.channel("paper", {"_path": a.paper_config})
+        jobs = [(name, paper + f' --config "{a.paper_config}"')]
     else:
         jobs = [("dn-paper", paper), ("dn-testnet", f'"{run}" --mode testnet'), ("dn-live", f'"{run}" --mode live')]
     for name, args in jobs:

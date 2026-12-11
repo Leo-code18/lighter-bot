@@ -191,6 +191,14 @@ def rule_planner(gaps, window: int, lead: int, min_carry: float = 0.0, start: in
 def evaluate(gaps: list[float], dirs: list[int], hours: int, turn_bps: float) -> dict:
     """The last `hours` of one market: shares of hours and USD a week per $1,000 a side."""
     r = dn_gap.score(gaps[-hours:], dirs[-hours:], flip_bps=turn_bps)
+    # 12 Dec audit, tools-1: score() counts a change only inside the slice it gets, so a turn into the window's
+    # first hour went uncharged although that hour's carry is booked in the new direction. Charge it here (score's
+    # own convention is used elsewhere and stays); the same cost formula as score, at its default $1,000 a side.
+    if 0 < hours < len(dirs) and dirs[-hours] != dirs[-hours - 1]:
+        c = turn_bps / 1e4 * 1000.0 * (abs(dirs[-hours] - dirs[-hours - 1]) / 2.0)
+        r["flips"] += 1
+        r["cost_usd"] += c
+        r["net_usd"] -= c
     n, wk = max(r["hours"], 1), max(r["hours"], 1) / 168.0
     return {"boosted": r["boosted"] / n, "wrong": r["wrong"] / n, "nogap": r["nogap"] / n, "flat": r["flat"] / n,
             "turns": r["flips"] / wk, "carry": r["carry_usd"] / wk, "cost": r["cost_usd"] / wk, "net": r["net_usd"] / wk}

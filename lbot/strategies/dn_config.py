@@ -251,6 +251,7 @@ DN_DEFAULTS: dict = {
                    "max_fill_wait_s": 900.0, "window_h": 72.0, "eval_s": 60.0},
     },
     # latency_hedge_ms: Hyperliquid IOC round trip in paper (Lighter: from its env delays).
+    # eat_s (optional, default 30): seconds a quote taken by a paper IOC stays out of the mirrored book; 0 = off.
     # resume: false = every paper start opens two new accounts at their opening balances (as it always did).
     #   true = the two simulated accounts, the plan and the run's end time are saved in state/, and a restart goes
     #   on from them: after a crash, after the computer slept or restarted, after a STOP. A saved run is dropped
@@ -443,6 +444,15 @@ def validate_dn(cfg: dict) -> None:
             and 0 <= float(d["entry"]["taker_gap_s"]) <= 600):
         raise core.ConfigError("dn.entry.taker_touch_bps must be in (0, taker_slip_bps], taker_gap_s in [0, 600]")
     cp = d["carry"]
+    # 12 Dec audit, config-2: the planner divides by both horizons (Planner.net_rate, Planner.exit_threshold), so 0
+    # made every plan raise ZeroDivisionError and a negative value flips the sign of the entry and exit bars.
+    for k in ("horizon_h", "exit_horizon_h"):
+        try:
+            v = float(cp.get(k))                        # read with float() by the planner, so the same here
+        except (TypeError, ValueError):
+            v = math.nan
+        if not 0 < v < math.inf:
+            raise core.ConfigError(f"dn.carry.{k} must be a positive, finite number of hours, not {cp.get(k)!r}")
     if cp.get("exit_tau_h") is not None and not 0 < float(cp["exit_tau_h"]) <= float(cp["tau_h"]):
         raise core.ConfigError("dn.carry.exit_tau_h must be in (0, tau_h] (or null: the tau_h EMA)")
     if cp.get("exit_shortfall_pct") is not None and (cp.get("exit_below_pct_h") is None
@@ -454,9 +464,10 @@ def validate_dn(cfg: dict) -> None:
         lev = d["leverage"].get(leg) if leg == "hedge" else d["leverage"].get("primary", d["leverage"].get("txflow"))
         if lev is None or not 1.0 <= float(lev) <= 50.0:
             raise core.ConfigError(f"dn.leverage.{leg} must be in [1, 50] (each venue's own max is checked at start)")
-        if leg_capital(cfg, leg) <= 0:
-            raise core.ConfigError("capital_usd and dn.hedge_capital_usd must be positive")
-    if d.get("notional_usd") is not None and float(d["notional_usd"]) <= 0:
+        # 12 Dec audit, config-1: written so that NaN and .inf are refused too (NaN fails `<= 0`)
+        if not 0 < leg_capital(cfg, leg) < math.inf:
+            raise core.ConfigError("capital_usd and dn.hedge_capital_usd must be positive and finite")
+    if d.get("notional_usd") is not None and not 0 < float(d["notional_usd"]) < math.inf:
         raise core.ConfigError("dn.notional_usd must be positive (or null: leverage x collateral)")
     if not 1.0 <= float(d["hedge"]["leverage_headroom"]) <= 1.5:
         raise core.ConfigError("dn.hedge.leverage_headroom must be in [1, 1.5]")
@@ -561,6 +572,9 @@ def validate_dn(cfg: dict) -> None:
         raise core.ConfigError("dn.hedge_limits: requests_per_min 1..60, 0 <= reserve < it, count tx|request")
     if not isinstance((cfg.get("paper") or {}).get("resume", False), bool):
         raise core.ConfigError("paper.resume must be true or false")
+    eat = (cfg.get("paper") or {}).get("eat_s", 0.0)          # 12 Dec audit, paper-4 (default: dn_app.PAPER_EAT_S)
+    if isinstance(eat, bool) or not isinstance(eat, (int, float)) or not 0 <= eat < float("inf"):
+        raise core.ConfigError("paper.eat_s must be a number of seconds >= 0")
 
 
 def check_venue_leverage(cfg: dict, leg: str, max_by_market: dict[str, float]) -> None:
@@ -611,10 +625,19 @@ def check_pair_gate(cfg: dict, mode: str, live_flag: bool) -> None:
 
 def channel(mode: str, cfg: dict | None = None) -> str:
     """Log file / console channel / journal folder. Paper runs from another config file get their own
-    (dn-paper-<stem>), so variants can run side by side; testnet and live are one per machine."""
+    (dn-paper-<stem>), so variants can run side by side; testnet and live are one per machine.
+
+    12 Dec audit, config-3: the old mapping (drop every 'config.dn-', dots to dashes) gave config.dn-x-y.yaml,
+    config.dn-x.y.yaml and x-y.yaml one channel, so they shared a mutex, log, journal and state. The usual name,
+    config.dn-<name>.yaml with no dot in <name>, keeps its channel exactly as before (dn-paper-<name>: the running
+    bots' state, journal and lock depend on it). Any other stem now keeps its dots, which no usual name can
+    produce: dn-paper-<name> when it starts with config.dn- and <name> has a dot, else dn-paper.<stem>. The same
+    file name in two folders still shares a channel (.stem drops the folder)."""
     stem = Path((cfg or {}).get("_path") or DN_CONFIG).stem
     if mode == "paper" and stem not in ("config.dn", "config"):
-        return f"dn-paper-{stem.replace('config.dn-', '').replace('.', '-')}"
+        if stem.startswith("config.dn-"):
+            return f"dn-paper-{stem[len('config.dn-'):]}"
+        return f"dn-paper.{stem}"
     return f"dn-{mode}"
 
 

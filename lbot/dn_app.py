@@ -132,7 +132,8 @@ class DydxPaperExchange(DnPaperExchange):
         return marks
 
 
-PAPER_EAT_S = 30.0          # dYdX pair paper: how long a taken quote stays taken in the mirror (DnPaperExchange)
+PAPER_EAT_S = 30.0          # paper: how long a taken quote stays taken in the mirror (DnPaperExchange); paper.eat_s
+#                             overrides it. 12 Dec audit, paper-4: on for every pair venue now, not only dYdX
 # Settled hourly funding of two Lighter exchanges (_settled_loop): first read this long after the change of hour,
 # then every RETRY until the hour's record is there on both, for at most GIVE_UP
 SETTLED_DELAY_S = 20.0
@@ -198,7 +199,10 @@ class DnApp:
         self.fb: FundingBook | None = None
         self.exit_code = 0
         self.engines: dict = {}                 # core Console compatibility (unused)
-        self._stats_seen: dict[str, tuple[int, float]] = {}
+        # (leg, market) -> (id of the last stats dict, when it was first seen). Keyed by leg as well since the
+        # 12 Dec audit (funding-2): a Lighter primary and a Lighter hedge share market names, and one shared entry
+        # per market would let the two feeds overwrite each other and both be re-stamped as fresh.
+        self._stats_seen: dict[tuple[str, str], tuple[tuple, float]] = {}
         self.hours: float | None = None         # `run --hours`
         self.fresh = False                      # `run --fresh`: paper.resume starts a new run whatever is saved
         self.fresh_why: str | None = None       # paper.resume: why this start did not continue a saved run
@@ -280,17 +284,20 @@ class DnApp:
             lat = (self.denv.block_ms + 200) / 1000          # an order reaches dYdX's book in about one block
             tx_ex = DydxPaperExchange(self.tx_feed, tx_specs, cap, lat, lat, self.denv.maker_fee_bps,
                                       latency_taker_s=lat, taker_fee_bps=self.denv.taker_fee_bps, mmr_by_sym=tx_mmr,
-                                      eat_s=PAPER_EAT_S)
+                                      eat_s=self._eat_s())
         if mode == "paper" and self.primary == "lighter":    # that exchange's own delays; Standard tier, 0/0 fees
             tx_ex = self._lighter_paper(cfg["dn"]["primary_env"], self.tx_feed, tx_specs, cap, tx_mmr,
                                         dncfg.HEDGE_FEES["lighter"])
         if mode == "paper":
             if self.primary == "txflow":
-                tx_ex = PaperExchange(self.tx_feed, tx_specs, cap, (tx_env.maker_delay_ms + 100) / 1000,
-                                      (tx_env.cancel_delay_ms + 100) / 1000, tx_env.maker_fee_bps,
-                                      latency_taker_s=(tx_env.taker_delay_ms + 100) / 1000,
-                                      taker_fee_bps=tx_env.taker_fee_bps, modify_keeps_queue=True,
-                                      mmr=float(cfg["dn"]["mmr"]["txflow"]))
+                # 12 Dec audit, paper-4: a DnPaperExchange for eat_s. One mmr for every market gives the same
+                # liquidation distance as the core PaperExchange's single mmr
+                tx_mmr1 = float(cfg["dn"]["mmr"]["txflow"])
+                tx_ex = DnPaperExchange(self.tx_feed, tx_specs, cap, (tx_env.maker_delay_ms + 100) / 1000,
+                                        (tx_env.cancel_delay_ms + 100) / 1000, tx_env.maker_fee_bps,
+                                        latency_taker_s=(tx_env.taker_delay_ms + 100) / 1000,
+                                        taker_fee_bps=tx_env.taker_fee_bps, modify_keeps_queue=True,
+                                        mmr_by_sym={s: tx_mmr1 for s in tx_specs}, eat_s=self._eat_s())
             hl_ex = self._hedge_paper(h_specs, hl_cap, h_mmr)
             self.tx_feed.on_trades.append(tx_ex.on_trades)
             self.tx_feed.on_book.append(tx_ex.on_book)
@@ -463,7 +470,13 @@ class DnApp:
         return DnPaperExchange(feed, specs, cap, (env.maker_delay_ms + 100) / 1000,
                                (env.cancel_delay_ms + 100) / 1000, mk,
                                latency_taker_s=(env.taker_delay_ms + 100) / 1000, taker_fee_bps=tk,
-                               mmr_by_sym=mmr, eat_s=PAPER_EAT_S if self.primary == "dydx" else 0.0)
+                               mmr_by_sym=mmr, eat_s=self._eat_s())
+
+    def _eat_s(self) -> float:
+        """12 Dec audit, paper-4: every paper venue of the pair keeps a quote our IOC took out of its mirror for this
+        long (DnPaperExchange), so back-to-back IOCs cannot take the same displayed size twice. It was on only for
+        dYdX (30 s, audit N7), and Lighter books may refill sooner, so paper.eat_s can set it; 0 turns it off."""
+        return float(self.cfg["paper"].get("eat_s", PAPER_EAT_S))
 
     def _hedge_paper(self, specs, cap, mmr):
         if self.venue == "lighter":                      # Standard tier: 0/0 fees unless costs_bps overrides them
@@ -472,7 +485,7 @@ class DnApp:
         mk, tk = dncfg.hedge_fees(self.cfg)
         lat = self.cfg["paper"].get("latency_hedge_ms", 300) / 1000
         return DnPaperExchange(self.hl_feed, specs, cap, lat, lat, mk, latency_taker_s=lat, taker_fee_bps=tk,
-                               mmr_by_sym=mmr)
+                               mmr_by_sym=mmr, eat_s=self._eat_s())
 
     async def _hedge_exchange(self, creds, specs, mx):
         venue_max = min(mx.get(s, 1.0) for s in self.cfg["markets"])
@@ -518,6 +531,21 @@ class DnApp:
                               live_ok=(self.mode == "live"))
 
     # ------------------------------------------------------------------ funding
+    def _stats_fresh(self, leg: str, sym: str, st: dict, now: float, n: int | None = None) -> bool:
+        """A Lighter feed replaces its stats dict on every market_stats message: one that stays the same object is
+        stale, and past stale_s is not re-stamped as fresh (funding-stale trips; audit 5, L7). Keyed by (leg, sym)
+        so a Lighter primary and a Lighter hedge never share an entry (12 Dec audit, funding-2).
+
+        `n` is the feed's message count for sym (LighterFeed.stats_n). When given it decides, not id(st): CPython
+        reuses a freed dict's address, so a live stream could keep one id() and trip a false funding-stale (12 Dec
+        audit, funding-2 review). id(st) stays only for a feed without the count."""
+        token = ("n", n) if n is not None else ("id", id(st))
+        seen = self._stats_seen.get((leg, sym))
+        if seen is None or seen[0] != token:
+            self._stats_seen[(leg, sym)] = (token, now)
+            return True
+        return now - seen[1] <= float(self.cfg["dn"]["funding"]["stale_s"])
+
     async def _poll_funding(self) -> None:
         """Both venues fund hourly. TxFlow publishes percent per hour (activeAssetCtx nodeCtx.funding); Lighter
         percent per hour (market_stats current_funding_rate, on the feed already); Hyperliquid a fraction."""
@@ -544,7 +572,14 @@ class DnApp:
                                         self.fb.update(TX, s, float(f) * 100.0)  # dYdX: a fraction per hour
                         if self.primary == "lighter":       # the same exchange as the hedge: its own stats feed
                             for s in ids:
-                                f = (self.tx_feed.stats.get(s) or {}).get("current_funding_rate")
+                                st = self.tx_feed.stats.get(s) or {}
+                                # 12 Dec audit, funding-2: the same audit-5 L7 guard as the hedge below. A primary
+                                # stats dict that stays the same object is stale and is not re-stamped as fresh,
+                                # so a quiet market_stats stream trips funding-stale for the primary too.
+                                if not self._stats_fresh(TX, s, st, time.time(),
+                                                         getattr(self.tx_feed, "stats_n", {}).get(s)):
+                                    continue
+                                f = st.get("current_funding_rate")
                                 if f not in (None, ""):
                                     self.fb.update(TX, s, float(f))              # Lighter: percent per hour
                         for s, i in ids.items():
@@ -558,12 +593,8 @@ class DnApp:
                             now = time.time()
                             for s in ids:
                                 st = self.hl_feed.stats.get(s) or {}
-                                # the feed replaces the dict on every market_stats message: one that stays the same
-                                # object is stale, and is not re-stamped as fresh (funding-stale trips; audit 5, L7)
-                                seen = self._stats_seen.get(s)
-                                if seen is None or seen[0] != id(st):
-                                    self._stats_seen[s] = (id(st), now)
-                                elif now - seen[1] > float(self.cfg["dn"]["funding"]["stale_s"]):
+                                if not self._stats_fresh(HEDGE, s, st, now,
+                                                         getattr(self.hl_feed, "stats_n", {}).get(s)):
                                     continue
                                 f = st.get("current_funding_rate")
                                 if f not in (None, ""):

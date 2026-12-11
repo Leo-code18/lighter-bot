@@ -6,6 +6,7 @@ Live trading sits behind TWO deliberately separate keys: `live: true` in config.
 from __future__ import annotations
 
 import copy
+import math
 import re
 import logging
 import os
@@ -155,6 +156,29 @@ def validate(cfg: dict) -> None:
     if cfg["env"] not in ENVS:
         raise ConfigError(f"env must be one of {sorted(ENVS)}")
     r = cfg["risk"]
+    # 12 Dec audit, config-1: YAML reads `.inf` and `.nan` as floats. An infinite limit never binds, and NaN fails
+    # every comparison below, so either would switch a limit off without a refusal (`pnl <= -daily_loss_usd` is
+    # never true, `notional > max_order_usd` never binds). Every numeric limit must be a finite number.
+    for k, v in (("capital_usd", cfg["capital_usd"]), *((f"risk.{k}", r[k]) for k in
+                 ("leverage_cap", "max_gross_usd", "max_inventory_usd", "max_order_usd", "daily_loss_usd"))):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise ConfigError(f"{k} must be a finite number, not {v!r} (a limit cannot be disabled)")
+    if r["max_order_usd"] <= 0:
+        raise ConfigError("risk.max_order_usd must be positive")
+    # 12 Dec audit, config-1 (review): risk_params merges a paper variant's `risk` over this block after validate()
+    # has run, so a variant's `.inf` or `.nan` would switch that variant's limit off just the same
+    for x in cfg["paper"]["variants"]:
+        if not x.get("risk"):
+            continue
+        vr = _merge(r, x["risk"])
+        for k in ("leverage_cap", "max_gross_usd", "max_inventory_usd", "max_order_usd", "daily_loss_usd"):
+            v = vr[k]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise ConfigError(f"paper variant {x.get('name')}: risk.{k} must be a finite number, not {v!r} "
+                                  f"(a limit cannot be disabled)")
+        if vr["max_order_usd"] <= 0 or vr["daily_loss_usd"] <= 0:
+            raise ConfigError(f"paper variant {x.get('name')}: risk.max_order_usd and risk.daily_loss_usd must be "
+                              f"positive")
     if not 0 < r["leverage_cap"] <= 3.0:
         raise ConfigError("risk.leverage_cap must be in (0, 3]")
     cap = cfg["capital_usd"]

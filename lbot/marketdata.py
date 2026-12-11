@@ -137,6 +137,10 @@ class LighterFeed:
         self.books = {s: Book(sp) for s, sp in specs.items()}
         self.by_id = {sp.market_id: s for s, sp in specs.items()}
         self.stats: dict[str, dict] = {}
+        # 12 Dec audit, funding-2 (review): market_stats messages stored per market. The funding poller compares this
+        # count, not id(stats[sym]): CPython hands a freed dict's address to the next one, so a live stream's
+        # replacement dicts can keep one id() and look frozen
+        self.stats_n: dict[str, int] = {}
         self.connected = False
         self.last_msg = 0.0
         self.reconnects = 0
@@ -208,6 +212,7 @@ class LighterFeed:
                     continue
                 if sym:
                     self.stats[sym] = d
+                    self.stats_n[sym] = self.stats_n.get(sym, 0) + 1
         return resub
 
     def ready(self) -> bool:
@@ -243,9 +248,16 @@ class LighterFeed:
                                    f"market_stats/{sp.market_id}"):
                             await ws.send(json.dumps({"type": "subscribe", "channel": ch}))
                     last_ping = time.monotonic()
+                    # 12 Dec audit, feeds-2: the idle limit runs from the last DATA frame. The server's keep-alive
+                    # pings (and pongs to our own pings) kept recv() returning, so a socket whose subscriptions had
+                    # died was never closed and resubscribed. Monotonic: a clock change cannot trip it
+                    last_data = time.monotonic()
                     while not self._stop:
+                        wait = 15.0 - (time.monotonic() - last_data)
                         try:
-                            raw = await asyncio.wait_for(ws.recv(), timeout=15.0)
+                            if wait <= 0:
+                                raise asyncio.TimeoutError
+                            raw = await asyncio.wait_for(ws.recv(), timeout=wait)
                         except asyncio.TimeoutError:
                             raise ConnectionError("no data for 15 s")
                         if backoff > 1.0 and time.monotonic() - t_conn > HELD_S:
@@ -258,6 +270,9 @@ class LighterFeed:
                         if mt == "ping":
                             await ws.send(json.dumps({"type": "pong"}))
                             continue
+                        if mt == "pong":                 # feeds-2: the reply to our own ping is not data either
+                            continue                     # (it no longer reaches handle(), so last_msg ignores it)
+                        last_data = time.monotonic()
                         for ch in self.handle(msg):
                             await ws.send(json.dumps({"type": "unsubscribe", "channel": ch}))
                             await ws.send(json.dumps({"type": "subscribe", "channel": ch}))

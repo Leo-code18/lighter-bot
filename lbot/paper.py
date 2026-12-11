@@ -7,9 +7,12 @@ Fill model (deliberately conservative, documented in docs/design.md):
   * a post-only order that would cross the book when it arrives is rejected, as on the exchange;
   * queue: we join BEHIND whatever size is already at our price (`queue_ahead`); same-price trades
     consume the queue first and only the excess fills us; the queue only shrinks when the real level
-    shrinks (queue_ahead = min(queue_ahead, level size));
+    shrinks (queue_ahead = min(queue_ahead, level size)); a cut the book made first is not taken again
+    by the trade message that follows it (12 Dec audit, paper-2);
   * a trade THROUGH our price (a buyer paying above our ask, a seller below our bid) fills us
-    completely, because it swept every better-priced order;
+    completely, because it swept every better-priced order, but never for more than that taker spent at
+    or through our price (12 Dec audit, paper-1);
+  * a trade stamped by the venue clearly before our order rested does not fill it (paper-3);
   * modify = the old order keeps trading until the new price/size arrives, then re-queues at the back;
   * fills are makers at OUR price; fee = fee_bps x notional (Standard tier: 0).
 Nothing is ever sent anywhere.
@@ -19,6 +22,7 @@ from __future__ import annotations
 import logging
 import math
 import time
+from collections import deque
 from typing import Callable
 
 from .exchange import Exchange, OpResult, SubmitReport
@@ -28,6 +32,28 @@ from .orders import (Approved, Cancel, CancelAll, Fill, LiveOrder, Modify, Place
 from .positions import Pos, PositionBook
 
 log = logging.getLogger("lbot.paper")
+
+# 12 Dec audit, paper-2: the order_book and trade channels are separate messages. When a book update that already
+# shows a trade arrives before the trade itself, on_book has cut our queue for it; the trade message must not cut it
+# again. A cut waits this long for its trade message. Longer is stricter: a cut made by cancels then also absorbs
+# real trades at our price for up to this long, so we fill later, never sooner.
+BOOK_FIRST_S = 2.0
+# 12 Dec audit, paper-3: a trade whose venue timestamp is more than this before our order rested cannot have hit it.
+# A tolerance, not a bare compare, because the venue's clock and this computer's differ by up to a few hundred ms.
+TRADE_TS_TOL_S = 1.0
+# 12 Dec audit, paper-3 (review): the venue's clock and this computer's can differ by more than the tolerance, and
+# paper checks no skew. The offset is estimated as the smallest (arrival - venue stamp) over this window of our
+# clock: that is the skew plus the fastest delivery, never less than the skew, so a correction by it never skips a
+# trade that the true skew would let through. A late message has a larger lag and cannot lower it. Used only after
+# the samples have run for SKEW_WARMUP_S; before that (and after a quiet window) the bare check applies.
+SKEW_WINDOW_S = 300.0
+SKEW_WARMUP_S = 60.0
+
+
+def _venue_s(ts: int) -> float:
+    """A venue trade timestamp in seconds: milliseconds when it is that large (Lighter, TxFlow and Hyperliquid send
+    ms), else already seconds. The same rule as tools/dn_market_scan.py."""
+    return ts / 1000.0 if ts > 1e11 else float(ts)
 
 
 def parse_account(d: dict) -> tuple[float, dict[str, Pos]]:
@@ -64,6 +90,17 @@ class PaperExchange(Exchange):
         self.mmr = mmr
         self.orders: dict[int, LiveOrder] = {}
         self._pending_mod: dict[int, tuple[float, float, float]] = {}   # cid -> (price, size, at)
+        self._book_cut: dict[int, tuple[float, float, float]] = {}      # paper-2: cid -> (cut size, price, at)
+        # paper-3 review: (arrival, lag) with lags rising, so the front is the window's smallest lag; and since when
+        # the samples have run without a gap of SKEW_WINDOW_S
+        self._lags: deque[tuple[float, float]] = deque()
+        self._lags_since: float | None = None
+        self._skew_warned = False
+        # paper-1, per batch of trades (on_trades): each taker order's trades, the size it already filled into our
+        # orders, and the size it gave to the queue ahead of each of our orders
+        self._taker_trades: dict = {}
+        self._taker_spent: dict = {}
+        self._taker_q: dict = {}
         self.book = PositionBook()
         self.fills: list[Fill] = []
         self.rejects = 0
@@ -151,6 +188,7 @@ class PaperExchange(Exchange):
         self.book = PositionBook(pos)
         self.orders.clear()
         self._pending_mod.clear()
+        self._book_cut.clear()
 
     def liq_distance_pct(self, sym: str) -> float | None:
         marks = self.marks()
@@ -249,11 +287,19 @@ class PaperExchange(Exchange):
     def on_book(self, sym: str) -> None:
         """Real level shrank: the queue ahead of us cannot be longer than the level itself."""
         bk = self.feed.books[sym]
+        now = self.clock()
         for o in self.orders.values():
             if o.symbol == sym and o.status in ("open", "cancelling") and o.queue_ahead > 0:
                 lvl = bk.size_at(o.price, o.is_ask)
                 if lvl < o.queue_ahead:
+                    # 12 Dec audit, paper-2: remember what this update removed, so that the trade message behind it
+                    # (if a trade caused it) does not shorten the queue a second time in _match
+                    c = self._book_cut.get(o.cid)
+                    prev = c[0] if c and c[1] == o.price and now - c[2] <= BOOK_FIRST_S else 0.0
+                    self._book_cut[o.cid] = (prev + o.queue_ahead - lvl, o.price, now)
                     o.queue_ahead = lvl
+        for cid in [c for c in self._book_cut if c not in self.orders]:
+            del self._book_cut[cid]
 
     @staticmethod
     def _taker_key(tr: Trade):
@@ -268,12 +314,29 @@ class PaperExchange(Exchange):
         now = self.clock()
         self.advance(now)
         # how much each real taker order can still fill of OUR orders in this batch: a trade through our price
-        # would have hit us first, but never for more than the taker order's own size
-        self._taker_left: dict = {}
+        # would have hit us first, but never for more than the taker order's own size. 12 Dec audit, paper-1: and
+        # only from its trades at or through our price (_match); what it spent at better prices went to other makers
+        self._taker_trades = {}
+        self._taker_spent = {}
+        self._taker_q = {}
         for tr in trades:
-            k = self._taker_key(tr)
-            self._taker_left[k] = self._taker_left.get(k, 0.0) + tr.size
-        for tr in trades:
+            self._taker_trades.setdefault(self._taker_key(tr), []).append(tr)
+        # 12 Dec audit, paper-1 (review): one taker order fills from the touch outward on the venue, so its trade at
+        # our price used up the queue ahead of us before its trades through our price reached us. Put each known
+        # taker order's trades in that order, in the places they hold in the batch: then what it gave the queue is
+        # subtracted from its through-fill cap however the batch was listed. Trades of different takers keep their
+        # order, and a sweep already listed from the touch outward is unchanged (the sort is stable).
+        order = list(trades)
+        slots: dict = {}
+        for i, tr in enumerate(trades):
+            slots.setdefault(self._taker_key(tr), []).append(i)
+        for key, idx in slots.items():
+            if len(idx) > 1 and key[0] != "trade":
+                g = sorted((trades[i] for i in idx), key=lambda t: t.price if t.taker_is_buy else -t.price)
+                for i, t in zip(idx, g):
+                    order[i] = t
+        skew = self._skew(now)
+        for tr in order:
             for o in sorted(self.orders.values(), key=lambda x: (x.created, x.cid)):
                 if o.symbol != sym or o.status not in ("open", "cancelling") or o.size <= 1e-12:
                     continue
@@ -281,7 +344,41 @@ class PaperExchange(Exchange):
                     continue
                 if now < o.active_at:
                     continue
+                # 12 Dec audit, paper-3: a late message can carry a trade that executed before our order rested on
+                # the venue; it cannot have hit us. ts_ms 0 = unknown (dYdX, tests): checked on arrival time only.
+                # The stamp is moved onto our clock by the estimated skew (review; 0 until it is known)
+                if tr.ts_ms > 0 and _venue_s(tr.ts_ms) + skew < o.active_at - TRADE_TS_TOL_S:
+                    continue
                 self._match(o, tr, now)
+        self._note_lag(now, trades)
+
+    def _skew(self, now: float) -> float:
+        """12 Dec audit, paper-3 review: our clock minus the venue's (plus the fastest delivery), from earlier
+        batches; 0 while unknown."""
+        while self._lags and self._lags[0][0] < now - SKEW_WINDOW_S:
+            self._lags.popleft()
+        if not self._lags:
+            self._lags_since = None
+            return 0.0
+        if self._lags_since is None or now - self._lags_since < SKEW_WARMUP_S:
+            return 0.0
+        skew = self._lags[0][1]
+        if abs(skew) > TRADE_TS_TOL_S and not self._skew_warned:
+            self._skew_warned = True
+            log.warning("paper: this computer's clock and the venue's differ by about %.1f s (more than the %.1f s "
+                        "tolerance); trade times are corrected by it", skew, TRADE_TS_TOL_S)
+        return skew
+
+    def _note_lag(self, now: float, trades: list[Trade]) -> None:
+        stamps = [_venue_s(t.ts_ms) for t in trades if t.ts_ms > 0]
+        if not stamps:
+            return
+        lag = now - max(stamps)
+        if not self._lags:
+            self._lags_since = now
+        while self._lags and self._lags[-1][1] >= lag:
+            self._lags.pop()
+        self._lags.append((now, lag))
 
     def _match(self, o: LiveOrder, tr: Trade, now: float) -> None:
         if o.is_ask:
@@ -295,22 +392,47 @@ class PaperExchange(Exchange):
         if not (through or at):
             return
         avail = tr.size
+        key = self._taker_key(tr)
         if at:
+            spent = 0.0
+            c = self._book_cut.get(o.cid)
+            if c is not None:
+                # 12 Dec audit, paper-2: the part of this trade that a book update already cut from our queue went
+                # to the makers ahead of us; it neither shortens the queue again nor fills us
+                if abs(c[1] - o.price) > 1e-12 or now - c[2] > BOOK_FIRST_S:
+                    del self._book_cut[o.cid]
+                else:
+                    done = min(c[0], avail)
+                    avail -= done
+                    spent += done
+                    if c[0] - done > 1e-12:
+                        self._book_cut[o.cid] = (c[0] - done, c[1], c[2])
+                    else:
+                        del self._book_cut[o.cid]
             take = min(o.queue_ahead, avail)
             o.queue_ahead -= take
             avail -= take
+            spent += take
+            if spent > 0:
+                self._taker_q[(key, o.cid)] = self._taker_q.get((key, o.cid), 0.0) + spent
             if avail <= 1e-12:
                 return
-        key = self._taker_key(tr)
-        left = getattr(self, "_taker_left", {}).get(key, tr.size)
+        # 12 Dec audit, paper-1: this taker order reached our price with only its trades at or through it, less what
+        # it gave the queue ahead of this order and what it already filled into our orders (shared, so two of our
+        # orders cannot both take the same size). Its trades at better prices went to other makers first.
+        batch = self._taker_trades.get(key) or [tr]
+        if o.is_ask:
+            reach = sum(t.size for t in batch if t.price >= o.price - 1e-12)
+        else:
+            reach = sum(t.size for t in batch if t.price <= o.price + 1e-12)
+        left = reach - self._taker_spent.get(key, 0.0) - self._taker_q.get((key, o.cid), 0.0)
         qty = min(o.size, avail if at else o.size, left)
         if qty <= 1e-12:
             return
         qty = self.specs[o.symbol].floor_sz(qty) or qty
         if qty <= 1e-12:
             return
-        if hasattr(self, "_taker_left"):
-            self._taker_left[key] = left - qty
+        self._taker_spent[key] = self._taker_spent.get(key, 0.0) + qty
         fee = qty * o.price * self.fee_bps / 1e4
         f = Fill(o.symbol, o.is_ask, o.price, qty, now, o.cid, fee_usd=fee, maker=True,
                  mid=self.feed.books[o.symbol].mid,

@@ -118,6 +118,16 @@ def analyse(recs: list[dict]) -> dict:
     last = ledgers[-1] if ledgers else {}
     t0 = recs[0]["t"] if recs else None
     t1 = recs[-1]["t"] if recs else None
+    # 12 Dec audit, funding-1: a restart inside the 2 s before a state save books and journals a settled hour a
+    # second time (the ledger rolls back with the state, the journal does not). Each leg books each hour at most
+    # once, so records that carry an `hour` count once per (leg, sym, hour), the last one kept, as boost_hours does
+    # for `gap`. Records of the legacy hourly path carry no `hour` and are all summed, as before.
+    fund_hour, fund_legacy = {}, []
+    for r in by["funding"]:
+        if r.get("hour") is None:
+            fund_legacy.append(r)
+        else:
+            fund_hour[(r.get("leg"), r.get("sym"), r.get("hour"))] = r
     return {
         "boost": boost_hours(by["gap"]), "turns": sum(1 for r in by["boost"] if r.get("why") == "gap"),
         "hours": (t1 - t0) / 3600 if recs else 0.0,
@@ -130,7 +140,7 @@ def analyse(recs: list[dict]) -> dict:
         "naked_episodes": len(naked), "naked_max_s": max(naked) if naked else None,
         "forced_flattens": len(by["leg_flatten"]), "liq_warnings": len(by["liq_warn"]),
         "vetoes": len(by["veto"]), "venue_down": len(by["venue_down"]),
-        "funding_usd": sum(r["usd"] for r in by["funding"]),
+        "funding_usd": sum(r["usd"] for r in fund_legacy) + sum(r["usd"] for r in fund_hour.values()),
         "plans": len(plans), "last_ledger": last,
     }
 
