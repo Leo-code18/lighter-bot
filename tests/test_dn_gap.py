@@ -557,6 +557,21 @@ def test_the_report_counts_a_market_hour_once():
     assert boost_hours([])["strict"] is None
 
 
+def test_the_report_gives_the_least_covered_hour():
+    base = {"kind": "gap", "sym": "XRP", "result": "boosted", "held": -1}
+    recs = [{**base, "hour": 1, "usd": 356.00, "hedge_usd": 356.01, "hedge_ratio": 1.0, "covered": True, "covered_usd": True},
+            {**base, "hour": 2, "usd": 179.32, "hedge_usd": 179.15, "hedge_ratio": 0.999044, "covered": False, "covered_usd": False},
+            {**base, "hour": 3, "usd": 356.00, "hedge_usd": 355.97, "hedge_ratio": 1.0, "covered": True, "covered_usd": False},
+            {**base, "hour": 4, "result": "flat", "held": 0, "usd": 0.0, "hedge_usd": None, "hedge_ratio": None}]
+    b = boost_hours(recs)
+    assert b["cover_units"] == pytest.approx(0.999044) and b["cover_usd"] == pytest.approx(179.15 / 179.32)
+    assert b["underhedged"] == 1 and b["short_usd"] == 1
+    flat = boost_hours([recs[3]])
+    assert flat["cover_units"] is None and flat["cover_usd"] is None
+    old = boost_hours([{**base, "hour": 5, "covered": True}])          # a record from before these fields existed
+    assert old["cover_units"] is None and old["cover_usd"] is None
+
+
 # ------------------------------------------------------------------------------------------------ end to end
 
 async def test_end_to_end_a_turned_direction_is_traded_round(tmp_path, clock):

@@ -60,12 +60,16 @@ def boost_hours(gaps: list[dict]) -> dict:
     """Lighter's hourly Hedge boost, from the journal's `gap` records (one per market and settled hour): hours
     held in the direction that closed the funding gap, in the other one, with no gap, and flat. A market-hour
     journalled twice (a restart) counts once. `strict` is boosted / all hours; `lenient` also counts the no-gap
-    hours as boosted: how Lighter treats those is not published, so the truth lies between the two."""
+    hours as boosted: how Lighter treats those is not published, so the truth lies between the two.
+    `cover_units` / `cover_usd`: the hedge as a share of the position in the least-covered held hour, in units and
+    in dollars at each exchange's own price (Lighter's example pays a half-hedged position 1.75x instead of 2.5x,
+    so a hedge a hair short loses a hair, if the scale is the straight line its two numbers suggest)."""
     seen = {}
     for r in gaps:
         seen[(r.get("sym"), r.get("hour"))] = r
     out = {"hours": 0, "boosted": 0, "wrong": 0, "nogap": 0, "flat": 0, "unknown": 0, "underhedged": 0,
            "short_usd": 0, "by_market": {}}
+    units, usd = [], []
     for (sym, _), r in seen.items():
         res = r.get("result")
         if res not in ("boosted", "wrong", "nogap", "flat", "unknown"):
@@ -79,6 +83,13 @@ def boost_hours(gaps: list[dict]) -> dict:
             out["underhedged"] += 1
         elif r.get("held") and r.get("covered_usd") is False:
             out["short_usd"] += 1                        # as many units, worth less at its own exchange's price
+        if r.get("held"):
+            if r.get("hedge_ratio") is not None:
+                units.append(max(0.0, float(r["hedge_ratio"])))
+            if r.get("usd") and r.get("hedge_usd") is not None:
+                usd.append(float(r["hedge_usd"]) / float(r["usd"]))
+    out["cover_units"] = min(units) if units else None
+    out["cover_usd"] = min(usd) if usd else None
     n = out["hours"] - out["unknown"]
     out["strict"] = out["boosted"] / n if n else None
     out["lenient"] = (out["boosted"] + out["nogap"]) / n if n else None
@@ -153,4 +164,9 @@ def report_cli(folder: str) -> int:
               f"does (Lighter has not said). Direction changes by the hourly rule: {a['turns']}. Held hours with a "
               f"hedge smaller than the position: {b['underhedged']} in units, and {b['short_usd']} more in dollars "
               f"only (the same units, the hedge exchange's price the lower one).")
+        if b["cover_units"] is not None:
+            cov = lambda x: "-" if x is None else f"{100 * x:.3f}%"            # noqa: E731
+            print(f"In the least-covered held hour the hedge was {cov(b['cover_units'])} of the position in units and "
+                  f"{cov(b['cover_usd'])} in dollars. Lighter's example pays a half-hedged position 1.75x instead of "
+                  f"2.5x; what a hedge a hair short loses is not published.")
     return 0

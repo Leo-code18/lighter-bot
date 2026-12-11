@@ -2386,6 +2386,35 @@ class PairController:
         cap = float(self.tx.risk.p["max_inventory_usd"])
         return max(0.0, (cap + 1e-6) / px - abs(self.tx.exchange.pos_units(sym)))
 
+    def pair_step(self, sym: str) -> float:
+        """The size step BOTH legs can trade: the coarser of the two exchanges' steps when it is a whole multiple
+        of the finer one (Lighter, 11 Dec: XRP 0.01 on Robinhood Chain and 1 on Core; NVDA, AAPL, HYPE and others
+        differ tenfold too). Otherwise the primary's own step, as before."""
+        a = self.tx.specs[sym].step
+        hs = self.hl.specs.get(sym)
+        b = hs.step if hs is not None else a
+        if b <= a * (1.0 + 1e-9):
+            return a
+        k = b / a
+        return b if abs(k - round(k)) < 1e-6 else a
+
+    def grid_slice(self, sym: str, cur: float, size: float, reduce: bool) -> float:
+        """`size` of a primary-leg order, cut so that the position it leaves is a whole number of pair steps: a
+        size the hedge leg can match to the unit. Without this the hedge of 230.22 XRP was 230: a fraction short
+        for good, where Lighter's rule gives the full boost to a hedge "the same or larger". An entry never adds
+        more than asked. A reduction lands on the step at or below its target, so no remainder is left that no
+        order could trade (it cuts up to one step more than asked, never more than the position)."""
+        sp = self.tx.specs[sym]
+        g = self.pair_step(sym)
+        if g <= sp.step * (1.0 + 1e-9):
+            return sp.floor_sz(size)
+        a = abs(cur)
+        if reduce:
+            left = math.floor((a - size) / g + 1e-7) * g
+            return sp.floor_sz(max(0.0, min(a, a - left)))
+        new = math.floor((a + size) / g + 1e-7) * g
+        return sp.floor_sz(max(0.0, new - a))
+
     def _touch_price(self, sym: str, buy: bool) -> float | None:
         """entry.offset_ticks: -1 = one tick inside the spread (when there is room), 0 = join the touch,
         k > 0 = k ticks behind it (tuned within its bounds by loop 1)."""
@@ -2421,7 +2450,7 @@ class PairController:
         size = min(abs(diff), self.d["entry"]["slice_usd"] / mid)
         if reduce:
             size = min(size, abs(cur))
-        size = sp.floor_sz(size)
+        size = self.grid_slice(sym, cur, size, reduce)
         if size <= 0 or size * mid < min_usd:
             return
         blockers = self.exit_blockers(sym) if reduce else self.entry_blockers(sym, size if buy else -size)
@@ -2444,7 +2473,7 @@ class PairController:
         if not reduce:
             room = sp.floor_sz(self.entry_room(sym, px))
             if room < size:                              # the price is above the plan's: the cap's dollars decide
-                size = room
+                size = self.grid_slice(sym, cur, room, False)
                 if size <= 0 or size * mid < min_usd:    # nothing tradable fits: the entry is as big as it gets here
                     if o is not None and o.status != "cancelling":
                         await self.send(self.tx, [Cancel(sym, o.cid)])
@@ -2510,6 +2539,7 @@ class PairController:
         size = sp.floor_sz(min(size, depth * float(e["taker_depth_frac"])))
         if not reduce:
             size = min(size, sp.floor_sz(self.entry_room(sym, px)))      # the gate counts at the IOC's limit price
+        size = self.grid_slice(sym, self.tx.exchange.pos_units(sym), size, reduce)
         mid = self.tx.mid(sym) or touch
         if size <= 0 or size * mid < max(self.min_usd(self.tx, sym, mid), self.min_usd(self.hl, sym)):
             return
