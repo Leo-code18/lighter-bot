@@ -1781,8 +1781,12 @@ class PairController:
             self._last_ledger_write = now
             self.journal.write("ledger", **self.ledger.as_dict())
             self.save_state()                            # the epoch ledger survives restarts (N9)
-        elif self.paper_resume and self._paper_dirty and now - self._paper_saved >= 2.0:
-            self.save_state()                            # a fill or a funding payment: at most 2 s can be lost
+        elif self.paper_resume and ((self._paper_dirty and now - self._paper_saved >= 2.0)
+                                    or now - self._paper_saved >= 60.0):
+            # a fill or a funding payment: at most 2 s can be lost. Otherwise once a minute, so that a restart knows
+            # to the minute how long the bot was down and the ledger's hours lose a minute at most (11 Dec: stopped
+            # for 33 s, "CONTINUES after 269 s down" was the age of a file saved every 5 minutes)
+            self.save_state()
         self._last_tick = now
         return not ok
 

@@ -157,6 +157,25 @@ async def test_a_fill_is_on_disk_within_seconds(tmp_path, clock):
     assert not ctl._paper_dirty
 
 
+async def test_an_idle_paper_bot_saves_once_a_minute(tmp_path, clock):
+    """So that a restart knows to the minute how long the bot was down, and the ledger's hours lose a minute at
+    most. 11 Dec: a bot stopped for 33 s logged "CONTINUES after 269 s down": the age of a state file that an idle
+    bot only wrote with the 5-minute ledger record."""
+    cfg = resume_cfg(tmp_path)
+    ctl, txf, hlf, tx_ex, hl_ex = build_pair(tmp_path, clock, cfg)
+    await hedged_btc(ctl, clock, txf, hlf)
+    await step(ctl, clock, txf, hlf, s=0.5, n=8)                     # the fill is on disk; nothing changes from here
+    saved_at = lambda: json.loads(ctl.state_path.read_text(encoding="utf-8"))["saved_at"]      # noqa: E731
+    t0 = saved_at()
+    await step(ctl, clock, txf, hlf, s=1.0, n=45)
+    assert saved_at() == t0, "an account that does not change is not written on every tick"
+    await step(ctl, clock, txf, hlf, s=1.0, n=20)
+    assert t0 < saved_at() and clock.t - saved_at() <= 60.0
+    clock.advance(33.0)                                              # killed, and started again 33 s later
+    ctl2, *_ = build_pair(tmp_path, clock, cfg)
+    assert 33.0 <= clock.t - ctl2.resumed["saved_at"] <= 33.0 + 60.0
+
+
 # ---------------------------------------------------------------- continue or start fresh
 
 async def test_resume_check_says_why_a_fresh_run_starts(tmp_path, clock):
