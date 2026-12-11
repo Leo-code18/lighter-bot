@@ -259,8 +259,9 @@ Built (commit `90778cf`, 704 tests pass; details in `docs/delta-neutral.md` sect
   45 seconds, with resting orders only on Robinhood Chain, and **both sides ended at exactly zero** (NVDA's last
   order was filled in six pieces; its hedge followed in steps of 0.001 and closed the rest at the end).
 - The whole round trip, into and out of $711 a side: **$0.045**, 0.3 bps of what was traded. My studies charge a
-  full turn 7 bps. One sample, at a busy moment, with simulated fills: a resting order is assumed filled at its
-  own price.
+  full turn 7 bps. One sample, at a busy moment, with simulated fills: a resting order waits behind the real
+  queue at its price and is filled by real trades, and the hedge takes from the real book. What our own orders
+  would do to the book is not in it.
 
 ### 14. Smaller things (08:27-08:42)
 
@@ -318,6 +319,22 @@ Built (commit `90778cf`, 704 tests pass; details in `docs/delta-neutral.md` sect
   text would have reported on a run that no longer exists.** Say so if you want the old text back.
 - I did not change it again for run C. As it stands the report of 18 Dec covers runs A and B; run C is named in
   this file, which the task reads first.
+
+### 19. Where the night ended (about 09:10)
+
+- The usage limit was reached here. Three paper runs are running on the pushed code; all end on Fri 18 Dec at
+  06:38. Stocks run at 09:08:05: GOOGL -1.3176 on Robinhood Chain, +1.3176 on Core; NVDA -2.8430 on Robinhood Chain, +2.8430 on Core; errors in its log: 0. It waits five minutes after a start
+  before its first order.
+- **An idea found, not built: a hedge a little larger than the position.** SOL's record of 09:00 has the same
+  units on both sides, but the hedge was worth a fraction of a cent less in dollars (`covered_usd` false): the
+  two exchanges' prices differ by about 1 bps. If the boost for a smaller hedge slides evenly, this costs
+  nothing. If it goes in steps, it could cost part of the boost in about half of the hours. A hedge some 10 bps
+  larger would settle it either way. It changes the hedge code, so it needs its own tests and a test run first.
+  It is also question 3 for Lighter support.
+- The one odd order record of the exit rehearsal (section 13) is a changed order (Modify): it keeps the
+  reduce-only setting of the order it changes. Nothing wrong.
+- Not cleaned up: my test files in the worktree `.claude\worktrees\overnight` (`config.dn-smoke*.yaml`,
+  `logs\dn-paper-smoke*`, `state\dn-paper-smoke*`). All are git-ignored.
 
 ## Tooling notes
 
