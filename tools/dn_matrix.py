@@ -50,7 +50,9 @@ def run_stats(folder: Path, until: float | None = None) -> dict:
             if k == "start":
                 if start is None:
                     start = r
-                elif per_epoch:
+                elif per_epoch and r.get("resumed") is not True:
+                    # a resumed paper run (paper.resume: `start` with resumed true) carries its ledger on, so it
+                    # is the same segment: counted as a new one, every restart added the whole week again
                     segs.append({})
                     seg_eq.append([])
             elif k in ("ledger", "epoch") and r.get("epoch") is not None:

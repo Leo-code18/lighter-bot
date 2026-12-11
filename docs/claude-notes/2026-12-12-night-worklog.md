@@ -135,3 +135,74 @@ three runs equals Lighter's own settled rows. 0 differences.
   $0.004 to $0.023 per $1,000. Not regenerated.
 
 Bot pids since 03:48: BTC 9184, SOL+XRP 37232, stocks 42996.
+
+## 5. The first real direction change (04:00)
+
+At 04:00 the stock run's NVDA count reached -8 and the rule turned it from short to long, on the code that had
+gone live twelve minutes before. From the journal: the short (2.843) was closed with resting buy orders between
+04:00:35 and 04:02:19, each fill hedged by a taker order on the other exchange within 0.5 to 1.8 s; both legs
+passed through exactly 0; the long was opened in two slices (1.556, then 1.099) by 04:03:16. End state +2.655 /
+-2.655, nothing unhedged, no error. Cost of the whole change: about $0.15 on about $1,400 traded (legging went
+from $0.03 to $0.18). The first exit order was repriced 14 times in 70 s before it filled: NVDA's quote moves
+fast in US market hours.
+
+## 6. A second audit, of tonight's own changes (03:50-04:20)
+
+Five auditors, each with one area: tonight's order-core changes taken together, the new paper model, clock and
+calendar edges, the paths that close positions, and the live journals after four restarts. 21 findings, 17
+confirmed by a second reviewer. Tests in `tests/audit_dec12b/` and `tests/audit_dec12c/`; the list with the
+reasoning is `tests/audit_dec12b/FINDINGS.json` on branch `aud2-dec12` (local).
+
+The journals came out clean: across every restart the positions, the counters, each funding hour and each gap
+record are there exactly once, and the report's numbers equal a recount by hand.
+
+| Id | Rated | What was wrong | Now |
+|---|---|---|---|
+| combo-1 | MED | A partly filled reduction toward a size off the pair grid was cancelled; the legs stayed unequal (0.0065 against 0.0070 in the test) | fixed |
+| combo-2 | LOW | Repricing a close whose remainder is under the venue's minimum left that remainder for good | fixed |
+| combo-3 | LOW | An urgent risk cut left the primary one small step off the hedge | fixed |
+| exits-5 | MED | The list of fills waiting for a hedge was never pruned; a flatten left a phantom entry that later set off a forced flatten | fixed |
+| exits-4 | MED | A flatten started by an exchange outage was forgotten by a restart, and the bot re-opened the leg it had closed | fixed |
+| exits-1 | LOW | The unwind refused to sell a long of exactly the venue's minimum | fixed |
+| exits-3 | LOW | New on 12 Dec: the unwind's minimum rounded one step too far and sent twice the size asked | fixed |
+| clock-1 | MED | Hours slept through before Monday 00:00 UTC were booked into the new week | fixed |
+| clock-4 | MED | After the first week ends, the report showed the finished week's ledger, not the current one | fixed |
+| clock-2 | LOW | A restart across Monday dropped the old week's saved ledger | fixed |
+| clock-3 | LOW | A clock stepped back across Monday archived the old week twice, the second copy empty | fixed |
+| clock-5 | LOW | A loss past the daily limit that was still there after 00:00 UTC never halted | fixed |
+| paper2-1 | MED | A trade the book showed first was counted twice for an order not yet activated | fixed |
+| paper2-2 | MED | New on 12 Dec: the same for an order that joined just after the book update | fixed |
+| paper2-4 | LOW | New on 12 Dec: a queue cut never expired on a busy level | fixed |
+| journal-1 | MED | The report summed every run in the folder but took its ledger rows from the last run | fixed: last run by default, `--all`, `--run N` |
+| journal-2 | LOW | A hedge delay was paired across two runs (days long) | fixed |
+
+Judged not faults: a net of exactly one minimum hedge is hedged by a resting order that never escalates (by
+design); the learnt clock skew dropped after a quiet spell (improved anyway); a late trade after a queue-keeping
+modify (TxFlow primary only); slept hours missing from the ledger's hour counters (by design).
+
+- **05:13, on the running bots:** commits `1e773df` (order core, state, calendar) and `9c0527c` (paper, report).
+  Each written by engineers, attacked by a reviewer (both said "ship" with small problems, all repaired), read by
+  me. 1,094 tests pass. Restarted mid-hour, all three resumed (NVDA's new long included), no errors.
+  **From 05:13 the paper model changed once more**: stricter where a trade was counted twice, and one case
+  looser than the 03:48 code (a trade message that arrives while our order is still on its way now uses up its
+  own queue cut, so it no longer swallows the first real fill); never looser than the exchange.
+- The hour paid at Monday 00:00 UTC is now booked into the old week (it was held on Sunday). Each Monday the
+  journal gets one corrected `epoch` record for the old week.
+- `tools/dn_matrix.py` counted a resumed run's whole ledger again at every restart (it was written when a paper
+  restart began from zero). Fixed; on the live folders it now equals the ledger (SOL+XRP $745.53, stocks
+  $1,418.02 of primary volume).
+
+### Still open after round two
+
+- Before any live trading: confirm that Lighter's account messages update the position before the fill callback
+  runs (the pruning of exits-5 relies on it; paper does).
+- `_loss_seen` and the midnight carry are not saved: a restart inside the 20 s confirm window forgets a pending
+  loss check (as before).
+- In carry mode (the hourly rule off), a restart in the middle of an exit still adopts the remainder with a fresh
+  hold. The three runs use the hourly rule.
+- The paper model's in-flight queue cuts are reasoned, not measured against a recording of book and trade
+  message order.
+- The supervisor's own deadline and a resumed run's saved deadline can differ by the downtime; unproven, not
+  examined further.
+
+Bot pids since 05:13: BTC 18112, SOL+XRP 36176, stocks 39900.

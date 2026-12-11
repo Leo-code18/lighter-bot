@@ -93,7 +93,6 @@ async def test_clock_3_a_clock_stepped_back_over_monday_does_not_reset_the_old_w
     assert last_old["tx_volume"] == 1000.0
 
 
-@pytest.mark.xfail(strict=False, reason="open: clock-4, not in this lane")
 def test_clock_4_the_report_shows_the_newest_ledger_not_the_last_finished_week():
     """`python -m lbot.dn report` prints legging_cost, avg_oi_usd and cost_usd from `last_ledger`. HEAD takes
     (all `ledger` records) + (all `epoch` records) and the last of that list: once one week has ended, the report
