@@ -243,11 +243,66 @@ most three hours in ten can be boosted there, whatever the rule. Week by week th
 41%, SOL 11% to 90%, XRP 18% to 77%). Not modelled: points themselves, the spread and depth of each market's RH
 book (the paper bot measures those), and how Lighter treats a no-gap hour.
 
+### Every market on both exchanges (E, 11 Dec)
+
+`tools/dn_market_scan.py`: the same rule and planner on every perp listed on both exchanges that trades $250,000 or
+more a day on RH (37 markets), over 20 complete points weeks (24 Jul - 10 Dec; a points week runs Friday 00:00 UTC
+to the next). All of it is from before 11 Dec: what the hourly rule would have given on the funding both exchanges
+settled then. Ranked by boosted minus wrong hours over the 20 weeks, which is also the order of the middle between
+the strict and the lenient reading (hours spent flat aside). The first twelve, and SPY:
+
+| Market | 20 weeks: boosted / wrong / no gap | Last 12 | Last 4 | Funding earned, $ a week per $1,000 (20 wk) | RH 24 h volume | RH book at 08:29 on 11 Dec: spread, trades a minute |
+|---|---|---|---|---|---|---|
+| SOL | 49% / 10% / 41% | 44% / 11% / 44% | 47% / 10% / 43% | +0.77 | $4.7M | 1.9 bps, 8 |
+| GOOGL | 42% / 9% / 48% | 54% / 12% / 32% | 43% / 20% / 37% | +0.82 | $10.4M | not sampled |
+| XRP | 41% / 9% / 50% | 43% / 8% / 49% | 62% / 9% / 29% | +0.82 | $1.1M | 2.6 bps, 2 |
+| SUI | 42% / 10% / 48% | 41% / 13% / 46% | 48% / 28% / 25% | +0.88 | $0.4M | not sampled |
+| NEAR | 36% / 5% / 59% | 42% / 7% / 50% | 38% / 9% / 50% | +1.22 | $0.9M | 3.0 bps, 2 |
+| INTC | 44% / 13% / 38% | 60% / 15% / 23% | 44% / 22% / 28% | +0.84 | $1.5M | not sampled |
+| CRCL | 42% / 12% / 45% | 56% / 17% / 26% | 50% / 23% / 27% | +1.16 | $3.1M | not sampled |
+| VVV | 35% / 9% / 54% | 38% / 9% / 50% | 53% / 4% / 43% | +1.51 | $0.3M | 2.4 bps, 2 (touch $16) |
+| ETH | 37% / 11% / 52% | 35% / 15% / 50% | 39% / 17% / 44% | +0.36 | $33.9M | not sampled |
+| NVDA | 34% / 11% / 53% | 49% / 14% / 34% | 52% / 20% / 24% | +0.49 | $17.6M | 2.0 bps, 47 |
+| BTC | 33% / 11% / 56% | 27% / 10% / 63% | 32% / 3% / 65% | +0.32 | $66.7M | 1.5 bps, 51 |
+| MU | 33% / 11% / 54% | 45% / 14% / 39% | 52% / 21% / 25% | +0.68 | $2.8M | 2.9 bps, 4 |
+| SPY | 20% / 5% / 74% | 28% / 8% / 64% | 26% / 8% / 66% | +0.20 | $62.9M | not sampled |
+| Mean of the 29 markets with 20 weeks | 29% / 8% / 63% | | | +0.56 | | |
+
+Does the choice hold from one week to the next? Rank correlation across the markets, week to week (19 pairs of
+weeks): hours with a gap +0.58, boosted hours +0.50, boosted minus wrong +0.34, funding earned +0.30. So how often a
+market has a gap is a lasting property of the market; what it pays is less so.
+
+Walk-forward (`--walk`): each week the two markets whose weeks before were worth most, against lists held all
+along. Share of hours that count:
+
+| A no-gap hour is worth | Re-chosen each week on 4 weeks | on 1 week | SOL + XRP all along | BTC all along | Mean market | Best two of the week (not knowable) |
+|---|---|---|---|---|---|---|
+| nothing (strict) | 46.8% | 42.2% | 43.4% | 25.8% to 30.8% | 30% | 68% |
+| half | 65.4% | 64.2% | 66.5% | 57% to 60% | 60% | 81% |
+| a boosted hour (lenient) | 94.5% | 95.6% | 89.5% | 88.8% | 90% | 99.9% |
+
+(The fixed lists are averaged over the same weeks as the column next to them: 16 weeks for the 4-week choice, 19
+for the 1-week one.)
+
+Reading:
+
+- Choosing markets with many gap hours is worth about 15 points of boosted hours over BTC on the strict reading,
+  over 20 weeks. On the lenient reading BTC is not the safe choice it looked like in the last 4 weeks (97%): over
+  20 weeks it was wrong in 11% of hours.
+- Re-choosing every week adds little on the strict reading (47% against 43% for SOL + XRP held all along) and about
+  5 points on the lenient one, for about one swap of a market a week (a swap costs about 7 bps of that market's
+  position).
+- Stock perps (GOOGL, INTC, CRCL, NVDA) rank with SOL and XRP, and NVDA's RH book traded 25 times as often as
+  XRP's when sampled. Not measured: what their books do while the stock market is closed, and earnings days.
+- Not in any of this: points themselves, the market boosts Lighter names (earnings weeks, pre-IPO and new
+  listings), and the cost of getting in and out. `--books` samples spread, depth and trade flow of both books.
+
 ### Commands
 
 | Want | Do |
 |---|---|
-| Funding history of both exchanges (public) | `.venv\Scripts\python.exe tools\dn_gap_backtest.py fetch` |
+| Which markets, on the settled funding of both exchanges | `.venv\Scripts\python.exe tools\dn_market_scan.py` (`--weeks 12`, `--walk`, `--books SOL,XRP,NVDA`) |
+| Funding history of both exchanges (public) | `.venv\Scripts\python.exe tools\dn_gap_backtest.py fetch` (`--pages 5` for all of it: about 10 minutes) |
 | The tables above | `.venv\Scripts\python.exe tools\dn_gap_backtest.py --markets BTC,ETH,SOL,XRP,SUI,NEAR,HYPE,ZEC --weeks 7` (add `--planner --weekly`) |
 | Hours of a run | `.venv\Scripts\python.exe -m lbot.dn --config config.dn-lighter-hedge.yaml report` |
 | Direction now, and why | `.venv\Scripts\python.exe -m lbot.ctl --to dn-paper-lighter-hedge plan` |
