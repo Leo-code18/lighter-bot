@@ -165,6 +165,46 @@ def _sum_ledgers(weeks: list[dict]) -> dict:
     return out
 
 
+def _hedge_delays(run: list[dict]) -> list[float]:
+    """13 Dec audit, jrnl-2: how long each TxFlow fill of one run waited for the hedge that covered it. Pairing each
+    fill with the first later hedge fill paired a whole burst with the hedge of its first fills, while the later ones
+    waited for the next hedge (12 Dec GOOGL entry: a 1.65 s wait reported as 0.61 s). Per market, the unhedged size is
+    a first-in, first-out queue of lots: a fill against the queue's side uses up lots in time order (a hedge fill
+    records each primary lot's wait once the lot is fully covered; a primary fill against its own lots, a legging
+    cut, records none), and what is left over opens lots on its own side. A `hedged` record (the net back within
+    legging.tolerance_usd) ends the episode: a partly covered lot (the venues' size steps differ) waited until the
+    last hedge fill that covered part of it, and an untouched one is dust that no hedge was ever sent for."""
+    out: list[float] = []
+    q: dict[str, list[list]] = defaultdict(list)          # sym -> lots [t, size left, primary?, last covered at]
+    for r in run:
+        k, sym = r.get("kind"), r.get("sym")
+        if k == "hedged":
+            out += [lot[3] - lot[0] for lot in q.pop(sym, []) if lot[2] and lot[3] is not None]
+            continue
+        if k != "fill" or r.get("leg") not in ("txflow", "hedge"):
+            continue
+        prim, t = r["leg"] == "txflow", r["t"]
+        side = r.get("side")
+        if side not in ("buy", "sell"):                   # a record without its side: the hedge is the other side
+            side = "buy" if prim else "sell"
+        f = float(r.get("sz") or 0.0) * (1 if side == "buy" else -1)
+        lots = q[sym]
+        while lots and abs(f) > 1e-12 and (lots[0][1] > 0) != (f > 0):
+            lot = lots[0]
+            take = min(abs(f), abs(lot[1]))
+            lot[1] += take if lot[1] < 0 else -take
+            f += take if f < 0 else -take
+            if lot[2] and not prim:
+                lot[3] = t
+            if abs(lot[1]) <= 1e-12:
+                lots.pop(0)
+                if lot[2] and not prim:
+                    out.append(t - lot[0])
+        if abs(f) > 1e-12:
+            lots.append([t, f, prim, None])
+    return out
+
+
 def analyse(recs: list[dict], all_runs: bool = False, run: int = -1) -> dict:
     # 12 Dec audit 2, journal-1: by default only the LAST run in the list (from its last fresh `start`), so the
     # summed journal rows and the '(ledger)' rows describe the same trades and `hours` is that run's own.
@@ -186,18 +226,11 @@ def analyse(recs: list[dict], all_runs: bool = False, run: int = -1) -> dict:
     fills = by["fill"]
     tx = [f for f in fills if f["leg"] == "txflow"]
     hl = [f for f in fills if f["leg"] == "hedge"]
-    # hedge delay: each TxFlow fill to the first later hedge fill on the same market. 12 Dec audit 2, journal-2:
-    # within its own run only (a dust fill left unhedged when a run ended is not hedged by the next run's fill);
-    # restarts that resumed the run are inside it, so a restart between a fill and its hedge still counts.
-    delays = []
-    for run in runs:
-        rhl = [f for f in run if f.get("kind") == "fill" and f["leg"] == "hedge"]
-        for f in run:
-            if f.get("kind") != "fill" or f["leg"] != "txflow":
-                continue
-            nxt = next((h for h in rhl if h["sym"] == f["sym"] and h["t"] >= f["t"]), None)
-            if nxt is not None:
-                delays.append(nxt["t"] - f["t"])
+    # hedge delay: each TxFlow fill to the hedge fill that covered it (13 Dec audit, jrnl-2: first in, first out; see
+    # _hedge_delays). 12 Dec audit 2, journal-2: within its own run only (a dust fill left unhedged when a run ended
+    # is not hedged by the next run's fill); restarts that resumed the run are inside it, so a restart between a fill
+    # and its hedge still counts.
+    delays = [x for run in runs for x in _hedge_delays(run)]
     naked = [r["after_s"] for r in by["hedged"]]
     plans = by["plan"]
     # 12 Dec audit 2, clock-4: the newest ledger, by epoch then time. `ledger + epoch` lists put every finished

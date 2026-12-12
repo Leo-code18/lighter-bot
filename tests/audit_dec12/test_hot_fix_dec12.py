@@ -306,7 +306,10 @@ def test_an_ordinary_trim_still_lowers_the_plan(tmp_path):
     ctl.plans["BTC"] = MarketPlan(-1, 4000.0, -0.05, 1.0)
     assert ctl._apply_trim(0.9, "delever x0.90: test", clock()) == 1
     p = ctl.plans["BTC"]
-    assert p.dir == -1 and p.units == pytest.approx(-0.045) and p.changed_at == clock()
+    # 13 Dec audit, risk-6: the trim keeps changed_at (re-dated, it held back the next turn for the min hold); its
+    # date goes to trimmed_at, which holds back only the planner's resize up
+    assert p.dir == -1 and p.units == pytest.approx(-0.045) and p.changed_at == 1.0
+    assert ctl.trimmed_at["BTC"] == clock()
     assert ctl.why["BTC"] == "delever x0.90: test"
 
 

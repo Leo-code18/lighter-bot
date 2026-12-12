@@ -521,9 +521,11 @@ def validate_dn(cfg: dict) -> None:
         raise core.ConfigError("dn.legging.max_s must be in (0, 60] s")
     if d["hedge"]["min_usd"] < 10.0:
         raise core.ConfigError("dn.hedge.min_usd must be >= 10 (both hedge venues' minimum order)")
-    if lg["tolerance_usd"] < d["hedge"]["min_usd"]:
-        raise core.ConfigError("dn.legging.tolerance_usd must be >= dn.hedge.min_usd (a smaller residual cannot "
-                               "be hedged, so it must not count as naked)")
+    # 13 Dec audit, risk-4: a bounded range, so that .inf and .nan fail too (an infinite tolerance: no leg ever naked,
+    # the legging guard off). Above one order, a whole order could stay naked for good
+    if not d["hedge"]["min_usd"] <= lg["tolerance_usd"] <= r["max_order_usd"]:
+        raise core.ConfigError("dn.legging.tolerance_usd must be within [dn.hedge.min_usd, risk.max_order_usd] (a "
+                               "smaller residual cannot be hedged, so it must not count as naked)")
     if d["entry"]["slice_usd"] < d["hedge"]["min_usd"]:
         raise core.ConfigError("dn.entry.slice_usd must be >= dn.hedge.min_usd")
     e = d["entry"]
@@ -542,9 +544,12 @@ def validate_dn(cfg: dict) -> None:
     dl = d["deleverage"]
     if not (dl["move_k"] > 0 and 0 < dl["min_pct"] <= dl["max_pct"] and dl["default_move_pct"] > 0
             and dl["target_headroom"] >= 1.0 and dl["entry_headroom"] >= dl["target_headroom"]
-            and 0 < dl["urgent_frac"] < 1 and dl["maker_wait_s"] >= 10 and dl["recheck_s"] >= 5):
+            and 0 < dl["urgent_frac"] < 1 and 10 <= dl["maker_wait_s"] <= 3600 and 5 <= dl["recheck_s"] <= 3600):
+        # (13 Dec audit, risk-4: bounded above, so that .inf fails: a maker trim never went taker, a stalled one
+        # was never cleared, and no second trim started unless the distance got worse)
         raise core.ConfigError("dn.deleverage: move_k > 0, 0 < min_pct <= max_pct, entry_headroom >= "
-                               "target_headroom >= 1, 0 < urgent_frac < 1, maker_wait_s >= 10, recheck_s >= 5")
+                               "target_headroom >= 1, 0 < urgent_frac < 1, maker_wait_s in [10, 3600] s, "
+                               "recheck_s in [5, 3600] s")
     for leg in ("txflow", "hedge"):
         lev = leverage(cfg, leg)
         mmr = float(d["mmr"].get("primary", d["mmr"]["txflow"]) if leg == "txflow" else d["mmr"]["hedge"])

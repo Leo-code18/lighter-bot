@@ -107,6 +107,10 @@ def test_entries_stop_at_the_liquidation_headroom(tmp_path, clock):
     tx_ex.pos_units = lambda s: 0.055 if s == "BTC" else 0.0        # ~$4,400 on $250: 17.6x
     tx_ex.liq_distance_pct = lambda s: 4.0 if s == "BTC" else None
     assert "liq-headroom" in ctl.entry_blockers("BTC", 0.0025)      # 3.8% after the order < 1.5 x T (4.5%)
+    # 13 Dec audit, risk-2: the projection divides by the leg's whole gross after the order, so a second market next
+    # to a BTC long that is already about 4% from liquidation on a joint move is refused too (it read ETH alone)
+    assert "liq-headroom" in ctl.entry_blockers("ETH", 0.08)
+    tx_ex.pos_units = lambda s: 0.0055 if s == "BTC" else 0.0       # ~$440 on $250: the same ETH entry is fine
     assert "liq-headroom" not in ctl.entry_blockers("ETH", 0.08)
 
 

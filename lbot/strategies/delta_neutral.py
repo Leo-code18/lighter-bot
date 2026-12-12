@@ -55,7 +55,7 @@ from ..exchange import Exchange, OpResult
 from ..journal import Journal
 from ..markets import MarketSpec
 from ..orders import Cancel, CancelAll, Fill, LiveOrder, Modify, Op, Place, Veto
-from ..risk import RiskManager
+from ..risk import RiskManager, atomic_write
 from . import dn_gap
 from .dn_config import (boost_auto, hedge_fees, leg_risk_params, leverage, pair_notional, paper_run_key, same_book,
                         settled_feed, turnover)
@@ -69,7 +69,7 @@ TX, HEDGE = "txflow", "hedge"
 HARD_BLOCKERS = {"txflow-down", "hedge-down", "legging-cooldown", "exiting", "hold-only", "funding-stale",
                  "hedge-no-book", "reduce-only",
                  "hedge-book", "hedge-spread", "hedge-leverage", "liq-headroom", "delever", "event-leverage",
-                 "volguard"}
+                 "volguard", "journal-down"}
 # The hedge gate's vetoes that waiting does not cure: the hedge LEG has no room for this hedge (its inventory cap,
 # its leverage, its liquidation distance). The excess on the other leg is then cut at once, not after
 # legging.max_s.
@@ -88,6 +88,14 @@ def now_busy(ctl, sym: str) -> bool:
 
 def sgn(x: float) -> int:
     return 1 if x > 0 else (-1 if x < 0 else 0)
+
+
+def due(now: float, last: float, every: float) -> bool:
+    """`every` seconds have passed since `last` on the wall clock, or the clock stepped back past `last`. 13 Dec audit,
+    disk-4/disk-5: a cadence or a retry timed by a wall-clock difference stood still for as long as a backward step
+    (time sync, a fixed RTC): hedging of a market blocked, no paper save, for up to the step. Negative counts as due."""
+    d = now - last
+    return d < 0 or d >= every
 
 
 # ------------------------------------------------------------------------------------------------ data
@@ -251,6 +259,24 @@ class MoveTracker:
             return None
         lo, hi = min(r[0] for r in rows), max(r[1] for r in rows)
         return (hi - lo) / ((hi + lo) / 2) * 100.0 if hi > 0 else None
+
+    def dump(self) -> dict:
+        """13 Dec audit, risk-5: the minutes of the last hour, for the state file (a restart forgot the hour, and
+        15 minutes later T read only the range seen since the restart)."""
+        m0 = int(self.clock() // 60) - 59
+        return {s: [list(b) for b in q if b[0] >= m0] for s, q in self.bars.items()}
+
+    def restore(self, d: dict) -> None:
+        """Put dump() back, keeping only the minutes still inside the last hour at this clock (an hours-old file sets
+        nothing; a clock stepped back keeps no minute from the future). The restored minutes count toward the
+        warm-up, as if they had been seen since the start."""
+        now = self.clock()
+        m1 = int(now // 60)
+        for s, rows in d.items():
+            q = deque(((int(m), float(lo), float(hi)) for m, lo, hi in rows if m1 - 59 <= int(m) <= m1), maxlen=90)
+            if q and s not in self.bars:
+                self.bars[s] = q
+                self.first[s] = now - 60.0 * len(q)
 
 
 class DepthEMA:
@@ -473,9 +499,11 @@ class Planner:
              last_rebalance: float | None, mids: dict[str, float], cost_adj: dict[str, float] | None = None,
              hold_only: bool = False, cap_usd: dict[str, float] | None = None,
              below_since: dict[str, float | None] | None = None,
-             shortfall: dict[str, float] | None = None) -> tuple[dict[str, MarketPlan], list[str], bool]:
+             shortfall: dict[str, float] | None = None,
+             trimmed_at: dict[str, float] | None = None) -> tuple[dict[str, MarketPlan], list[str], bool]:
         """Returns (new plans, reasons, rebalanced). Hold-only (budget or taker cap hit): exits only. cap_usd: most
-        notional one market may get (the hedge book's depth cap)."""
+        notional one market may get (the hedge book's depth cap). trimmed_at: each market's last deleverage trim;
+        no resize up within min_hold_h of it."""
         cap_usd = cap_usd or {}
         reasons: list[str] = []
         dirs, why = {}, {}
@@ -523,7 +551,9 @@ class Planner:
             if self.boost_on:                              # the given direction, at an affordable carry (its entry bar)
                 c = fb.carry(s)
                 pays = bool(p.dir) and self.boost.get(s, 0) == p.dir and c is not None and c * p.dir >= self.boost_min
-            if p.dir and pays and due and not hold_only and now - p.changed_at >= self.turn["min_hold_h"] * 3600:
+            # (13 Dec audit, risk-6: also min_hold_h after a deleverage trim, which keeps changed_at now)
+            since = max(p.changed_at, (trimmed_at or {}).get(s, 0.0))
+            if p.dir and pays and due and not hold_only and now - since >= self.turn["min_hold_h"] * 3600:
                 room = max(total_usd - held, 0.0)
                 want = min(total_usd * w[s], p.usd + room, max(cap_usd.get(s, math.inf), p.usd))
                 if want - p.usd >= self.alloc["rebalance_min_usd"]:       # only UP, into free room
@@ -572,6 +602,17 @@ class Leg:
     funding_paid: float = 0.0          # paper: funding booked by the ledger (live: inside exchange equity)
     breaches: deque = field(default_factory=lambda: deque(maxlen=20))
     down_since: float | None = None
+
+    def __setattr__(self, name, value) -> None:
+        # 13 Dec audit, acct-2/risk-3: a paper exchange's liquidation distance must see the funding this leg has paid
+        # or received, as the venue's does; it gets it as an offset used only in that distance (equity() stays as
+        # it is: Leg.equity() adds funding_paid itself, so nothing is counted twice). Handed over on every change:
+        # at construction, where funding is booked, where state is restored, and when the exchange is swapped.
+        object.__setattr__(self, name, value)
+        if name in ("funding_paid", "exchange", "paper"):
+            ex = self.__dict__.get("exchange")
+            if ex is not None and hasattr(ex, "funding_offset"):
+                ex.funding_offset = float(self.funding_paid) if self.paper else 0.0
 
     def book(self, sym: str):
         return self.feed.books[sym]
@@ -792,8 +833,10 @@ class PairController:
         self.hedge_fail: dict[str, tuple[int, float]] = {}   # sym -> (venue refusals in a row, retry not before)
         self._trim_wait: dict[str, tuple[float, int, float]] = {}   # sym -> (position, tries, not before): ops-3
         self._delever_last_ratio = 1e9                   # worst distance / T when the last trim finished
+        self.trimmed_at: dict[str, float] = {}           # risk-6: sym -> last deleverage trim of its plan
         self._down_trim_said = 0.0
         self._calendar_said = 0.0
+        self._journal_said: float | None = None          # disk-1: when 'journal cannot write' was last logged
         self.planner = Planner(cfg)
         self.tuner = Tuner(self.d, enabled=bool(self.d["tuning"]["enabled"]), clock=clock, journal=journal,
                            state_path=tuning_path)
@@ -860,6 +903,8 @@ class PairController:
         #                                                  higher, minus hours with it lower
         self.boost_manual: set[str] = set()              # markets whose direction the console set: left alone
         self._fund_pending: dict[int, dict] = {}         # change of hour (epoch s) -> what each leg held then
+        # polled funding, paper legs (13 Dec audit, acct-3): (leg, sym) -> (hours owed, units held), _book_owed
+        self._fund_owed: dict[tuple[str, str], tuple[int, float]] = {}
         self._vetoes: dict[str, float] = {}
         self._refused: dict[tuple, tuple[str, float]] = {}    # (leg, sym, tag) -> the gate's last veto (reason, at)
         self.hedge_refused: dict[str, tuple[str, float]] = {}   # sym -> (why the gate will not hedge this net, at)
@@ -901,10 +946,17 @@ class PairController:
                                 "units": {l.name: {s: l.exchange.pos_units(s) for s in self.markets}
                                           for l in (self.tx, self.hl)}}
                 self._restore_funding(d)
+            elif self.mode != "paper":
+                # 13 Dec audit, crash-2: testnet/live keep an hour noted before a restart (it was never booked or
+                # scored). Paper without paper.resume opens new accounts, which did not hold it: as before
+                self._restore_funding(d)
             self._restore_boost(d.get("boost"))
             for s, p in (d.get("plans") or {}).items():
                 if s in self.plans:
                     self.plans[s] = MarketPlan(int(p["dir"]), float(p["usd"]), float(p["units"]), float(p["changed_at"]))
+            # 13 Dec audit, risk-6: the last trim of each plan (a file written before this has none: nothing held back)
+            ta = d.get("trimmed_at")
+            self.trimmed_at = {k: float(v) for k, v in ta.items() if k in self.plans} if isinstance(ta, dict) else {}
             # 12 Dec audit, gaprule-2: the exits made by a turn of the hourly rule, so the way back in after a restart
             # still skips reentry_cooldown_h. A file written before this has no "turned": nothing to restore. It is
             # compared exactly with the plan's changed_at, also saved (JSON keeps a float exactly)
@@ -917,6 +969,15 @@ class PairController:
             self.taker_day = list(d.get("taker_day") or ["", 0.0])
             self.activity_at = float(d.get("activity_at", -1e18))
             self.fb.restore(d.get("funding") or {})
+            # 13 Dec audit, risk-5: the realised move of the last hour (T). A file written before this has none: the
+            # tracker starts empty, as before. Anything unreadable here costs the minutes only, never the state file
+            try:
+                if isinstance(d.get("moves"), dict):
+                    self.moves.restore({s: v for s, v in d["moves"].items() if s in self.plans})
+            except (TypeError, ValueError):
+                self.moves.bars.clear()
+                self.moves.first.clear()
+                log.warning("the saved 1 h moves are unreadable: T warms up again from now")
             self._act_last = {k: (str(v[0]), float(v[1])) for k, v in (d.get("act_last") or {}).items()}
             # the level exit's clock and shortfall survive a restart, which used to postpone the exit (audit 9, N6).
             # Kept at any age: after a long downtime the carry EMA is re-seeded from settled history (seed_h), so if
@@ -929,6 +990,7 @@ class PairController:
             self._restored_down = {k: float(v) for k, v in (d.get("down_since") or {}).items()
                                    if v and self.clock() - float(v) < 2 * 3600}   # older: stale (audit-3 L2)
             self._restore_loss(d)                        # 13 Dec, O1
+            self._restore_closed(d.get("closed"))        # 13 Dec audit, crash-4 (no key: nothing, as before)
             L = d.get("ledger") or {}
             if L.get("epoch") == self.ledger.epoch:         # same points epoch: keep counting (audit-2 N9)
                 for k, v in L.items():
@@ -950,6 +1012,12 @@ class PairController:
                 # and from the first tick: the safety loop hedges before the main loop's first _trade sets this, and
                 # a hedge that does not reduce must not re-open the leg being closed
                 self.flattening = self.urgent_flatten or self.pair_risk.flatten or self.loss_flatten
+            # 13 Dec audit, crash-1: a leg's rate-limit halt stays until `resume`, across a restart too, in every mode.
+            # A file written before this has no key: no halt, as before
+            rh = d.get("rate_halt")
+            for leg in (self.tx, self.hl):
+                if isinstance(rh, dict) and rh.get(leg.name):
+                    leg.risk.rate_halt = str(rh[leg.name])
             log.info("dn state restored from %s: %s paused=%s", self.state_path,
                      {s: p.__dict__ for s, p in self.plans.items()}, self.pair_risk.paused)
         except (OSError, ValueError, KeyError, TypeError, IndexError):
@@ -1008,16 +1076,48 @@ class PairController:
         except Exception:  # noqa: BLE001 - a bad old ledger costs that ledger only
             log.exception("the saved ledger of an ended week is unreadable: dropped")
 
+    def _restore_closed(self, cl) -> None:
+        """13 Dec audit, crash-4: the ended weeks that a restored noted hour still belongs to (save_state's "closed"),
+        rebuilt so the hour is booked into its own week after a restart; before, it went to the new week. Not
+        journalled again: _close_late writes the corrected `epoch` record once the hour is booked. A week that no
+        restored hour belongs to, that is not older than this week, or that is already archived (_archive_saved) is
+        left out. Anything unreadable is logged and dropped: it must never make the state file unreadable."""
+        if not isinstance(cl, dict):
+            return
+        wanted = {epoch_start(ts - 1) for ts in self._fund_pending}
+        for k, v in cl.items():
+            try:
+                e = float(k)
+                if e not in wanted or not e < self.ledger.epoch or e in self._closed:
+                    continue
+                old = Ledger(epoch=e)
+                for f, x in v.items():                   # the same fields as _archive_saved
+                    if f == "days_traded":
+                        old.days_traded = set(x)
+                    elif f != "epoch" and f in Ledger.__dataclass_fields__:
+                        setattr(old, f, x)
+                self.ledgers.append(old.as_dict())       # a bad value fails here, before anything is kept
+                self._closed[e] = old
+            except Exception:  # noqa: BLE001 - a bad old week costs that week only
+                log.exception("a saved ended week is unreadable: dropped")
+
     def _restore_funding(self, d: dict) -> None:
         """paper.resume: the hours that pass while a paper bot is down are booked once it is back (its accounts
-        stood still meanwhile), and an hour noted but not yet settled keeps the positions noted with it. Anything
-        unreadable here is dropped: it must never cost the saved run."""
-        if not self.settle_on or d.get("funding_hour") is None:
+        stood still meanwhile), and an hour noted but not yet settled keeps the positions noted with it. Testnet and
+        live (13 Dec audit, crash-2): the hour noted but not yet settled is still booked and scored, and an hour
+        passed while down is noted with the venue's positions (the last one only, as after a sleep). A noted hour
+        older than FUNDING_BACK_H is dropped (an old file books no ancient hours). paper.resume on the polled-rate
+        path (13 Dec audit, acct-1): only the hour count, so the hours passed while down are booked (_book_owed).
+        Anything unreadable here is dropped: it must never cost the saved run."""
+        if d.get("funding_hour") is None or not (self.settle_on or self.paper_resume):
             return
         try:
             hour = int(d["funding_hour"])
             pending = {}
-            for k, v in (d.get("fund_pending") or {}).items():
+            oldest = (int(self.clock() // 3600) - FUNDING_BACK_H) * 3600
+            for k, v in ((d.get("fund_pending") or {}) if self.settle_on else {}).items():
+                if int(k) < oldest:
+                    continue
                 m = {s: {"u": [float(x) for x in e["u"]], "mid": list(e["mid"]), "r": list(e["r"])}
                      for s, e in v["m"].items() if s in self.plans}
                 if m:
@@ -1073,13 +1173,14 @@ class PairController:
             return
         try:
             self.state_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.state_path.with_suffix(".tmp")
             state = {"plans": {s: p.__dict__ for s, p in self.plans.items()},
+                     "trimmed_at": self.trimmed_at,                      # 13 Dec audit, risk-6
                      "last_rebalance": self.last_rebalance, "cooldown_until": self.cooldown_until,
                      "exit_all": self.exit_all, "disabled": sorted(self.disabled),
                      "paused": self.pair_risk.paused, "flatten": self.pair_risk.flatten,
                      "urgent_flatten": self.urgent_flatten,              # 12 Dec audit 2, exits-4
                      "loss_flatten": self.loss_flatten,                  # 12 Dec audit 3, console-1
+                     "rate_halt": {l.name: l.risk.rate_halt for l in (self.tx, self.hl)},   # 13 Dec audit, crash-1
                      "down_since": {l.name: l.down_since for l in (self.tx, self.hl)},
                      "hold_only": self.hold_only, "taker_day": self.taker_day,
                      "activity_at": self.activity_at, "funding": self.fb.dump(),
@@ -1095,6 +1196,7 @@ class PairController:
                                    and not self.pair_risk.loss_halt
                                    else list(self._loss_restored) if self._loss_restored is not None else None),
                      "loss_carry": list(self._loss_carry) if self._loss_carry is not None else None,
+                     "moves": self.moves.dump(),                         # 13 Dec audit, risk-5
                      "ledger": self.ledger.as_dict()}
             if self.gap_auto is not None:
                 state["boost"] = {"dirs": dict(self.planner.boost), "hour": self.gap_hour, "lead": self.gap_lead,
@@ -1102,6 +1204,13 @@ class PairController:
             if self.settle_on:
                 state["funding_hour"] = self._funding_hour
                 state["fund_pending"] = {str(k): v for k, v in self._fund_pending.items()}
+                # 13 Dec audit, crash-4: an ended week that a noted hour still belongs to (the hour paid at Monday
+                # 00:00), kept until that hour is booked: the first save after the roll holds the new week's ledger
+                closed = sorted({epoch_start(ts - 1) for ts in self._fund_pending} & set(self._closed))
+                if closed:
+                    state["closed"] = {str(e): self._closed[e].as_dict() for e in closed}
+            elif self.paper_resume:
+                state["funding_hour"] = self._funding_hour   # 13 Dec audit, acct-1: polled funding (_restore_funding)
             if self.paper_resume:
                 state["paper"] = {"legs": {l.name: {"account": l.exchange.snapshot(), "funding_paid": l.funding_paid}
                                            for l in (self.tx, self.hl)},
@@ -1109,16 +1218,12 @@ class PairController:
                 state["run"] = self.run_info
                 state["run_key"] = paper_run_key(self.cfg)
                 state["saved_at"] = self.clock()
-                self._paper_dirty, self._paper_saved = False, self.clock()
-            tmp.write_text(json.dumps(state), encoding="utf-8")
-            for i in range(3):                           # Windows: a reader can hold the file for a moment
-                try:
-                    tmp.replace(self.state_path)
-                    break
-                except PermissionError:
-                    if i == 2:
-                        raise
-                    time.sleep(0.05)
+            # every mode (13 Dec audit, crash-3: tick() saves on the dirty flag in every mode; never cleared outside
+            # paper.resume, it would save on every tick)
+            self._paper_dirty, self._paper_saved = False, self.clock()
+            # 13 Dec audit, disk-2: flushed to the disk before the rename (a power cut just after a save left a file of
+            # NULs, and the paper run started over); the 3 tries on a reader's lock are in atomic_write now
+            atomic_write(self.state_path, json.dumps(state))
         except OSError:
             log.exception("could not persist dn state")
 
@@ -1335,9 +1440,11 @@ class PairController:
         return min(t, dl["max_pct"])
 
     def proj_liq_pct(self, leg: Leg, sym: str, add_usd: float) -> float | None:
-        """The leg's liquidation distance for `sym` after adding `add_usd` of notional there, cross margin:
-        (equity - sum mmr_i x notional_i) / notional_sym. When the venue reports a distance for the held market,
-        its implied maintenance is used instead of the configured rates."""
+        """The leg's liquidation distance after adding `add_usd` of notional to `sym`, cross margin, on a move of
+        every market of the leg together: (equity - sum mmr_i x notional_i) / the leg's gross after the order (13 Dec
+        audit, risk-2: the notional of `sym` alone let a second same-side market in under the joint floor; with one
+        market held the number is the same). When the venue reports a distance for the held market, its implied
+        maintenance is used instead of the configured rates."""
         eq = leg.equity()
         mid = leg.mid(sym)
         if eq is None or eq <= 0 or not mid:
@@ -1349,8 +1456,30 @@ class PairController:
         else:
             mm = sum(abs(leg.exchange.pos_units(s)) * (leg.mid(s) or 0.0) * leg.mmr.get(s, 0.012) for s in self.markets)
         mm += add_usd * leg.mmr.get(sym, 0.012)
-        tot = n_sym + add_usd
+        tot = leg.gross(self.markets) + add_usd
         return None if tot <= 0 else (eq - mm) / tot * 100.0
+
+    def leg_liq_pct(self, leg: Leg) -> float | None:
+        """13 Dec audit, risk-1: the leg's distance to liquidation on a move of ALL its markets together against it.
+        The account is cross margined, so liquidation is an account event: (equity - maintenance) / the leg's whole
+        gross (conservative: it treats every market as on the same side). Two equal same-side markets that each read
+        68% alone are about 34% from it together. Maintenance is the largest that the venue's distances of the held
+        markets imply (readings below 50%), or comes from the configured rates when every held market reads 50% or
+        more (a far or capped distance tells nothing). None with fewer than two held markets (the per-market distance
+        is then the same number) or when equity or a held market's mark is unknown."""
+        held = [s for s in self.markets if leg.exchange.pos_units(s)]
+        eq = leg.equity()
+        if len(held) < 2 or eq is None or eq <= 0 or any(not leg.mid(s) for s in held):
+            return None
+        gross = leg.gross(held)
+        mms = []
+        for s in held:
+            ld = leg.exchange.liq_distance_pct(s)
+            if ld is not None and ld < 50.0:
+                mms.append(max(0.0, eq - ld / 100.0 * abs(leg.exchange.pos_units(s)) * leg.mid(s)))
+        mm = max(mms) if mms else sum(abs(leg.exchange.pos_units(s)) * leg.mid(s) * leg.mmr.get(s, 0.012)
+                                      for s in held)
+        return max(0.0, (eq - mm) / gross * 100.0) if gross > 0 else None
 
     def free_pct(self, leg: Leg) -> float | None:
         """Free margin at the bot's own leverage: (equity - gross / leverage) / equity, %."""
@@ -1384,6 +1513,10 @@ class PairController:
             out.append("exiting")
         if self.hold_only:
             out.append("hold-only")
+        if getattr(self.journal, "down", False):
+            # 13 Dec audit, disk-1: the journal cannot write (a full disk): no new risk while orders and fills
+            # cannot be recorded. Exits, hedges, trims and flatten go on; it clears itself once a write works
+            out.append("journal-down")
         if self.fb.age(sym) > self.d["funding"]["stale_s"]:
             out.append("funding-stale")
         if not self.basis.warm(sym):
@@ -1773,7 +1906,10 @@ class PairController:
         if rep.rate_limited:
             leg.breaches.append(self.clock())
             n = sum(1 for t in leg.breaches if self.clock() - t < 600)
+            was = leg.risk.rate_halt
             leg.risk.note_rate_breach(n)
+            if leg.risk.rate_halt and not was:
+                self.save_state()                         # 13 Dec audit, crash-1: kept from the moment it is set
             if leg.limiter is not None:
                 leg.limiter.note_breach()                 # the venue said 429: back off the whole budget
         for i, r in zip(idx, rep.results):
@@ -1946,7 +2082,9 @@ class PairController:
         ok &= await self._stage("trade", self._trade, now)
         ok &= await self._stage("tuning", self._tune, now)
         ok &= await self._stage("accrue", self._accrue, now)
-        if now - self._last_status >= 30:
+        # 13 Dec audit, disk-5: these cadences are wall-clock differences; after a backward step they are due at once
+        # (they stood still for as long as the step: no status line, no ledger record, no paper save)
+        if due(now, self._last_status, 30):
             self._last_status = now
             log.info(self.status_line())
         eq = self.trusted_equity()
@@ -1954,15 +2092,17 @@ class PairController:
             if self.ledger.start_equity is None:
                 self.ledger.start_equity = eq
             self.ledger.pnl_usd = eq - self.ledger.start_equity
-        if now - self._last_ledger_write >= 300:
+        if due(now, self._last_ledger_write, 300):
             self._last_ledger_write = now
             self.journal.write("ledger", **self.ledger.as_dict())
             self.save_state()                            # the epoch ledger survives restarts (N9)
-        elif self.paper_resume and ((self._paper_dirty and now - self._paper_saved >= 2.0)
-                                    or now - self._paper_saved >= 60.0):
-            # a fill or a funding payment: at most 2 s can be lost. Otherwise once a minute, so that a restart knows
-            # to the minute how long the bot was down and the ledger's hours lose a minute at most (11 Dec: stopped
-            # for 33 s, "CONTINUES after 269 s down" was the age of a file saved every 5 minutes)
+        elif ((self._paper_dirty and due(now, self._paper_saved, 2.0))
+              or (self.paper_resume and due(now, self._paper_saved, 60.0))):
+            # a fill or a funding payment: at most 2 s can be lost, in every mode (13 Dec audit, crash-3: the ledger is
+            # restored in every mode, and a testnet/live crash lost up to 5 minutes of its fills, fees and funding).
+            # paper.resume also once a minute, so that a restart knows to the minute how long the bot was down and the
+            # ledger's hours lose a minute at most (11 Dec: stopped for 33 s, "CONTINUES after 269 s down" was the age
+            # of a file saved every 5 minutes)
             self.save_state()
         self._last_tick = now
         return not ok
@@ -2149,6 +2289,8 @@ class PairController:
             if now - self.last_plan >= self.d["plan_every_s"]:
                 self._plan(now)
             for s in self.markets:
+                if pr.halted() is not None:
+                    break      # 13 Dec audit, race-4: a console kill/flatten landed during this tick's order call
                 await self._execute(s, now)
 
     async def _trim_off_grid(self) -> None:
@@ -2240,7 +2382,10 @@ class PairController:
                 rep = await leg.exchange.submit(ops)
                 if rep.rate_limited:
                     leg.breaches.append(self.clock())
+                    was = leg.risk.rate_halt
                     leg.risk.note_rate_breach(sum(1 for t in leg.breaches if self.clock() - t < 600))
+                    if leg.risk.rate_halt and not was:
+                        self.save_state()                 # crash-1: as in send()
                     if leg.limiter is not None:
                         leg.limiter.note_breach()
 
@@ -2281,7 +2426,7 @@ class PairController:
         open_pos = {s: (self.tx.exchange.pos_units(s), self.hl.exchange.pos_units(s)) for s in self.markets
                     if self.tx.exchange.pos_units(s) or self.hl.exchange.pos_units(s)}
         now = self.clock()
-        if now - self._last_status >= 30:
+        if due(now, self._last_status, 30):              # 13 Dec audit, disk-5: also after the clock stepped back
             self._last_status = now
             if open_pos:
                 naked = {s: round(self.naked_usd(s), 2) for s in open_pos
@@ -2300,8 +2445,12 @@ class PairController:
         o = self.d["outage"]
         for leg in (self.tx, self.hl):
             f = leg.feed
+            # 13 Dec audit, jrnl-1: only a book with no nonce (none yet, or resyncing after a reconnect or a gap)
+            # is a feed fault. A one-sided book in one market is that market's problem ('book-not-ready', the
+            # None checks in _hedge and _unwind, trusted_equity's held-market check): taking the whole venue
+            # down for it blocked every hedge there and, after flatten_after_min, flattened the other venue.
             stale = (not getattr(f, "connected", True) or now - getattr(f, "last_msg", now) > o["feed_silent_s"]
-                     or any(not leg.book(s).ready for s in self.markets))
+                     or any(leg.book(s).nonce is None for s in self.markets))
             healthy = leg.exchange.healthy() if not leg.paper else True
             up = not stale and healthy
             if up and leg.down_since is not None:
@@ -2318,6 +2467,16 @@ class PairController:
                 self.save_state()
             elif up:
                 self._restored_down.pop(leg.name, None)
+        j = self.journal                                 # 13 Dec audit, disk-1: say it, at most once a minute
+        if getattr(j, "down", False):
+            if self._journal_said is None or now - self._journal_said >= 60.0:
+                self._journal_said = now
+                log.error("journal cannot write (%s): %d lines lost; no new entries until it writes again "
+                          "(exits, hedges and flatten go on). Free disk space", j.last_error, j.dropped)
+        elif self._journal_said is not None:
+            self._journal_said = None
+            log.warning("journal writes again (%d lines lost in all): new entries allowed", j.dropped)
+            j.write("journal_back", dropped=j.dropped)
 
     def _observe(self, now: float) -> None:
         depth = now - self._depth_at >= 10.0
@@ -2357,7 +2516,9 @@ class PairController:
             if self.settle_on:
                 self._funding_due(first, hour, now)
             if not self.fund_settled:
-                self._book_funding()
+                self._book_funding(hour - first + 1)
+        if self._fund_owed:
+            self._book_owed()                            # acct-3: hours a paper leg held while nothing ran
 
     # ------------------------------------------------------------------ settled funding and the hourly rule
     def note_settled(self, venue: str, sym: str, rows: dict[int, tuple[float, float]]) -> None:
@@ -2527,13 +2688,20 @@ class PairController:
                     window, acc, lead)
         return True
 
-    def _book_funding(self) -> None:
+    def _book_funding(self, hours: int = 1) -> None:
         """One hourly funding payment per leg at the latest polled rate (+ = longs pay). Paper: it moves the
-        simulated equity. Testnet/live: the venue moves the real equity; the ledger keeps this as an estimate."""
+        simulated equity. Testnet/live: the venue moves the real equity; the ledger keeps this as an estimate.
+        13 Dec audit, acct-3: `hours` > 1 (the computer slept, or a resumed paper bot was down: acct-1): a paper
+        leg's positions stood still meanwhile and the venue would have charged each hour, so each is owed to it and
+        booked by _book_owed. Testnet/live: one hour, as before."""
         stale = float(self.d["funding"]["stale_s"])
         for leg, venue in ((self.tx, TX), (self.hl, HEDGE)):
             for s in self.markets:
                 u, r, mid = leg.exchange.pos_units(s), self.fb.get(venue, s), leg.mid(s)
+                if hours > 1 and leg.paper and u:
+                    n = self._fund_owed.get((leg.name, s), (0, u))[0]
+                    self._fund_owed[(leg.name, s)] = (min(n + hours, FUNDING_BACK_H), u)
+                    continue
                 if not u or r is None or not mid:
                     continue
                 age = self.clock() - self.fb.rate[(venue, s)][1]
@@ -2550,6 +2718,28 @@ class PairController:
                     self.ledger.funding_hl += pay
                 self.journal.write("funding", leg=leg.name, sym=s, units=u, rate_pct_h=r, usd=round(pay, 6),
                                    estimate=not leg.paper)
+
+    def _book_owed(self) -> None:
+        """13 Dec audit, acct-3: the hours a paper leg held its position while nothing ran (FUNDING_BACK_H at most),
+        each booked, at the first fresh polled rate: no rate of those hours exists, so it is today's, and the record
+        says `late` and `estimate`. Kept until a poll is fresh: the first tick after a wake often runs before the
+        poller, and the hours were lost to a funding-skip."""
+        stale = float(self.d["funding"]["stale_s"])
+        for (name, s), (n, u) in list(self._fund_owed.items()):
+            leg, venue = (self.tx, TX) if name == TX else (self.hl, HEDGE)
+            r, mid = self.fb.get(venue, s), leg.mid(s)
+            if r is None or not mid or self.clock() - self.fb.rate[(venue, s)][1] > stale:
+                continue
+            del self._fund_owed[(name, s)]
+            pay = -u * mid * r / 100.0 * n
+            leg.funding_paid += pay
+            self._paper_dirty = True
+            if leg is self.tx:
+                self.ledger.funding_tx += pay
+            else:
+                self.ledger.funding_hl += pay
+            self.journal.write("funding", leg=name, sym=s, units=u, rate_pct_h=r, usd=round(pay, 6), estimate=True,
+                               late=True, hours=n)
 
     def _roll_epoch(self, now: float) -> None:
         e = epoch_start(now)
@@ -2628,7 +2818,8 @@ class PairController:
                                                      self.last_rebalance, mids, cost_adj=adj,
                                                      hold_only=bool(self.hold_only), cap_usd=self.depth_caps(),
                                                      below_since=self._below_since,
-                                                     shortfall={s: v[0] for s, v in self._shortfall.items()})
+                                                     shortfall={s: v[0] for s, v in self._shortfall.items()},
+                                                     trimmed_at=self.trimmed_at)
         changed = any(new[s].changed_at != self.plans[s].changed_at for s in self.markets)
         if self.d["entry"].get("basis_exit_on_revert") and self.d["entry"].get("basis_k") is not None:
             hold = turnover(self.cfg)["min_hold_h"] * 3600
@@ -3021,7 +3212,9 @@ class PairController:
             return
         if self.unwind_live(self.hl, sym) or self.unwind_live(self.tx, sym):
             return                                       # an unwind on either leg is in flight: wait for it (N2)
-        if now - self.hedge_at[sym] < self.d["hedge"]["retry_s"] and self.hedge_cid[sym] is not None:
+        # (13 Dec audit, disk-4: due() also after the wall clock stepped back past hedge_at, which blocked the hedging
+        # of this market for as long as the step; hedge_cid stays set after a filled IOC, as the rate limit wants)
+        if not due(now, self.hedge_at[sym], self.d["hedge"]["retry_s"]) and self.hedge_cid[sym] is not None:
             return
         if self.naked_usd(sym) < self.venue_min_usd(self.hl, sym):
             self.hedge_fail.pop(sym, None)               # nothing hedgeable left: any old back-off is over
@@ -3157,6 +3350,10 @@ class PairController:
             at_fill = fm[0] if fm and now - fm[1] < 5.0 else mid
             self.naked_ref[sym] = at_fill if taker else (self.unhedged_vwap(sym, sgn(net_units)) or mid)
             return
+        if self.naked_since[sym] > now:
+            # 13 Dec audit, disk-4: the wall clock stepped back while naked. How long it has been naked is unknown, so
+            # its time is up (waiting for the clock to catch up left it naked for as long as the step)
+            self.naked_since[sym] = now - lg["max_s"]
         age = now - self.naked_since[sym]
         ref = self.naked_ref[sym] or mid
         adverse = (ref - mid) / ref * 1e4 if net_units > 0 else (mid - ref) / ref * 1e4
@@ -3262,6 +3459,7 @@ class PairController:
         L = self.ledger
         worst = None                                     # (distance / T, leg, sym, distance, T)
         for leg in (self.tx, self.hl):
+            joint = self.leg_liq_pct(leg)                # risk-1: None with one market held (nothing changes then)
             for s in self.markets:
                 if not leg.exchange.pos_units(s):
                     continue
@@ -3271,6 +3469,10 @@ class PairController:
                 attr = "worst_liq_tx" if leg is self.tx else "worst_liq_hl"
                 cur = getattr(L, attr)
                 setattr(L, attr, ld if cur is None else min(cur, ld))
+                # 13 Dec audit, risk-1: a joint move of the leg's markets liquidates it sooner than any one market
+                # reads: the guard judges the nearer of the two
+                if joint is not None:
+                    ld = min(ld, joint)
                 t = self.threshold_pct(s)
                 if worst is None or ld / t < worst[0]:
                     worst = (ld / t, leg, s, ld, t)
@@ -3358,6 +3560,10 @@ class PairController:
         r = 1.0
         for leg in (self.tx, self.hl):
             eq = leg.equity()
+            # 13 Dec audit, risk-1: every held market is cut by the same k, so the leg's distance after the cut is
+            # (eq - k x maint) / (k x the leg's gross): solved with the gross, not this market's notional alone (the
+            # same number with one market held)
+            gross = leg.gross(self.markets)
             for s in self.markets:
                 u, mid, ld = leg.exchange.pos_units(s), leg.mid(s), leg.exchange.liq_distance_pct(s)
                 if not u or not mid or ld is None:
@@ -3369,7 +3575,7 @@ class PairController:
                 n = abs(u) * mid
                 maint = max(0.0, eq - ld / 100.0 * n)
                 tgt = self.threshold_pct(s) * dl["target_headroom"] / 100.0
-                r = min(r, eq / (n * tgt + maint))
+                r = min(r, eq / (max(gross, n) * tgt + maint))
         return max(0.0, min(r, 0.95))
 
     def _trim_min_usd(self, sym: str) -> float:
@@ -3423,7 +3629,11 @@ class PairController:
                 keep = 0.0
             if abs(p.units) <= keep + step / 2:
                 continue     # risk-2: a cut still being carried out must not be raised back up (changed_at kept)
-            self.plans[s] = MarketPlan(p.dir or sgn(u), keep * mid, sgn(u) * keep, now)
+            # 13 Dec audit, risk-6: changed_at is kept (a risk trim is no decision about the direction: re-dated, it
+            # held back the next turn for the whole min hold). The date it used to set only kept the planner from
+            # sizing the market back up for min_hold_h after the trim; trimmed_at does that now (Planner.plan)
+            self.plans[s] = MarketPlan(p.dir or sgn(u), keep * mid, sgn(u) * keep, p.changed_at)
+            self.trimmed_at[s] = now
             self.why[s] = why
             n += 1
         return n

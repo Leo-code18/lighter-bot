@@ -78,7 +78,7 @@ class DnPaperExchange(PaperExchange):
     def liq_distance_pct(self, sym: str) -> float | None:
         marks = self._liq_marks()
         mark, pos = marks.get(sym), self.book.size(sym)
-        eq = self.capital + self.book.net_pnl(marks)
+        eq = self.capital + self.book.net_pnl(marks) + self.funding_offset   # 13 Dec audit, acct-2: funding paid
         if not pos or not mark:
             return None
         mm = sum(abs(p.size) * marks.get(s, 0.0) * self.mmr_by_sym.get(s, self.mmr) for s, p in self.book.pos.items())
@@ -916,6 +916,9 @@ async def handle(app: DnApp, line: str) -> str:
                 f"vetoes txflow: {c.tx.risk.vetoes}\nvetoes hedge: {c.hl.risk.vetoes}")
     if cmd in ("kill", "pause"):
         pr.paused, pr.flatten = "killed from console", False
+        # 13 Dec audit, race-4: the legs' gates learn of it NOW (no await in between), not at the next tick's _day:
+        # a tick inside an order call went on to place the next market's entry after `kill` was acknowledged
+        c._sync_halts()
         c.save_state()
         day_flat = _day_flat(c)
         # review F: `kill` stops a console `flatten` only; a loss-halt or outage flatten keeps going, so the reply
@@ -948,6 +951,7 @@ async def handle(app: DnApp, line: str) -> str:
         return "exit: maker orders take every market to flat; hedges follow (`resume` to trade again)"
     if cmd == "flatten":
         pr.paused, pr.flatten = "flatten from console", True
+        c._sync_halts()                                  # race-4: as for `kill`
         c.save_state()
         return "flatten: reduce-only IOCs on TxFlow from the next tick, hedges follow (watch `pos`)"
     if cmd == "resume":

@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from ..risk import atomic_write
+
 log = logging.getLogger("lbot.dn.tune")
 
 
@@ -283,10 +285,9 @@ class Tuner:
             return
         try:
             self.state_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.state_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"overrides": self.overrides, "base": self.base, "history": self.history,
-                                       "climb": self.climb}), encoding="utf-8")
-            tmp.replace(self.state_path)
+            # 13 Dec audit, disk-2: flushed before the rename, a reader's momentary lock retried
+            atomic_write(self.state_path, json.dumps({"overrides": self.overrides, "base": self.base,
+                                                      "history": self.history, "climb": self.climb}))
         except OSError:
             log.exception("could not persist tuning state")
 

@@ -322,6 +322,11 @@ class PaperExchange(Exchange):
             if not self._crosses(o, bk):
                 o.queue_ahead = bk.size_at(o.price, o.is_ask)
 
+    # 13 Dec audit, acct-2/risk-3: the funding a paper pair leg has paid (-) or received (+), handed over by the
+    # strategy's Leg (Leg.funding_paid). The venue settles funding into the collateral, so its liquidation distance
+    # moves with it; here it enters the distance ONLY: equity() leaves it out, as Leg.equity() adds it itself.
+    funding_offset: float = 0.0
+
     def liq_distance_pct(self, sym: str) -> float | None:
         marks = self.marks()
         gross = sum(abs(p.size) * marks.get(s, 0.0) for s, p in self.book.pos.items())
@@ -330,6 +335,7 @@ class PaperExchange(Exchange):
         eq = self.equity()
         if not pos or not mark or eq is None or gross <= 0:
             return None
+        eq += self.funding_offset
         return max(0.0, min(100.0, (eq - self.mmr * gross) / (abs(pos) * mark) * 100.0))
 
     # ------------------------------------------------------------------ simulation

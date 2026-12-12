@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -76,6 +77,29 @@ def guard_reasons(*, book: Book | None, ref: RefQuote | None, now: float, book_n
 CORRUPT = "corrupt"
 
 
+def atomic_write(path: str | Path, text: str, tries: int = 3, wait_s: float = 0.05) -> None:
+    """Replace `path` with `text` so that a crash or power cut leaves the old file or the new one, never an empty or
+    NUL-filled one (13 Dec audit, disk-2): the text goes to <path>.tmp and is forced to the disk (os.fsync) BEFORE the
+    rename, as NTFS journals a rename at once but leaves the data to its lazy writer. On Windows a reader (antivirus,
+    indexer, backup) can hold either file for a moment: the rename is tried `tries` times, `wait_s` apart (disk-3).
+    Raises OSError when it still fails. Synchronous and on the event loop: one fsync per save, nothing more. Used by
+    DayStore.save, the pair's save_state and the tuner's state."""
+    path = Path(path)
+    tmp = path.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    for i in range(tries):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(wait_s)
+
+
 class DayStore:
     """Start-of-UTC-day equity, the daily-loss halt and a fail-closed pause, persisted so a restart can
     reset none of them. `load` returns None (no record for today), CORRUPT (a file exists but cannot be
@@ -112,10 +136,10 @@ class DayStore:
             return True
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"date": today, "start_equity": start_equity, "loss_halt": loss_halt,
-                                       "pause": pause}), encoding="utf-8")
-            tmp.replace(self.path)
+            # 13 Dec audit, disk-2/disk-3: flushed before the rename, and a reader's momentary lock (the antivirus at
+            # the 00:00 UTC roll) is retried; only a write that still fails returns False (and the caller pauses)
+            atomic_write(self.path, json.dumps({"date": today, "start_equity": start_equity, "loss_halt": loss_halt,
+                                                "pause": pause}))
             return True
         except OSError:
             log.exception("could not persist day state")
