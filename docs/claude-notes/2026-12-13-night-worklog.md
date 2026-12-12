@@ -229,3 +229,139 @@ Noted, not changed: six wall-clock comparisons that the clock-step fix did not c
 minutes); a held market with a one-sided book counts as zero in the leverage caps (needs the same market one-sided
 on both venues); the entry floor for a market not yet held uses the configured maintenance, the guard the venue's
 (live only); live Lighter keeps the old liquidation price when a message reports 0 (confirm before live).
+
+## 7. The fixes for the fifth round (04:02-05:05)
+
+Worktree `fix-d` (branch `fix-d-dec13`): two engineers in sequence, an independent reviewer, a repair pass
+(workflow `wf_da518c75-8ce`). Commit `4ac595b`. Suite on the merged branch: 1,388 passed, 13 skipped, 12 xfailed.
+
+| Id | What the code does now |
+|---|---|
+| csafe-2 | An exit is hard-blocked ("hedge-no-book") while that market's hedge book has no mid; a resting exit is cancelled. Not tied to "book-stale": a quiet weekend stock book does not hold exits |
+| csafe-3 | The urgent deleverage skips a market whose hedge book is missing a side; the other markets still trim. After `outage.flatten_after_min` (60 min in the run configs) the trim goes out anyway (see below) |
+| csafe-1 | The trim size leaves out a distance capped at 100% when another held market of the leg reads under the cap; if all are capped it uses the configured maintenance rates. One held market: as before |
+| cstate-1 | A failed state save sets the dirty flag back: tried again every 2 s, logged once a minute |
+| cstate-2 | A restored rate halt is said in the log at the restart, after "halt no" in the status line, and in `risk` |
+| cstate-3 | A null last-trim entry or an infinite number in the saved state costs that value only |
+| sim-2 | The basis average is saved (key `basis`) and restored when its last observation is at most `entry.basis_warm_s` old; the warm-up goes on from where the writer was, never warmer. Older, missing or unreadable: cold start as before |
+| gap-1 | The first settled-funding read after a restart reaches the rule's window before the oldest saved hour (cap 750 h, with a warning when the cap cuts it). An ordinary restart reads 218 h as before |
+| gap-2 | A plan with nothing held behind it (dust on the primary, no working order, nothing unsettled) leaves a turned direction at once instead of waiting out the min hold. A held position: as before |
+| sim-1 | The collateral alert is not re-judged while a market is naked beyond tolerance, a hedge is in flight or a primary fill is unsettled |
+| end-2 | The shutdown writes a final `ledger` record (P&L refreshed) before the summary |
+| end-1 | `python -m lbot.dn --config <cfg> report` with no folder reads that config's own journal folder |
+
+**The reviewer's verdict was "fix first"**, for one thing the lead's own decision had caused: with csafe-2 and
+csafe-3 together nothing ended the wait on a one-sided hedge book, so a primary leg near liquidation could wait for
+as long as the book stayed one-sided (before tonight the outage guard ended that wait after 60 minutes by
+flattening the primary). Repaired: the wait is per market and ends after `outage.flatten_after_min`; then the
+primary is trimmed although the hedge cannot follow yet. The second point (the log named a market with nothing to
+trim) is repaired too. Left as it is and worth a decision before live: when the HEDGE leg is the one near
+liquidation and its own book is one-sided, the trim of the primary after 60 minutes does not help that leg; the
+code before tonight did the same (it flattened the whole primary).
+
+One existing test was changed (`tests/test_dn_gap.py`, the first-read depth after 300 h down: 302 -> 326, the
+item's own subject) and one audit test was corrected (an order already on its way when the book turned one-sided
+cannot be stopped; the old code failed that test in the same way).
+
+**On the bots at 05:04.** Dry run on copies of the three state files: no event, no turn, no position moved, reload
+identical. Main folder fast-forwarded to `4ac595b` at 05:04:37, the three bot processes stopped at 05:04:37-38,
+supervisors restarted them: BTC "CONTINUES after 56 s down" (-0.0143 / +0.0143), SOL+XRP 48 s (-5.856 / +5.856,
+-435 / +435), GOOGL+NVDA 52 s (+1.2314 / -1.2314, +2.655 / -2.655); no error; halt no. Pushed
+(`efd7234..4ac595b`). The first hour on c9979b1 (04:00) had booked funding once per leg and market and one gap
+record per market in all three runs.
+
+The recorded Lighter messages of 12 Dec (34 MB, four files) now lie in
+`research/recordings/lighter-20261212/` of the main folder (ignored by git); the two replay tests read them from
+there or from `LBOT_REC_DIR` and skip when they are missing.
+
+## 8. A sixth round (05:13-05:53)
+
+Workflow `wf_3bd440a2-460`, worktree `aud7` (branch `aud7-dec13`, at `4ac595b`), tests under
+`tests/audit_dec13c/`. Four angles, each finding checked by a second reviewer. Nothing that loses money in the
+running paper runs; one medium fault of the live adapter (never run).
+
+| Id | Rated | What is wrong |
+|---|---|---|
+| rev2-1 | LOW | A leg left naked on a one-sided hedge book makes the legging guard cancel every market's resting primary order on every safety tick (60 places and 60 cancels a minute in the test) |
+| rev2-2 | LOW | After the 60-minute bound of section 7 the primary is trimmed even when it is not the leg at risk |
+| rev2-3 | LOW | A turn of the hourly rule inside the min hold keeps a partly filled entry filling in the direction the rule has left |
+| rev2-4 | LOW | An exit held by "hedge-no-book" says nothing in the status line or the log |
+| rev2-5 | LOW | Older: `entry.basis_exit_on_revert` (off in the three runs) exits every held market at the first plan after a cold start |
+| noted-1..4 | LOW | A backward step of the PC clock stretches, by the step, the loss confirm wait, the deleverage re-check, the planner's cadence and three back-offs |
+| noted-5 | LOW | A same-day loss halt in the last minute before 00:00 UTC loses its taker flatten at the day roll (the maker exit goes on) |
+| noted-6 | LOW | The weekly cost budget tripping in the middle of a turn leaves the pair flat for the rest of the week (the docs say it stays in the old direction) |
+| noted-7 | LOW | A held market with a one-sided book counts as $0 in the leg's leverage and headroom checks |
+| noted-8 | LOW | Paper: a taker order that falls due while a trade message is in flight fills against size those trades already took (flattering by at most one price step on part of a hedge). NOT changed this week, see below |
+| report-1 | LOW | The hedge-delay table overstates a delay when the hedge is rounded down to its size step (stocks run: median 1.00 s printed, 0.75 s right) |
+| report-3 | LOW | The same table pairs a fill that a crash rolled back with a hedge hours later (not present in the real journals) |
+| live2-1 | MED | Live only: the account socket keeps a closed position's liquidation price when Lighter reports 0, so the leg can read as nearly liquidated and every market is trimmed |
+| live2-2 | LOW | Live only: a never-seen fill with the same timestamp as the last one is dropped from a resubscribe snapshot (accounting only) |
+| live2-3 | unclear | Live only: a market closed while the socket was down stays open if Lighter's subscribe snapshot leaves out flat markets. Nobody has verified that format: not changed, test kept as expected-fail |
+
+Not faults: the report's hours line counts the time between a run's processes on purpose (report-2); seven rules
+of the live adapter and the controller had no test that fails without them and now have one (live2-4 to live2-10,
+among them "a REST read that started before a fill gap aged must not settle it").
+
+Checked and right: a resize up cannot delay a turn for ever; `boost SYM auto` replays every settled hour since the
+last one it decided; every reader of the two Monday `epoch` records takes the corrected one; paper fees follow the
+config (zero on Lighter in the three runs) and a paper taker order walks the real levels at their prices and sizes.
+
+**The week report rehearsed on the real journals (about 05:10 on 13 Dec).** An independent recount (plain Python
+over the journal lines) against `python -m lbot.dn report`, the last ledger record and `summary.md`: every number
+agrees except the stocks run's hedge-delay median (report-1) and the header's hours (a matter of definition). At
+all 30 restarts so far the restored positions equal the last journalled ones: no fill was ever rolled back.
+
+| | BTC | SOL + XRP | GOOGL + NVDA |
+|---|---|---|---|
+| Run time (down, restarts) | 46.1 h (21 min, 12) | 44.7 h (13 min, 10) | 43.9 h (9 min, 8) |
+| Volume a side, fills on the primary | $744, 6 | $746, 11 | $2,110, 42 |
+| Funding, both legs | +$0.04 | +$0.05 | -$0.03 |
+| Legging cost / maker edge | $0.08 / -$0.10 | $0.18 / -$0.11 | $0.20 / -$0.02 |
+| Ledger P&L (marks included) | -$0.12 | -$0.22 | -$0.32 |
+| Boosted / wrong / no gap hours | 15 / 8 / 22 | SOL 11 / 0 / 34, XRP 18 / 14 / 13 | GOOGL 1 / 11 / 32, NVDA 6 / 21 / 17 |
+| Turns by the hourly rule | 0 | 0 | 2 (12 Dec 04:00 NVDA, 18:00 GOOGL) |
+
+Every primary fill was a maker fill and every hedge a taker fill. XRP's 14 hours with the hedge 0.43 units short
+are the first evening (11 Dec 09:00-22:00), before the trim of 22:45. BTC's first two hours (07:00 and 08:00 on
+11 Dec) have no `gap` record: the code of that morning wrote none.
+
+**Not changed on purpose (noted-8).** The paper fill model stays as it is until the three runs end, so that the
+week's numbers come from one model. This item goes with rec-1 to rec-5 of section 4 for after 18 Dec; its test is
+kept as expected-fail. Unlike those, it errs in the paper's favour, by cents at most on this week's 6 to 42 hedges
+per run.
+
+## 9. State (written 06:25; the end of the night is in section 10 if it was reached)
+
+- On the three paper bots since 05:04: `4ac595b` (all of sections 2, 3 and 7). All three resumed; positions equal
+  and opposite; no halt. Pushed to `origin/lighter-two-account-pair`.
+- The fixes for section 8's findings are being made in worktree `fix-e2` (branch `fix-e2-dec13`), uncommitted,
+  NOT on the bots. If section 10 is missing, the session ran out of usage before they were reviewed: they can be
+  thrown away or reviewed again; nothing depends on them.
+- Usage at 06:24: 77% of the 5-hour window (resets 07:50 local), 47% of the week.
+
+**For the week report of 18 Dec** (the scheduled task reads this folder):
+- Restarts of 13 Dec on purpose (code updates, each "CONTINUES"): 03:19 and 05:04, all three runs; any later one
+  of this night is in section 10. Each shows in the supervisor logs as `bot exited (4294967295)` and a new
+  `bot started` 30 s later.
+- At the Monday roll (08:00 local on 14 Dec) a run's journal can hold TWO `epoch` records for the week that ended:
+  one at the roll and one a few minutes later with `corrected: true`, after the last hour's settled funding was
+  booked into the old week. Take the LAST one; never add the two.
+- From `4ac595b` on, the bot writes a final `ledger` record when it stops, so the last `ledger` record of a run
+  that ended cleanly is exact (before, it could trail by up to 5 minutes).
+- BTC has no `gap` record for the hours that ended at 07:00 and 08:00 on 11 Dec (as that task already says).
+- A third run exists that the task does not cover: GOOGL + NVDA, channel `dn-paper-lighter-hedge-stocks`, config
+  `config.dn-lighter-hedge-stocks.yaml`, started 09:02:30 on 11 Dec, ends 06:38:30 on 18 Dec.
+- `python -m lbot.dn report <folder>`: the hedge-delay table overstated some delays on the stocks run (report-1)
+  until the fix of section 8 is in; every other number matched an independent recount on 13 Dec.
+
+**Still open**
+- Paper fill model, after 18 Dec: rec-1, rec-2, rec-3, rec-5 (paper stricter than the venue), rec-4 (unverified:
+  `liquidation_trades` are not read) and noted-8 (a hair in the paper's favour).
+- Before any live run: confirm on the venue the order of trade and book messages, the reduce-only rule after error
+  52002, what the account socket sends as liquidation price for a small position (live2-1) and whether the
+  subscribe snapshot lists flat markets (live2-3).
+- Windows time sync is off on this laptop (its clock was 0.35 s behind the venue on 12 Dec).
+- `window_h: 24` for the hourly rule is a setting for the next start, not for this week.
+- The supervisors still run the code of 11 Dec; changes to them (`--fresh`, back-off) take effect at their next start.
+- The worktrees of the audits stay until the owner says otherwise (tonight's: `aud5`, `aud6`, `mut6`, `aud7`,
+  `fix-l`, `fix-c`, `fix-d`, `fix-e2`).
