@@ -952,8 +952,10 @@ async def handle(app: DnApp, line: str) -> str:
         # review F: `kill` stops a console `flatten` only; a loss-halt or outage flatten keeps going, so the reply
         # must not say the positions stay
         if day_flat:
+            # 13 Dec audit 6, review E (noted-5): the flatten no longer ends at 00:00 UTC; from then on `resume` ends it
             return ("paused: resting TxFlow orders are cancelled on the next tick; the daily-loss flatten keeps "
-                    "running (reduce-only IOCs) until 00:00 UTC, `resume` does not stop it")
+                    "running (reduce-only IOCs): until 00:00 UTC `resume` does not stop it, after that it runs until "
+                    "`resume`")
         if c.loss_flatten or c.urgent_flatten:
             return ("paused: resting TxFlow orders are cancelled on the next tick; the "
                     f"{'loss-halt' if c.loss_flatten else 'outage'} flatten keeps running (reduce-only IOCs) "
@@ -967,7 +969,7 @@ async def handle(app: DnApp, line: str) -> str:
         # happens; the pause is left as it is (a paused bot must not start trading on its own)
         if _day_flat(c):                           # review F: before the halted() branch, which it is one of
             return ("exit noted; the daily-loss halt is already flattening: reduce-only IOCs take every market to "
-                    "flat, and it stays until 00:00 UTC (`resume` does not stop it)")
+                    "flat (until 00:00 UTC `resume` does not stop it, after that it runs until `resume`)")
         if c.urgent_flatten or c.loss_flatten or (pr.paused and pr.flatten):
             return ("exit noted; a flatten is already under way: reduce-only IOCs take every market to flat "
                     "(`resume` clears both)")

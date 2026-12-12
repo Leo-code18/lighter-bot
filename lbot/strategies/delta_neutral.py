@@ -69,7 +69,7 @@ TX, HEDGE = "txflow", "hedge"
 HARD_BLOCKERS = {"txflow-down", "hedge-down", "legging-cooldown", "exiting", "hold-only", "funding-stale",
                  "hedge-no-book", "reduce-only",
                  "hedge-book", "hedge-spread", "hedge-leverage", "liq-headroom", "delever", "event-leverage",
-                 "volguard", "journal-down"}
+                 "volguard", "journal-down", "held-no-mark"}
 # The hedge gate's vetoes that waiting does not cure: the hedge LEG has no room for this hedge (its inventory cap,
 # its leverage, its liquidation distance). The excess on the other leg is then cut at once, not after
 # legging.max_s.
@@ -869,6 +869,7 @@ class PairController:
         self._down_trim_said = 0.0
         self._one_sided_trim_said: dict[str, float] = {}   # 13 Dec audit 5, csafe-3: sym -> last 'one-sided' log
         self._one_sided_since: dict[str, float] = {}       # csafe-3 review: sym -> its urgent trim waits since
+        self._no_book_said: dict[str, float] = {}          # 13 Dec audit 6, rev2-4: sym -> last 'exit held' log
         self._calendar_said = 0.0
         self._journal_said: float | None = None          # disk-1: when 'journal cannot write' was last logged
         self.planner = Planner(cfg)
@@ -902,6 +903,11 @@ class PairController:
         self._stall_logged = 0.0
         self.naked_since: dict[str, float | None] = {s: None for s in self.markets}
         self.naked_ref: dict[str, float | None] = {s: None for s in self.markets}
+        # 13 Dec audit 6, rev2-1: per naked episode (cleared with naked_since): work already cancelled; a forced
+        # flatten not yet counted because its cut could not be sent; the last 'cannot cut' log
+        self._leg_cancelled: set[str] = set()
+        self._leg_uncounted: set[str] = set()
+        self._leg_stuck_said: dict[str, float] = {}
         self.cooldown_until = 0.0
         self.exit_all = False                           # console `exit` / loss halt: targets 0 until `resume`
         self.urgent_flatten = False                      # outage flatten (paused until `resume`)
@@ -1070,6 +1076,13 @@ class PairController:
                 # and from the first tick: the safety loop hedges before the main loop's first _trade sets this, and
                 # a hedge that does not reduce must not re-open the leg being closed
                 self.flattening = self.urgent_flatten or self.pair_risk.flatten or self.loss_flatten
+            elif self.exit_all and d.get("loss_flatten"):
+                # 13 Dec audit 6, review E (noted-5): a same-day loss halt's flatten comes with exit_all and no pause
+                # (`resume` alone clears either). Read only with a pause, a restart after 00:00 UTC, when the roll
+                # has cleared loss_halt, dropped the flatten under way and the halt's positions went out by maker
+                # exits. A file written before noted-5 never has the flag without its pause: nothing changes there
+                self.loss_flatten = True
+                self.flattening = True
             # 13 Dec audit, crash-1: a leg's rate-limit halt stays until `resume`, across a restart too, in every mode.
             # A file written before this has no key: no halt, as before
             rh = d.get("rate_halt")
@@ -1622,6 +1635,12 @@ class PairController:
                 if ld is None or ld < floor:
                     out.append("liq-headroom")
                     break
+        # 13 Dec audit 6, noted-7: a HELD market whose book has no mid (one side empty) counts $0 in its leg's gross,
+        # so the leverage and headroom checks above read that leg too light. No new risk on any market while it lasts
+        # (fail closed); hard, as those checks are, so a resting entry is cancelled too. A one-sided book of a market
+        # not held blocks nothing (jrnl-1); exits, hedges, trims, deleverage and flatten do not read this
+        if any(leg.exchange.pos_units(s) and not leg.mid(s) for leg in (self.tx, self.hl) for s in self.markets):
+            out.append("held-no-mark")
         if self.delever:
             out.append("delever")
         if self.vg_reasons(sym):                         # the shared guard blocks new risk (exits are untouched)
@@ -2237,6 +2256,10 @@ class PairController:
                 eq - pr.start_equity <= -float(pr.p["daily_loss_usd"]):
             # a real pair loss persists; a mark glitch does not: the halt waits dn.loss_confirm_s
             self._loss_seen = self._loss_seen or now
+            if self._loss_seen > now:
+                # 13 Dec audit 6, noted-1: the clock stepped back past it, and the wait stood still for the step: it
+                # restarts now. Kept on the wall clock (it is saved, and the day roll is judged from it)
+                self._loss_seen = now
             if now - self._loss_seen < float(self.d["loss_confirm_s"]):
                 eq = None
         else:
@@ -2250,6 +2273,11 @@ class PairController:
         if self.pair_risk.loss_halt and not self._was_loss_halted:
             # the day is over for this bot: after the flatten it stays flat until a human says `resume` (audit L4)
             self.exit_all = True
+            if self.cfg["risk"].get("flatten_on_loss_halt", True):
+                # 13 Dec audit 6, noted-5: `flattening` read only loss_halt, which the day roll clears: a halt just
+                # before 00:00 UTC lost its IOC flatten there with positions open. Its own flag, saved, cleared by
+                # `resume` only, as the halt carried over midnight has (_carried_loss)
+                self.loss_flatten = True
             self.save_state()
             log.error("pair loss halt: %s; positions %s, then flat until `resume`", self.pair_risk.loss_halt,
                       "flattened" if self.cfg["risk"].get("flatten_on_loss_halt", True) else "held")
@@ -2261,6 +2289,11 @@ class PairController:
         itself is the old day's and is not carried into the new one). Recovered first: a mark glitch, dropped.
         No trusted equity until loss_confirm_s after midnight: dropped, as the same-day wait drops it."""
         seen, ref, until = self._loss_carry
+        if seen > now:
+            # 13 Dec audit 6, noted-1: a backward clock step past `seen` held the confirm wait for the step: both waits
+            # restart now, the wait for a trusted equity no shorter than it was (_day saves the change)
+            seen, until = now, now + (until - seen)
+            self._loss_carry = (seen, ref, until)
         limit = float(self.pair_risk.p["daily_loss_usd"])
         if eq is not None:
             self._carry_restored = False                 # O1: judged on a trusted equity from here on, as any carry
@@ -2316,7 +2349,10 @@ class PairController:
     def _set_hold_only(self, reason: str, until: float) -> None:
         if self.hold_only and self.hold_only.get("reason") == reason:
             return
-        self.hold_only = {"reason": reason, "until": until}
+        # 13 Dec audit 6, noted-6: "since" tells a turn's exit made before hold-only from one made under it (_plan).
+        # A new reason keeps the first start; one saved before this has none (0: no turn is taken as made before it)
+        since = float(self.hold_only.get("since", 0.0)) if self.hold_only else self.clock()
+        self.hold_only = {"reason": reason, "until": until, "since": since}
         log.error("HOLD-ONLY until %s UTC: %s (no entries or increases; exits and hedges continue)",
                   datetime.fromtimestamp(until, timezone.utc).strftime("%Y-%m-%d %H:%M"), reason)
         self.journal.write("hold_only", reason=reason, until=until)
@@ -2371,15 +2407,43 @@ class PairController:
                     # outage.flatten_after_min; the venue now stays up, so after that long the trim goes out anyway
                     # (the primary near liquidation is the bigger risk; the hedge follows once its book is whole)
                     lim = self.d["outage"]["flatten_after_min"] * 60.0
+                    if self._one_sided_since.get(s, now) > now:
+                        # 13 Dec audit 6, noted-4: a backward clock step past the wait's start added the step to it:
+                        # the wait restarts now (conservative for the hedge)
+                        self._one_sided_since[s] = now
                     waited = now - self._one_sided_since.setdefault(s, now)
                     said = now - self._one_sided_trim_said.get(s, -math.inf) >= 60
                     if said:
                         self._one_sided_trim_said[s] = now
                     if lim <= 0 or waited < lim:
-                        if said:
+                        if said:   # 13 Dec audit 6, rev2-2: 0 or less means no bound, not "x of 0 min"
                             log.critical("DELEVERAGE needs a taker trim of %s but the hedge venue's %s book is "
-                                         "one-sided: that market waits (%.0f of %.0f min; the other markets trim)",
-                                         s, s, waited / 60, lim / 60)
+                                         "one-sided: that market waits (%s; the other markets trim)", s, s,
+                                         f"{waited / 60:.0f} of {lim / 60:.0f} min" if lim > 0 else
+                                         f"{waited / 60:.0f} min so far, no bound set: outage.flatten_after_min "
+                                         f"{self.d['outage']['flatten_after_min']:g}")
+                        continue
+                    # 13 Dec audit 6, rev2-2: the bound is there for a PRIMARY near liquidation. When the deleverage
+                    # is the hedge leg's, a primary cut helps no leg (the hedge cannot trade on that book) and leaves
+                    # the hedge's excess naked: wait on. The primary is judged as _delever_guard judges it: each held
+                    # market's own distance, or the account's joint one when nearer (cross margin)
+                    joint = self.leg_liq_pct(self.tx)
+                    near = None                                  # (distance / T, distance, T) of the nearest market
+                    for m in self.markets:
+                        ld = self.tx.exchange.liq_distance_pct(m) if self.tx.exchange.pos_units(m) else None
+                        if ld is not None:
+                            ld = min(ld, joint) if joint is not None else ld
+                            t = self.threshold_pct(m)
+                            if near is None or ld / t < near[0]:
+                                near = (ld / t, ld, t)
+                    if near is None or near[0] >= 1.0:
+                        if said:
+                            log.critical("DELEVERAGE needs a taker trim of %s but the hedge venue's %s book has been "
+                                         "one-sided for %.0f min (past the bound): the primary is not the leg at risk "
+                                         "(it reads %s, T %s), so a cut would only leave the hedge naked; that "
+                                         "market waits (the other markets trim)", s, s, waited / 60,
+                                         "-" if near is None else f"{near[1]:.1f}%",
+                                         "-" if near is None else f"{near[2]:.1f}%")
                         continue
                     if said:
                         log.critical("DELEVERAGE: the hedge venue's %s book has been one-sided for %.0f min: trimming "
@@ -2389,7 +2453,7 @@ class PairController:
             await self._cancel_work(f"halted: {halted[0]}")
             await self._trim_off_grid()
         else:
-            if now - self.last_plan >= self.d["plan_every_s"]:
+            if due(now, self.last_plan, self.d["plan_every_s"]):   # 13 Dec audit 6, noted-3: a backward step too
                 self._plan(now)
             for s in self.markets:
                 if pr.halted() is not None:
@@ -2443,7 +2507,8 @@ class PairController:
             # trim: wait 2 s, 4 s ... 30 s before the next
             last = self._trim_wait.get(s)
             same = last is not None and abs(last[0] - pos) < sp.step / 2
-            if same and now < last[2]:
+            # (13 Dec audit 6, noted-4: a wait beyond its 30 s cap is a backward clock step, not a back-off: due)
+            if same and now < last[2] <= now + 30.0:
                 continue
             n = min(last[1] + 1, 4) if same else 0
             self._trim_wait[s] = (pos, n, now + min(30.0, 2.0 * 2 ** n))
@@ -2934,13 +2999,48 @@ class PairController:
                                                      below_since=self._below_since,
                                                      shortfall={s: v[0] for s, v in self._shortfall.items()},
                                                      trimmed_at=self.trimmed_at, flat=flat)
-        changed = any(new[s].changed_at != self.plans[s].changed_at for s in self.markets)
+        # 13 Dec audit 6, rev2-3: the min hold keeps what is HELD, not the whole plan. A partly filled entry went on
+        # into the direction the rule had just left, to be closed again when the hold ended: it stops where it is
+        # (changed_at kept, so the min hold runs on). A fully held position is unchanged
+        for s in self.markets:
+            p, cur = new[s], self.tx.exchange.pos_units(s)
+            if f"{s}:exit-min-hold" in reasons and cur and sgn(cur) == sgn(p.units) and abs(p.units) > abs(cur):
+                new[s] = MarketPlan(p.dir, p.usd * abs(cur) / abs(p.units), cur, p.changed_at)
+                log.info("plan: %s keeps its min hold at what is held (%+.6f of %+.6f): the rest of the entry is "
+                         "not placed", s, cur, p.units)
+        # 13 Dec audit 6, noted-6: hold-only (the weekly budget spent) that starts in the middle of a turn of the
+        # hourly rule. The turn's way back in is an entry, which hold-only refuses, so its exit ran on and the market
+        # stayed flat, earning no points, until the next epoch. As a turn that meets hold-only already on
+        # ('turn-waits-hold-only'), it keeps the old side: what is still held of it, never more (changed_at kept).
+        # The turn's exit plan (case a) or its way back in while the old side is still closing (case b), made before
+        # hold-only started. One whose old side is gone stays flat (no entry under hold-only), and an exit made under
+        # hold-only (holding cost more than leaving) is not undone
+        kept = []
+        since = float(self.hold_only.get("since", 0.0)) if self.hold_only else None
+        if since is not None and since > now:
+            # 13 Dec audit 6, review E (noted-6): `since` is stamped when hold-only starts, inside a tick (_budget) or
+            # by the safety loop (_hedge), after this tick read its `now`: the plans of this call, made under
+            # hold-only, read as made before it and an exit the planner made under it was undone. Re-dated to this
+            # plan's time and kept so: every plan of an earlier call is older, every plan from here on is not
+            since = self.hold_only["since"] = now
+        for s in self.markets if since is not None and self.planner.auto else ():
+            p, cur, mid = new[s], self.tx.exchange.pos_units(s), mids.get(s)
+            turning = (p.dir == 0 and self.planner.turned.get(s) == p.changed_at) or (cur and p.dir == -sgn(cur))
+            if turning and cur and mid and p.changed_at < since and self.planner.boost.get(s, 0) == -sgn(cur) \
+                    and self.venue_takes(self.tx, s, self.tx.specs[s].floor_sz(abs(cur)), mid):
+                new[s] = MarketPlan(sgn(cur), abs(cur) * mid, cur, p.changed_at)
+                kept.append(s)
+                reasons.append(f"{s}:turn-waits-hold-only (hold-only came during the turn: the old side is kept "
+                               f"at what is held, {cur:+.6f})")
+        changed = any(new[s].changed_at != self.plans[s].changed_at for s in self.markets) or bool(kept)
         if self.d["entry"].get("basis_exit_on_revert") and self.d["entry"].get("basis_k") is not None:
             hold = turnover(self.cfg)["min_hold_h"] * 3600
             for s in self.markets:
                 p, dev = new[s], self.basis.dev(s)
+                # 13 Dec audit 6, rev2-5: only on a warm average. A cold one's first observation sets the mean to it,
+                # so dev read 0 and every held market past its min hold was exited at the first plan after a start
                 if p.dir and dev is not None and now - p.changed_at >= hold and p.dir * dev >= 0 \
-                        and self.tx.exchange.pos_units(s):
+                        and self.basis.warm(s) and self.tx.exchange.pos_units(s):
                     new[s] = MarketPlan(0, 0.0, 0.0, now)
                     reasons.append(f"{s}:exit (basis back at its mean, {dev:+.1f} bps)")
         # a cut back to the cap keeps changed_at (the min hold keeps running), so it is found by its reason: it used
@@ -2954,6 +3054,8 @@ class PairController:
             if new[s].changed_at != self.plans[s].changed_at:
                 tag = next((r for r in reasons if r.startswith(f"{s}:") or r.startswith("scaled")), f"{s}:plan")
                 self.why[s] = f"{rule}: {tag} (carry {'' if c is None else f'{c:+.5f}'}%/h)"
+            elif s in kept:                                                # noted-6
+                self.why[s] = f"{rule}: {s}:turn-waits-hold-only (carry {'' if c is None else f'{c:+.5f}'}%/h)"
             elif s in cut:
                 self.why[s] = f"{rule}: {scaled} (carry {'' if c is None else f'{c:+.5f}'}%/h)"
         self.plans = new
@@ -3190,6 +3292,11 @@ class PairController:
             if hard and o is not None and o.status != "cancelling":
                 await self.send(self.tx, [Cancel(sym, o.cid)])
                 self.journal.write("cancel", sym=sym, cid=o.cid, why=hard[0])
+            if reduce and "hedge-no-book" in blockers and now - self._no_book_said.get(sym, -1e18) >= 60.0:
+                # 13 Dec audit 6, rev2-4: this wait has no end; it is said (once a minute), not kept silent
+                self._no_book_said[sym] = now
+                log.warning("%s exit held: the hedge venue's %s book is one-sided (no mid), so the hedge could not "
+                            "follow; it goes once that book is whole", sym, sym)
             return
         why = ("exit: console exit or loss halt" if self.exit_all else "exit: market switched off"
                if sym in self.disabled else self.why.get(sym) or "carry")
@@ -3361,7 +3468,8 @@ class PairController:
         if self.flattening and not reduce:
             return                                       # while flattening, never re-open a leg being closed
         take = self._should_take(sym, net, now)
-        if not take and mk is None and now < self.hedge_fail.get(sym, (0, 0.0))[1]:
+        # (13 Dec audit 6, noted-4: a retry time beyond the 30 s cap is a backward clock step, not a back-off: over)
+        if not take and mk is None and now < self.hedge_fail.get(sym, (0, 0.0))[1] <= now + 30.0:
             return              # the venue refused the last maker hedge: back off; an escalation never waits (audit 6)
         if mk is not None:
             # a resting maker hedge: keep it while it matches; otherwise cancel (re-placed next tick)
@@ -3452,6 +3560,8 @@ class PairController:
             self.naked_since[sym] = None
             self.naked_ref[sym] = None
             self.hedge_refused.pop(sym, None)
+            self._leg_cancelled.discard(sym)
+            self._leg_uncounted.discard(sym)
             return
         if self.naked_since[sym] is None:
             self.naked_since[sym] = now
@@ -3483,7 +3593,22 @@ class PairController:
         # naked too long or too far, or not hedgeable at all: cut the excess where it sits (reduce-only IOC), then
         # cool down
         first = now >= self.cooldown_until
-        if first:
+        # 13 Dec audit 6, rev2-1: the leg that holds the excess may not be able to take the cut at all (its book has
+        # no mid, its venue is down: a hedge left naked on a one-sided book). Nothing is sent then, so nothing is
+        # counted or journalled as a forced flatten; the count waits for the first pass that can send the cut
+        cut = (self.tx if sgn(self.tx.exchange.pos_units(sym)) == sgn(net_units) and self.venue_up(self.tx) else
+               self.hl if sgn(self.hl.exchange.pos_units(sym)) == sgn(net_units) and self.venue_up(self.hl) else None)
+        if cut is None or not cut.book(sym).mid:
+            if first:
+                self._leg_uncounted.add(sym)
+            if now - self._leg_stuck_said.get(sym, -1e18) >= 60.0:
+                self._leg_stuck_said[sym] = now
+                log.error("LEGGING: %s naked %+.6f units ($%.0f) for %.1f s, %.1f bps adverse: the leg that holds it "
+                          "cannot trade (%s), entries stay blocked until it can be cut", sym, net_units,
+                          abs(net_units) * mid, age, adverse,
+                          "venue down" if cut is None else f"{cut.name} book has no mid")
+        elif first or sym in self._leg_uncounted:
+            self._leg_uncounted.discard(sym)
             why = (f"the hedge leg cannot take it ({refused[0]})" if refused is not None and age < lg["max_s"]
                    and adverse < lg["max_gap_bps"] else "naked too long" if age >= lg["max_s"] else "the price ran")
             self.ledger.forced_flattens += 1
@@ -3491,10 +3616,18 @@ class PairController:
                       sym, net_units, abs(net_units) * mid, age, adverse, why)
             self.journal.write("leg_flatten", sym=sym, net_units=net_units, age_s=round(age, 2),
                                adverse_bps=round(adverse, 2), why=why)
-        self.cooldown_until = now + lg["cooldown_s"]
+        self.cooldown_until = now + lg["cooldown_s"]    # every pass: entries stay blocked while the leg is naked
         if first:
             self.save_state()                        # a restart inside the cooldown must not re-enter (N14)
-        await self._cancel_work("legging")
+        # rev2-1: once per naked episode. Cancelled on every pass, another market's exit (not held by the cooldown)
+        # was placed and cancelled twice a second while a naked hedge could not be cut. New entries stay held by
+        # "legging-cooldown" and this market's new orders by "naked-leg". Done once the cancels went out (a cancel
+        # the request budget deferred is tried again on the next pass)
+        if sym not in self._leg_cancelled:
+            await self._cancel_work("legging")
+            left = [self.tx.exchange.order(c) for c in self.work.values() if c is not None]
+            if all(o is None or o.status == "cancelling" for o in left):
+                self._leg_cancelled.add(sym)
         mk = self.maker_hedge(sym)
         if mk is not None:                           # a resting hedge could still fill: cancel it, act next tick
             if mk.status != "cancelling":
@@ -3592,6 +3725,10 @@ class PairController:
                     worst = (ld / t, leg, s, ld, t)
         dv = self.delever
         if dv is not None:
+            if dv["t"] > now:
+                # 13 Dec audit 6, noted-2: a backward clock step past its start held the maker wait and the stall
+                # rule for the step: re-dated to now
+                dv["t"] = now
             done = all(self._trim_left_usd(s) < self._trim_min_usd(s) for s in self.markets) and \
                 all(self.naked_usd(s) <= self.tol(s) for s in self.markets)
             if not done and now - dv["t"] > 4 * dl["maker_wait_s"]:
@@ -3638,13 +3775,14 @@ class PairController:
         if worst is None or worst[0] >= 1.0:
             self._delever_last_ratio = 1e9               # recovered: the next breach is judged afresh
             return
-        if now - self._delever_at < dl["recheck_s"] and (
+        # (13 Dec audit 6, noted-2: due(), so a backward clock step does not hold off a new breach for the step)
+        if not due(now, self._delever_at, dl["recheck_s"]) and (
                 worst[0] >= dl["urgent_frac"] or worst[0] >= self._delever_last_ratio - 1e-9):
             return     # let the venue re-price margin; urgent only on a reading that got worse since (audit 6)
         # (floored: a position of exactly one minimum order, left by a float sum, must not read as under it)
         if not any(self.tx.specs[s].floor_sz(abs(self.tx.exchange.pos_units(s))) * (self.tx.mid(s) or 0.0)
                    >= self._trim_min_usd(s) for s in self.markets):
-            if now - self._delever_at >= 600:            # nothing big enough to trade: say so every 10 min
+            if due(now, self._delever_at, 600):          # nothing big enough to trade: say so every 10 min
                 self._delever_at = now
                 log.error("DELEVERAGE: %s %s %.2f%% to liquidation < T %.2f%% but every position is under a "
                           "minimum order: nothing to trim", worst[1].name, worst[2], worst[3], worst[4])
@@ -4046,6 +4184,11 @@ class PairController:
         for at, name, usd in self._paper_transit:
             parts.append(f"PAPER ${usd:.0f} on its way to {self.leg_label(self.tx if name == TX else self.hl)}, "
                          f"{max(at - self.clock(), 0.0) / 60:.0f} min left")
+        # 13 Dec audit 6, rev2-4: a held market's one-sided hedge book holds its exits ("hedge-no-book") with no end;
+        # before c9979b1 it read "down:hedge" here. Before the halt part, which stays last
+        for s in self.markets:
+            if (self.tx.exchange.pos_units(s) or self.hl.exchange.pos_units(s)) and self.hl.book(s).mid is None:
+                parts.append(f"{s} hedge book one-sided: exits wait")
         # 13 Dec audit 5, cstate-2: a leg's rate halt (kept across a restart until `resume`) is not the pair's halt:
         # said after "halt no", so a pair that opens nothing on that leg does not read healthy (display only)
         rate = "".join(f"; {l.name} RATE HALT ({l.risk.rate_halt}, `resume` clears it)" for l in (self.tx, self.hl)

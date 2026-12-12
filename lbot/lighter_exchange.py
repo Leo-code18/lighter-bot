@@ -712,13 +712,21 @@ class LighterExchange(Exchange):
                     continue
                 sign = int(p.get("sign", 1) or 1)
                 final[sym] = _f(p.get("position")) * (1 if sign >= 0 else -1)
-                lp = _f(p.get("liquidation_price"))
-                if lp > 0:
-                    self.liq_price[sym] = lp
+                # 13 Dec audit 6, live2-1: 0 means the venue sees no liquidation price (a closed or small position):
+                # drop the stored one as the REST read does, or a closed short's price is read against the new long.
+                # A message without the field says nothing about it: keep what is stored
+                if "liquidation_price" in p:
+                    lp = _f(p.get("liquidation_price"))
+                    if lp > 0:
+                        self.liq_price[sym] = lp
+                    else:
+                        self.liq_price.pop(sym, None)
             first = t == "subscribed/account_all"
             # a (re)subscribe snapshot is history, EXCEPT trades newer than the last fill we
-            # processed: those happened while the socket was down and must still count
-            trades = [(t_, first and int(t_.get("timestamp", 0) or 0) <= self._last_fill_ms)
+            # processed: those happened while the socket was down and must still count. 13 Dec audit 6, live2-2: a trade
+            # AT that time (our second trade in the same block, its message lost in the drop) is new too; one we did
+            # process is in _seen_trades, so it is not counted twice
+            trades = [(t_, first and int(t_.get("timestamp", 0) or 0) < self._last_fill_ms)
                       for tr in (msg.get("trades") or {}).values() for t_ in (tr if isinstance(tr, list) else [tr])]
             # 13 Dec audit, live-4: the message's position is the one after ALL its trades. Start from the position
             # before them and advance it trade by trade, so each fill's callback sees the position after that fill

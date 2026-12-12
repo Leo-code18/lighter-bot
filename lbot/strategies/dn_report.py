@@ -8,6 +8,7 @@ import json
 import statistics
 import time
 from collections import defaultdict
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
@@ -165,6 +166,57 @@ def _sum_ledgers(weeks: list[dict]) -> dict:
     return out
 
 
+def _hedge_steps(run: list[dict]) -> dict:
+    """13 Dec audit 6, report-1: the hedge venue's size step per market, as the run's `hedge` records show it (the
+    journal does not carry the step). _hedge floors every hedge order to that step, so each `sz` is a whole number of
+    steps: the finest decimal place any of them uses is the step, or a coarser bound while every size happens to be
+    round. Never coarser than one unit; a market with no `hedge` record has none (no residue rule)."""
+    dec: dict = {}
+    for r in run:
+        if r.get("kind") != "hedge":
+            continue
+        try:
+            d = Decimal(repr(float(r.get("sz")))).normalize()
+        except (TypeError, ValueError, InvalidOperation):
+            continue
+        if d.is_finite() and d > 0:
+            dec[r.get("sym")] = max(dec.get(r.get("sym"), 0), -d.as_tuple().exponent)
+    return {s: 10.0 ** -n for s, n in dec.items()}
+
+
+def _resume_sync(q: dict, rest: dict, units) -> None:
+    """13 Dec audit 6, report-3: a `resume` record holds the units the restart restored per leg and market. Paper
+    saves within 2 s of a fill and the journal line is written at once, so a crash in between brings the run back
+    without fills the journal keeps; their lots would wait in the queue until an unrelated hedge fill, hours later.
+    Per market, the newest primary lots are cut until the queue plus the net it no longer holds (`rest`: lots dropped
+    at `hedged` records, the dust a hedge was never sent for) equals the restored net. Never a lot added or turned:
+    a naked fill the restart kept still waits through the downtime. Then `rest` is set from the restored net, so a
+    rolled-back hedge fill does not skew the next restart's check. A record without units changes nothing."""
+    if not isinstance(units, dict):
+        return
+    legs = [v for v in units.values() if isinstance(v, dict)]
+    for sym in {s for v in legs for s in v}:
+        vals = [v.get(sym) for v in legs]
+        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in vals):
+            continue                                      # a leg without this market: the net is not known
+        net = float(sum(vals))
+        lots = q.get(sym, [])
+        held = sum(lot[1] for lot in lots)
+        if abs(held) > 1e-12:
+            sg = 1.0 if held > 0 else -1.0
+            cut = abs(held) - min(abs(held), max(0.0, (net - rest.get(sym, 0.0)) * sg))
+            for lot in reversed(lots):                    # the newest first: what the restart lost came last
+                if cut <= 1e-9:
+                    break
+                if lot[2]:
+                    c = min(cut, abs(lot[1]))
+                    lot[1] -= sg * c
+                    cut -= c
+            lots[:] = [lot for lot in lots if abs(lot[1]) > 1e-12]
+            held = sum(lot[1] for lot in lots)
+        rest[sym] = net - held
+
+
 def _hedge_delays(run: list[dict]) -> list[float]:
     """13 Dec audit, jrnl-2: how long each TxFlow fill of one run waited for the hedge that covered it. Pairing each
     fill with the first later hedge fill paired a whole burst with the hedge of its first fills, while the later ones
@@ -173,13 +225,28 @@ def _hedge_delays(run: list[dict]) -> list[float]:
     records each primary lot's wait once the lot is fully covered; a primary fill against its own lots, a legging
     cut, records none), and what is left over opens lots on its own side. A `hedged` record (the net back within
     legging.tolerance_usd) ends the episode: a partly covered lot (the venues' size steps differ) waited until the
-    last hedge fill that covered part of it, and an untouched one is dust that no hedge was ever sent for."""
+    last hedge fill that covered part of it, and an untouched one is dust that no hedge was ever sent for.
+
+    13 Dec audit 6, report-1: a primary lot that a hedge fill leaves with less than one hedge size step (_hedge_steps)
+    was hedged at that fill: the hedge was floored to the step, so no hedge is ever sent for that residue. Its wait is
+    booked there and the lot stops counting, but its residue stays in the queue (it is still in the net, and the next
+    hedge fill takes it first). Booked at the `hedged` record instead, the wait of a burst's first fill ran to the
+    burst's last hedge fill (12 Dec NVDA turn: 0.47 s reported as 1.76 s). A sliced hedge's remainder is a whole
+    slice, more than one step, so it still waits for its own slice. report-3: a `resume` record drops the lots of
+    fills the restart rolled back (_resume_sync)."""
     out: list[float] = []
-    q: dict[str, list[list]] = defaultdict(list)          # sym -> lots [t, size left, primary?, last covered at]
+    q: dict[str, list[list]] = defaultdict(list)    # sym -> lots [t, size left, primary not yet booked?, last covered]
+    rest: dict[str, float] = {}                     # sym -> the net the queue no longer holds (report-3)
+    step = _hedge_steps(run)
     for r in run:
         k, sym = r.get("kind"), r.get("sym")
         if k == "hedged":
-            out += [lot[3] - lot[0] for lot in q.pop(sym, []) if lot[2] and lot[3] is not None]
+            lots = q.pop(sym, [])
+            rest[sym] = rest.get(sym, 0.0) + sum(lot[1] for lot in lots)
+            out += [lot[3] - lot[0] for lot in lots if lot[2] and lot[3] is not None]
+            continue
+        if k == "resume":
+            _resume_sync(q, rest, r.get("units"))
             continue
         if k != "fill" or r.get("leg") not in ("txflow", "hedge"):
             continue
@@ -200,6 +267,9 @@ def _hedge_delays(run: list[dict]) -> list[float]:
                 lots.pop(0)
                 if lot[2] and not prim:
                     out.append(t - lot[0])
+            elif lot[2] and not prim and abs(lot[1]) < step.get(sym, 0.0) * (1 - 1e-6):
+                lot[2] = False                            # report-1: hedged but for a residue under one step
+                out.append(t - lot[0])
         if abs(f) > 1e-12:
             lots.append([t, f, prim, None])
     return out
@@ -239,11 +309,22 @@ def analyse(recs: list[dict], all_runs: bool = False, run: int = -1) -> dict:
     last = max(ledgers, key=lambda r: (r.get("epoch") or 0, r.get("t") or 0)) if ledgers else {}
     weeks = [w for run in runs for w in _week_ledgers(run)]
     ledger_runs = sum(1 for run in runs if any(r.get("kind") in ("ledger", "epoch") for r in run))
-    # hours: each run's own span, added up (the gaps between runs are not run time). review E: in the whole-folder
-    # view, or for the unmarked block, each process's own span, so the downtime between its old runs does not count.
+    # hours: each run's own span, added up (the gaps between runs are not run time). review E: for the unmarked block,
+    # each process's own span, so the downtime between its old runs does not count. 13 Dec audit 6, report-2: a
+    # marked run's `hours` is its running time, in both views: its span less the downtime its resumed `start` records
+    # journalled (down_s, none counts 0; never more than the gap before that start). --all took each process's first
+    # to last record, which dropped up to 5 minutes before each stop. `span_h` keeps the span, downtime included.
     span_unmarked = unmarked and (all_runs or sel == 0)
-    hours = sum((seg[-1]["t"] - seg[0]["t"]) / 3600 for run in runs
-                for seg in (_processes(run) if span_unmarked or all_runs else [run]))
+    hours = span_h = 0.0
+    for run in runs:
+        if not _fresh(run[0]):
+            h = sum((seg[-1]["t"] - seg[0]["t"]) / 3600 for seg in _processes(run))
+            hours, span_h = hours + h, span_h + h
+            continue
+        down = sum(max(0.0, min(float(r.get("down_s") or 0), r["t"] - run[i - 1]["t"]))
+                   for i, r in enumerate(run) if i and r.get("kind") == "start" and r.get("resumed") is True)
+        span = run[-1]["t"] - run[0]["t"]
+        hours, span_h = hours + max(0.0, span - down) / 3600, span_h + span / 3600
     # 12 Dec audit, funding-1: a restart inside the 2 s before a state save books and journals a settled hour a
     # second time (the ledger rolls back with the state, the journal does not). Each leg books each hour at most
     # once, so records that carry an `hour` count once per (leg, sym, hour), the last one kept, as boost_hours does
@@ -266,7 +347,7 @@ def analyse(recs: list[dict], all_runs: bool = False, run: int = -1) -> dict:
         "restarts": sum(1 for r in by["start"] if r.get("resumed") is True),
         "ledger": _sum_ledgers(weeks), "ledger_weeks": weeks, "ledger_runs": ledger_runs,
         "boost": boost_hours(by["gap"]), "turns": sum(1 for r in by["boost"] if r.get("why") == "gap"),
-        "hours": hours,
+        "hours": hours, "span_h": span_h,
         "tx_fills": len(tx), "hl_fills": len(hl),
         "tx_volume": sum(f["px"] * f["sz"] for f in tx), "hl_volume": sum(f["px"] * f["sz"] for f in hl),
         "tx_fees": sum(f["fee"] for f in tx), "hl_fees": sum(f["fee"] for f in hl),
@@ -312,19 +393,23 @@ def report_cli(folder: str, all_runs: bool = False, run: int = -1) -> int:
     # covered runs' weekly ledgers added up (clock-4: never a stale week's record shown as current).
     L = a["ledger"]
     last = a["run_index"] == a["runs_total"] - 1
+    # 13 Dec audit 6, report-2: the hours running (the downtime the restarts journalled left out) next to the span
     if all_runs:
         marked = a["runs_total"] - (1 if a["unmarked"] else 0)
         print(f"## Pair runs {p}: every run in the folder, added up ({marked} with a fresh-start record"
               + (", plus earlier records with no run marker" if a["unmarked"] else "")
-              + f"; {a['hours']:.1f} h, each process's own span, the downtime between them left out)\n")
+              + f"; {a['hours']:.1f} h running: each run's span less the downtime its restarts journalled"
+              + (", and each process's own span for the records with no run marker" if a["unmarked"] else "")
+              + f"; {a['span_h']:.1f} h with that downtime)\n")
     elif a["run_start"]:
         # older journals carry no run marker, so the number of earlier runs is not known: say only that they exist
         more = ""
         if a["runs_total"] > 1:
             more = ("; the folder holds earlier runs too, --all adds them up" if last
                     else f"; run {a['run_index']} of the {a['runs_total']} in the folder, not the newest")
-        print(f"## Pair run {p}: the run that started fresh {_utc(a['run_start'])} ({a['hours']:.1f} h, "
-              f"{a['restarts']} resumed restart(s)" + more + ")\n")
+        print(f"## Pair run {p}: the run that started fresh {_utc(a['run_start'])} ({a['span_h']:.1f} h from its "
+              f"start to its last record, {a['hours']:.1f} h of them running: the downtime of its {a['restarts']} "
+              f"resumed restart(s) left out" + more + ")\n")
     elif a["runs_total"] > 1:
         print(f"## Pair run {p}: the records before the first fresh-start record ({a['hours']:.1f} h, each process's "
               f"own span; they carry no run marker, so the runs among them count as one)\n")
