@@ -330,7 +330,7 @@ week's numbers come from one model. This item goes with rec-1 to rec-5 of sectio
 kept as expected-fail. Unlike those, it errs in the paper's favour, by cents at most on this week's 6 to 42 hedges
 per run.
 
-## 9. State (written 06:25; the end of the night is in section 10 if it was reached)
+## 9. State at 06:25, notes for the week report, still open
 
 - On the three paper bots since 05:04: `4ac595b` (all of sections 2, 3 and 7). All three resumed; positions equal
   and opposite; no halt. Pushed to `origin/lighter-two-account-pair`.
@@ -365,3 +365,46 @@ per run.
 - The supervisors still run the code of 11 Dec; changes to them (`--fresh`, back-off) take effect at their next start.
 - The worktrees of the audits stay until the owner says otherwise (tonight's: `aud5`, `aud6`, `mut6`, `aud7`,
   `fix-l`, `fix-c`, `fix-d`, `fix-e2`).
+
+## 10. The fixes for the sixth round and the end of the night (05:53-07:10)
+
+Worktree `fix-e2` (branch `fix-e2-dec13`): the controller lane (two engineers in sequence), the live adapter and the
+report beside it, an independent reviewer, a repair pass (workflow `wf_b134ce6a-872`). Commit `71c1a77`. Suite on
+the merged branch: 1,457 passed, 13 skipped, 14 xfailed.
+
+| Id | What the code does now |
+|---|---|
+| rev2-1 | The legging guard cancels the working orders once per naked episode of a market (again if a cancel was deferred). A pass whose cut cannot be sent (the leg's book has no mid, its venue is down) counts no forced flatten; it logs once a minute |
+| rev2-2 | After the 60-minute bound the primary is trimmed only when the primary account is under T; otherwise the market waits on and the log says why. With `outage.flatten_after_min: 0` the log says that no bound is set |
+| rev2-3 | A turn inside the min hold caps the plan at what is held: the rest of the entry is not placed. A fully held position: as before |
+| rev2-4 | The status line names a held market whose hedge book is one-sided ("exits wait"), before the halt part, which stays last; a warning once a minute while an exit is held |
+| rev2-5 | `basis_exit_on_revert` needs a warm average |
+| noted-1..4 | A stamp found in the future (the clock stepped back) is re-dated to now, or the timer uses `due()`: the loss confirm wait, the deleverage re-check and its maker wait, the planner's cadence, the one-sided wait, two back-offs |
+| noted-5 | A same-day loss halt sets its own flatten flag, saved, cleared by `resume` only: the taker flatten goes on across 00:00 UTC, and (the reviewer's point) across a restart after it |
+| noted-6 | Hold-only that starts in the middle of a turn keeps the old side at what is still held, never more; a turn whose exit is complete stays flat |
+| noted-7 | No entry while a market held on either leg has no mid there (`held-no-mark`, a hard blocker). Exits, hedges, trims and flattens do not read it |
+| report-1, report-3 | The hedge-delay table: a hedge rounded down to its size step covers its lot; a fill rolled back by a restart leaves the queue |
+| report-2 | The report's header gives the running time (span minus the time down) next to the span |
+| live2-1, live2-2 | Live adapter: a liquidation price reported as 0 is dropped; a never-seen fill with the last fill's timestamp is kept |
+
+Kept as expected-fail tests, on purpose: noted-8 (paper fill model, after 18 Dec) and live2-3 (needs the venue's
+snapshot format). The reviewer's verdict was "ship" with two low points (the noted-5 restart and a time stamp in
+noted-6 read after the tick's own), both repaired with its tests.
+
+**On the bots at 07:03.** Dry run on copies of the three state files: no event, no turn, no position moved, reload
+identical, and no `basis-cold` after the restart (the saved basis average of section 7 at work). Main folder
+fast-forwarded to `71c1a77` at 07:03:22, the three bot processes stopped at 07:03:22-23, supervisors restarted
+them: BTC "CONTINUES after 94 s down" (-0.0143 / +0.0143), SOL+XRP 40 s (-5.856 / +5.856, -435 / +435), GOOGL+NVDA
+44 s (+1.2314 / -1.2314, +2.655 / -2.655); no error; every status line ends "halt no". Pushed (`9847f92..71c1a77`).
+
+**The night in numbers.** Three audit rounds (fourth to sixth of this project), 34 agents for the audits and 14 for
+the fixes, each finding a failing test first, each fix read by an independent reviewer and by the lead. About 70
+findings; none loses money on the running paper pairs; the mediums were one gap opened by the night's own first
+fix (found and closed in the next round) and faults of the live adapter, which no bot runs. Tests: 1,204 at the
+start of the night, 1,457 now. Three restarts of the three paper runs (03:19, 05:04, 07:03), each continued with
+equal and opposite positions.
+
+**State at the end (07:10).** `overnight-fixes` = `D:\lighter-bot` (`lighter-two-account-pair`) = origin. The three
+paper bots run `71c1a77`; their supervisors run the code of 11 Dec. Runs end 18 Dec 06:38 local. Usage: about 90%
+of the 5-hour window that resets at 07:50, about 50% of the week. The "Still open" list of section 9 stands, with
+one line less: the hedge-delay table is fixed.
