@@ -225,6 +225,31 @@ class BasisEMA:
         v = self.var.get(sym)
         return None if v is None else math.sqrt(max(v, 0.0))
 
+    def dump(self) -> dict:
+        """13 Dec audit 5, sim-2: per market what the average needs, for the state file (a restart started it again
+        from the first price it saw, held every entry warm_s as basis-cold, then centred the band on that price)."""
+        return {s: {"ema": self.ema[s], "var": self.var.get(s, 0.0), "last": self.last.get(s, self.ema[s]),
+                    "t": self._t[s], "since": self._since[s]} for s in self.ema if s in self._t and s in self._since}
+
+    def restore(self, d: dict) -> None:
+        """Put dump() back for a market whose last observation is at most warm_s old at this clock; an older one (a
+        long stop: the average would be stale, and a restart used to clear a basis-off stuck after a jump) or one
+        from the future starts cold, as before. The warm-up resumes where the writer's last observation left it,
+        so the restored average is never warmer than the process that wrote it. observe()'s dt-based weight takes
+        in the gap. A value that cannot be read costs that market only."""
+        now = self.clock()
+        for s, v in d.items():
+            try:
+                ema, var, last, t, since = (float(v[k]) for k in ("ema", "var", "last", "t", "since"))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not all(math.isfinite(x) for x in (ema, var, last, t, since)) or var < 0 or since > t:
+                continue
+            if not 0.0 <= now - t <= self.warm_s or s in self.ema:
+                continue
+            self.ema[s], self.var[s], self.last[s], self._t[s] = ema, var, last, t
+            self._since[s] = now - (t - since)
+
 
 class MoveTracker:
     """Realised 1 h move per market: (high - low) of the mid over the last 60 minutes, in % of the mid. Kept as
@@ -403,9 +428,11 @@ class Planner:
         return cur.dir, "hold"
 
     def _decide_boost(self, sym: str, cur: MarketPlan, fb: FundingBook, now: float,
-                      below_since: float | None, shortfall: float, hold_only: bool = False) -> tuple[int, str]:
+                      below_since: float | None, shortfall: float, hold_only: bool = False,
+                      flat: bool = False) -> tuple[int, str]:
         """The fixed-direction rule: enter the given direction when its carry is affordable, hold it, and leave
-        only when the given direction changed or holding has cost more than leaving for carry.flip_confirm_h."""
+        only when the given direction changed or holding has cost more than leaving for carry.flip_confirm_h.
+        flat: nothing is held on the primary behind the plan and no order of ours works there (see _plan)."""
         want = self.boost.get(sym, 0)
         c = fb.carry(sym)
         if cur.dir == 0:
@@ -427,13 +454,17 @@ class Planner:
                 d, why = self._boost_level(sym, cur, fb, now, below_since, shortfall)
                 return d, "turn-waits-hold-only" if why == "hold" else why
             past_hold = now - cur.changed_at >= self.turn["min_hold_h"] * 3600
-            return (0, "exit") if past_hold else (cur.dir, "exit-min-hold")
+            # 13 Dec audit 5, gap-2: the min hold keeps a HELD position from churning. With nothing behind the plan (a
+            # flatten or console exit kept it for `resume`) it re-opened the direction the rule had left, from flat,
+            # for a round trip at the end of the hold: the turn is left at once (its way back in as any turn's)
+            return (0, "exit") if past_hold or flat else (cur.dir, "exit-min-hold")
         return self._boost_level(sym, cur, fb, now, below_since, shortfall)
 
     def decide(self, sym: str, cur: MarketPlan, fb: FundingBook, now: float,
-               below_since: float | None = None, shortfall: float = 0.0, hold_only: bool = False) -> tuple[int, str]:
+               below_since: float | None = None, shortfall: float = 0.0, hold_only: bool = False,
+               flat: bool = False) -> tuple[int, str]:
         if self.boost_on:
-            return self._decide_boost(sym, cur, fb, now, below_since, shortfall, hold_only)
+            return self._decide_boost(sym, cur, fb, now, below_since, shortfall, hold_only, flat)
         c = fb.carry(sym)
         if c is None:
             return cur.dir, "no-carry"
@@ -500,16 +531,17 @@ class Planner:
              hold_only: bool = False, cap_usd: dict[str, float] | None = None,
              below_since: dict[str, float | None] | None = None,
              shortfall: dict[str, float] | None = None,
-             trimmed_at: dict[str, float] | None = None) -> tuple[dict[str, MarketPlan], list[str], bool]:
+             trimmed_at: dict[str, float] | None = None,
+             flat: dict[str, bool] | None = None) -> tuple[dict[str, MarketPlan], list[str], bool]:
         """Returns (new plans, reasons, rebalanced). Hold-only (budget or taker cap hit): exits only. cap_usd: most
         notional one market may get (the hedge book's depth cap). trimmed_at: each market's last deleverage trim;
-        no resize up within min_hold_h of it."""
+        no resize up within min_hold_h of it. flat: the markets with nothing held behind their plan (gap-2)."""
         cap_usd = cap_usd or {}
         reasons: list[str] = []
         dirs, why = {}, {}
         for s in self.markets:
             dirs[s], why[s] = self.decide(s, plans[s], fb, now, (below_since or {}).get(s), (shortfall or {}).get(s, 0.0),
-                                          hold_only=hold_only)
+                                          hold_only=hold_only, flat=bool((flat or {}).get(s)))
             if hold_only and why[s] == "enter":
                 dirs[s], why[s] = 0, "hold-only"
         w = self.weights(dirs, fb, cost_adj)
@@ -835,6 +867,8 @@ class PairController:
         self._delever_last_ratio = 1e9                   # worst distance / T when the last trim finished
         self.trimmed_at: dict[str, float] = {}           # risk-6: sym -> last deleverage trim of its plan
         self._down_trim_said = 0.0
+        self._one_sided_trim_said: dict[str, float] = {}   # 13 Dec audit 5, csafe-3: sym -> last 'one-sided' log
+        self._one_sided_since: dict[str, float] = {}       # csafe-3 review: sym -> its urgent trim waits since
         self._calendar_said = 0.0
         self._journal_said: float | None = None          # disk-1: when 'journal cannot write' was last logged
         self.planner = Planner(cfg)
@@ -919,6 +953,7 @@ class PairController:
         self.resumed: dict | None = None                 # what _load_state put back, for the start record
         self._paper_dirty = False                        # an account changed since the last save
         self._paper_saved = 0.0
+        self._save_fail_said = -1e18                     # cstate-1: last 'could not persist' log (once a minute)
         self._frozen_until = -1e18                       # heartbeats: grace after the whole process stood still
         self.load_error = False                          # the state file was there and could not be loaded
         self.errors = 0
@@ -956,7 +991,20 @@ class PairController:
                     self.plans[s] = MarketPlan(int(p["dir"]), float(p["usd"]), float(p["units"]), float(p["changed_at"]))
             # 13 Dec audit, risk-6: the last trim of each plan (a file written before this has none: nothing held back)
             ta = d.get("trimmed_at")
-            self.trimmed_at = {k: float(v) for k, v in ta.items() if k in self.plans} if isinstance(ta, dict) else {}
+            self.trimmed_at = {}
+            # 13 Dec audit 5, cstate-3: read per entry. A null or non-finite one (a hand-edited file, a later writer)
+            # costs that entry only: read whole, it made the file unreadable and a paper.resume run started over
+            for k, v in (ta.items() if isinstance(ta, dict) else ()):
+                if k not in self.plans:
+                    continue
+                try:
+                    t = float(v)
+                except (TypeError, ValueError):
+                    t = math.nan
+                if math.isfinite(t):
+                    self.trimmed_at[k] = t
+                else:
+                    log.warning("the saved last trim of %s is unreadable (%r): dropped", k, v)
             # 12 Dec audit, gaprule-2: the exits made by a turn of the hourly rule, so the way back in after a restart
             # still skips reentry_cooldown_h. A file written before this has no "turned": nothing to restore. It is
             # compared exactly with the plan's changed_at, also saved (JSON keeps a float exactly)
@@ -974,10 +1022,20 @@ class PairController:
             try:
                 if isinstance(d.get("moves"), dict):
                     self.moves.restore({s: v for s, v in d["moves"].items() if s in self.plans})
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):  # cstate-3: int() of an Infinity minute raises OverflowError
                 self.moves.bars.clear()
                 self.moves.first.clear()
                 log.warning("the saved 1 h moves are unreadable: T warms up again from now")
+            # 13 Dec audit 5, sim-2: the basis average, only when its last observation is at most entry.basis_warm_s
+            # old (BasisEMA.restore). A file written before this has none: cold, as before. Anything unreadable costs
+            # the average only (cold start), never the state file
+            try:
+                if isinstance(d.get("basis"), dict):
+                    self.basis.restore({s: v for s, v in d["basis"].items() if s in self.plans})
+            except Exception:  # noqa: BLE001 - a bad average costs the average only
+                for x in (self.basis.ema, self.basis.var, self.basis.last, self.basis._t, self.basis._since):
+                    x.clear()
+                log.warning("the saved basis average is unreadable: it warms up again from now")
             self._act_last = {k: (str(v[0]), float(v[1])) for k, v in (d.get("act_last") or {}).items()}
             # the level exit's clock and shortfall survive a restart, which used to postpone the exit (audit 9, N6).
             # Kept at any age: after a long downtime the carry EMA is re-seeded from settled history (seed_h), so if
@@ -1018,9 +1076,14 @@ class PairController:
             for leg in (self.tx, self.hl):
                 if isinstance(rh, dict) and rh.get(leg.name):
                     leg.risk.rate_halt = str(rh[leg.name])
+                    # 13 Dec audit 5, cstate-2: the process that took it said HALT once; a restarted one said nothing,
+                    # and status read "halt no" while that leg opens nothing
+                    log.warning("%s leg is still rate-halted from before the restart (%s): no entries on it until "
+                                "`resume` clears it", leg.name, leg.risk.rate_halt)
             log.info("dn state restored from %s: %s paused=%s", self.state_path,
                      {s: p.__dict__ for s, p in self.plans.items()}, self.pair_risk.paused)
-        except (OSError, ValueError, KeyError, TypeError, IndexError):
+        # (13 Dec audit 5, cstate-3: OverflowError too, an int() of a saved Infinity: uncaught, the bot could not start)
+        except (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError):
             log.exception("dn state file unreadable: starting from the venues' positions, PAUSED")
             self.pair_risk.paused = "dn state file unreadable: check positions, then `resume`"
             self.load_error = True                       # paper.resume: dn_app starts a fresh run instead
@@ -1122,7 +1185,7 @@ class PairController:
                      for s, e in v["m"].items() if s in self.plans}
                 if m:
                     pending[int(k)] = {"at": self.clock(), "m": m}      # the wait for its record starts again
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):     # (cstate-3: an Infinity hour)
             log.warning("the saved funding hours are unreadable: funding is booked from this hour on")
             return
         self._funding_hour, self._fund_pending = hour, pending
@@ -1136,7 +1199,7 @@ class PairController:
             hours = {s: int(h) for s, h in (bs.get("hour") or {}).items() if s in dirs}
             leads = {s: int(v) for s, v in (bs.get("lead") or {}).items() if s in hours}
             manual = {str(s) for s in (bs.get("manual") or []) if s in dirs}
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):                # (cstate-3: an Infinity hour)
             return
         for s, v in dirs.items():
             if v in (1, -1, 0) and (s in hours or s in manual):   # a direction with no settled hour behind it
@@ -1197,6 +1260,7 @@ class PairController:
                                    else list(self._loss_restored) if self._loss_restored is not None else None),
                      "loss_carry": list(self._loss_carry) if self._loss_carry is not None else None,
                      "moves": self.moves.dump(),                         # 13 Dec audit, risk-5
+                     "basis": self.basis.dump(),                         # 13 Dec audit 5, sim-2
                      "ledger": self.ledger.as_dict()}
             if self.gap_auto is not None:
                 state["boost"] = {"dirs": dict(self.planner.boost), "hour": self.gap_hour, "lead": self.gap_lead,
@@ -1225,7 +1289,14 @@ class PairController:
             # NULs, and the paper run started over); the 3 tries on a reader's lock are in atomic_write now
             atomic_write(self.state_path, json.dumps(state))
         except OSError:
-            log.exception("could not persist dn state")
+            # 13 Dec audit 5, cstate-1: the flag is cleared before the write, so a write that failed (a reader's lock
+            # through all 3 rename tries, a full disk) was not tried again 2 s later. Set back; _paper_saved stays
+            # stamped, so the retry comes every 2 s (not every tick), and the log says it at most once a minute
+            self._paper_dirty = True
+            now = self.clock()
+            if due(now, self._save_fail_said, 60.0):
+                self._save_fail_said = now
+                log.exception("could not persist dn state")
 
     def sync_plans_to_positions(self) -> None:
         """At start: the venues' positions are the truth. A market held in the opposite direction to the saved
@@ -1603,6 +1674,11 @@ class PairController:
             out.append("hedge-in-flight")
         if self.tx_unsettled(sym):
             out.append("txflow-unsettled")
+        if self.hl.book(sym).mid is None:
+            # 13 Dec audit 5, csafe-2: a one-sided hedge book no longer takes the venue down ("hedge-down" above), but
+            # the hedge of an exit's fill needs both sides. Hard, so a resting exit is cancelled as under "hedge-down".
+            # Not book_problems: a quiet weekend stock book reads stale and would hold every exit with no end
+            out.append("hedge-no-book")
         sp = self.hl.book(sym).spread_bps
         if sp is not None and sp > self.d["hedge"]["max_spread_bps"]:
             out.append("hedge-spread")
@@ -2263,6 +2339,10 @@ class PairController:
     async def _trade(self, now: float) -> None:
         pr = self.pair_risk
         halted = pr.halted()
+        for s in list(self._one_sided_since):            # csafe-3 review: a whole hedge book ends that market's wait
+            hb = self.hl.book(s)
+            if hb.best_bid is not None and hb.best_ask is not None:
+                del self._one_sided_since[s]
         self.flattening = (self.urgent_flatten or (pr.paused is not None and pr.flatten) or self.loss_flatten or
                            (bool(pr.loss_halt) and bool(self.cfg["risk"].get("flatten_on_loss_halt", True))))
         if self.flattening:
@@ -2280,8 +2360,31 @@ class PairController:
                 pos, plan = self.tx.exchange.pos_units(s), self.plans[s].units
                 # a plan on the other side (a turn the trim left alone: 12 Dec audit, risk-1) keeps none of the old side
                 u, goal = abs(pos), abs(plan) if sgn(plan) == sgn(pos) else 0.0
-                if u > goal + self.tx.specs[s].step:
-                    await self._unwind(self.tx, s, u - goal)
+                if u <= goal + self.tx.specs[s].step:
+                    continue
+                hb = self.hl.book(s)
+                if hb.best_bid is None or hb.best_ask is None:
+                    # 13 Dec audit 5, csafe-3: since a one-sided book no longer takes its venue down, the wait above
+                    # misses it; the hedge IOC needs both sides (_hedge), so a primary trim here would leave the hedge
+                    # leg naked until the book is whole again. The other markets still trim.
+                    # Review D: but not with no end. Under the old rule the outage guard flattened this leg after
+                    # outage.flatten_after_min; the venue now stays up, so after that long the trim goes out anyway
+                    # (the primary near liquidation is the bigger risk; the hedge follows once its book is whole)
+                    lim = self.d["outage"]["flatten_after_min"] * 60.0
+                    waited = now - self._one_sided_since.setdefault(s, now)
+                    said = now - self._one_sided_trim_said.get(s, -math.inf) >= 60
+                    if said:
+                        self._one_sided_trim_said[s] = now
+                    if lim <= 0 or waited < lim:
+                        if said:
+                            log.critical("DELEVERAGE needs a taker trim of %s but the hedge venue's %s book is "
+                                         "one-sided: that market waits (%.0f of %.0f min; the other markets trim)",
+                                         s, s, waited / 60, lim / 60)
+                        continue
+                    if said:
+                        log.critical("DELEVERAGE: the hedge venue's %s book has been one-sided for %.0f min: trimming "
+                                     "the primary anyway; the hedge follows once that book is whole", s, waited / 60)
+                await self._unwind(self.tx, s, u - goal)
         elif halted is not None:
             await self._cancel_work(f"halted: {halted[0]}")
             await self._trim_off_grid()
@@ -2814,12 +2917,23 @@ class PairController:
             else:
                 self._below_since[s] = None
                 self._shortfall.pop(s, None)
+        # 13 Dec audit 5, gap-2: the markets with nothing behind their plan on the primary (under the venue's minimum,
+        # the dust test of sync_plans_to_positions) and no order of ours working or unsettled there: a turn of the
+        # hourly rule leaves such a plan without the min hold (a held position, or a partly filled entry, keeps it)
+        flat = {}
+        for s in self.markets:
+            sp, mid = self.tx.specs[s], self.tx.mid(s) or 0.0
+            size = sp.floor_sz(abs(self.tx.exchange.pos_units(s)))
+            dust = size < sp.min_base * (1.0 - 1e-9) or (mid > 0 and not self.venue_takes(self.tx, s, size, mid))
+            cid = self.work[s]
+            flat[s] = (dust and (cid is None or self.tx.exchange.order(cid) is None)
+                       and not self.tx_unsettled(s))
         new, reasons, rebalanced = self.planner.plan(self.plans, self.fb, self.total_target_usd(), now,
                                                      self.last_rebalance, mids, cost_adj=adj,
                                                      hold_only=bool(self.hold_only), cap_usd=self.depth_caps(),
                                                      below_since=self._below_since,
                                                      shortfall={s: v[0] for s, v in self._shortfall.items()},
-                                                     trimmed_at=self.trimmed_at)
+                                                     trimmed_at=self.trimmed_at, flat=flat)
         changed = any(new[s].changed_at != self.plans[s].changed_at for s in self.markets)
         if self.d["entry"].get("basis_exit_on_revert") and self.d["entry"].get("basis_k") is not None:
             hold = turnover(self.cfg)["min_hold_h"] * 3600
@@ -3564,8 +3678,17 @@ class PairController:
             # (eq - k x maint) / (k x the leg's gross): solved with the gross, not this market's notional alone (the
             # same number with one market held)
             gross = leg.gross(self.markets)
+            # 13 Dec audit 5, csafe-1: the paper venues cap a distance at 100%. A small market on a well-funded leg
+            # reads the cap, which implies a maintenance of nearly the whole equity, and solved against the leg's
+            # gross that over-cut every market. With two or more held, a capped reading is left out while another
+            # market of the leg reads under the cap; when every one reads it, the maintenance comes from the configured
+            # rates (as leg_liq_pct's fallback). One market held: as before (its capped term is >= 1 and cuts nothing)
+            read = {s: leg.exchange.liq_distance_pct(s) for s in self.markets
+                    if leg.exchange.pos_units(s) and leg.mid(s)}
+            read = {s: ld for s, ld in read.items() if ld is not None}
+            several, uncapped = len(read) >= 2, any(ld < 99.9 for ld in read.values())
             for s in self.markets:
-                u, mid, ld = leg.exchange.pos_units(s), leg.mid(s), leg.exchange.liq_distance_pct(s)
+                u, mid, ld = leg.exchange.pos_units(s), leg.mid(s), read.get(s)
                 if not u or not mid or ld is None:
                     continue
                 if eq is None or eq <= 0:
@@ -3573,7 +3696,12 @@ class PairController:
                                  "factor; check the venue", leg.name, eq, s)
                     continue
                 n = abs(u) * mid
-                maint = max(0.0, eq - ld / 100.0 * n)
+                if several and ld >= 99.9:
+                    if uncapped:
+                        continue
+                    maint = sum(abs(leg.exchange.pos_units(k)) * leg.mid(k) * leg.mmr.get(k, 0.012) for k in read)
+                else:
+                    maint = max(0.0, eq - ld / 100.0 * n)
                 tgt = self.threshold_pct(s) * dl["target_headroom"] / 100.0
                 r = min(r, eq / (max(gross, n) * tgt + maint))
         return max(0.0, min(r, 0.95))
@@ -3652,6 +3780,11 @@ class PairController:
             # as worth nothing and the leg's free margin as 100%: the alert cleared for one reading and came back the
             # next, or named a whole account's equity as the amount to move ("$255", paper 3 Dec). The alert in force
             # stays as it is until the marks are back
+            return
+        if any(self.naked_usd(s) > self.tol(s) or self.hedge_busy(s) or self.tx_unsettled(s) for s in self.markets):
+            # 13 Dec audit 5, sim-1: a fill whose hedge has not landed yet (half a second) makes the legs' sizes, and
+            # so their free margins, differ: that is legging, not collateral drift, and it asked the owner to move
+            # money. The alert stays as it is; the next reading with the legs matched decides
             return
         legs = {}
         for leg in (self.tx, self.hl):
@@ -3913,7 +4046,11 @@ class PairController:
         for at, name, usd in self._paper_transit:
             parts.append(f"PAPER ${usd:.0f} on its way to {self.leg_label(self.tx if name == TX else self.hl)}, "
                          f"{max(at - self.clock(), 0.0) / 60:.0f} min left")
-        parts.append(f"halt {h[0] if h else 'no'}{' STOP' if self.stopped else ''}"
+        # 13 Dec audit 5, cstate-2: a leg's rate halt (kept across a restart until `resume`) is not the pair's halt:
+        # said after "halt no", so a pair that opens nothing on that leg does not read healthy (display only)
+        rate = "".join(f"; {l.name} RATE HALT ({l.risk.rate_halt}, `resume` clears it)" for l in (self.tx, self.hl)
+                       if l.risk.rate_halt) if not h else ""
+        parts.append(f"halt {h[0] if h else 'no'}{rate}{' STOP' if self.stopped else ''}"
                      f"{' EXIT' if self.exit_all else ''}{' FLATTEN' if self.urgent_flatten else ''}"
                      f"{' down:' + ','.join(l.name for l in (self.tx, self.hl) if l.down_since) if (self.tx.down_since or self.hl.down_since) else ''}")
         return " | ".join(parts)

@@ -657,7 +657,8 @@ async def test_the_first_read_goes_back_a_window_and_a_week_then_a_few_hours(app
 async def test_the_first_read_of_a_run_that_continues_covers_the_hours_it_was_down(app, clock):
     assert app._settled_depth(HOUR0) == 24 + 168 + 2
     app.ctl._funding_hour = HOUR0 // 3600 - 300                             # restored: down for 300 hours
-    assert app._settled_depth(HOUR0) == 302
+    # 13 Dec audit 5, gap-1: and the rule's window (24 h) before the first of them, which is counted over it
+    assert app._settled_depth(HOUR0) == 300 + 24 + 2
     app.ctl._funding_hour = HOUR0 // 3600 - 5000
     assert app._settled_depth(HOUR0) == 750                                 # one page of the history, at most
 

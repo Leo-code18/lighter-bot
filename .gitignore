@@ -20,3 +20,4 @@ data/cache/
 # research: raw caches stay local (500+ MB); result tables are tracked
 research/data/*
 !research/data/results/
+research/recordings/

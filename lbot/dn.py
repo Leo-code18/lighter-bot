@@ -7,7 +7,7 @@
     python -m lbot.dn run --mode testnet           test exchanges, test keys from .env
     python -m lbot.dn run --mode live --live       real money: refused unless config `live: true` AND
                                                    txflow.bot_permission_confirmed + permission_reference
-    python -m lbot.dn report logs/dn-paper         tables from the journals
+    python -m lbot.dn report [logs/dn-paper]       tables from the journals (no folder: --config's own)
     python -m lbot.dn selftest                     testnet only: Hyperliquid hedge open/close through the gate
 
 Long runs: start them through Explorer (dn-paper.lnk etc. from tools/make_dn_shortcuts.py), never from a
@@ -37,7 +37,8 @@ def main(argv=None) -> int:
     r.add_argument("--fresh", action="store_true",
                    help="paper.resume: start a new paper run even if a saved one could continue")
     rep = sub.add_parser("report")
-    rep.add_argument("folder", nargs="?", default="logs/dn-paper")
+    rep.add_argument("folder", nargs="?", default=None,
+                     help="journal folder (default: the one --config's run journals to, logs/<channel>)")
     # 12 Dec audit 2, journal-1: the report covers the folder's last run; --all is the old whole-folder view
     rep.add_argument("--all", action="store_true", help="add up every run in the folder, not only the last one")
     # 12 Dec audit 2, review E: an earlier run stays readable after a newer one started in the same folder
@@ -49,7 +50,18 @@ def main(argv=None) -> int:
 
     if a.cmd == "report":
         from .strategies.dn_report import report_cli
-        return report_cli(a.folder, all_runs=a.all, run=a.run)
+        folder = a.folder
+        if folder is None:
+            # 13 Dec audit 5, end-1: the journal of --config's channel. It read logs/dn-paper whatever --config said,
+            # so the documented `--config config.dn-lighter-hedge.yaml report` found nothing. An explicit folder wins
+            # and needs no config; a config that cannot be read falls back to the old default and says so
+            try:
+                c = dncfg.load_dn_config(a.config)
+                folder = str(Path(c["_root"]) / "logs" / dncfg.channel(c["mode"], c))
+            except Exception as e:  # noqa: BLE001 - the old default, said
+                folder = "logs/dn-paper"
+                print(f"config problem ({e}): reporting {folder} instead", file=sys.stderr)
+        return report_cli(folder, all_runs=a.all, run=a.run)
     try:
         cfg = dncfg.load_dn_config(a.config)
     except (core.ConfigError, EnvError) as e:

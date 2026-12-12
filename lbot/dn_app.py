@@ -744,8 +744,20 @@ class DnApp:
         newest = [max(c.settled.get((v, s)) or {0: 0}) for v in (TX, HEDGE) for s in self.cfg["markets"]]
         if not all(newest):
             auto = dncfg.boost_auto(self.cfg)
-            owed = 0 if c._funding_hour is None else boundary // 3600 - c._funding_hour   # a run that continues:
-            return min(750, max((auto[0] if auto else 0) + 168, owed) + 2)                # the hours it was down
+            w = auto[0] if auto else 0
+            owed = 0 if c._funding_hour is None else boundary // 3600 - c._funding_hour   # hours down (a resumed run)
+            # 13 Dec audit 5, gap-1: the hours it was down are run through the hourly rule from the oldest restored
+            # gap_hour on, each over the window_h hours that end with it, so the read reaches window_h before that
+            # hour (it stopped window_h short after about 172 h down, and the rule could come out the other way).
+            # Paper without paper.resume restores gap_hour but not the funding hour: gap_hour alone sets it then
+            back = max([owed] + [(boundary - h) // 3600 for h in c.gap_hour.values()])
+            want = max(w + 168, back + w) + 2
+            if want > 750 and not getattr(self, "_depth_cut_said", False):
+                self._depth_cut_said = True
+                log.warning("settled funding: the first read needs %d h (the saved hour is %d h back, window %d h) "
+                            "but Lighter returns at most 750: the hourly rule's first hours after the restart are "
+                            "counted on part of their window", want, back, w)
+            return min(750, want)
         return min(750, max(6, (boundary - min(newest)) // 3600 + 3))
 
     async def _settled_loop(self) -> None:
@@ -831,6 +843,19 @@ class DnApp:
                     t, h = self.ctl.tx.exchange.pos_units(s), self.ctl.hl.exchange.pos_units(s)
                     if t or h:
                         log.warning("shutdown: %s stays open: txflow %+.6f, hedge %+.6f (net %+.6f)", s, t, h, t + h)
+                # 13 Dec audit 5, end-2: the final ledger in the journal too, its P&L refreshed as the tick does. Only
+                # the tick wrote one, every 300 s, and every report reads the journal: a finished run's journal
+                # trailed its own ledger by up to 5 minutes. Its own try: a journal problem never skips save_state
+                try:
+                    c = self.ctl
+                    eq = c.trusted_equity()
+                    if eq is not None:
+                        if c.ledger.start_equity is None:
+                            c.ledger.start_equity = eq
+                        c.ledger.pnl_usd = eq - c.ledger.start_equity
+                    c.journal.write("ledger", **c.ledger.as_dict())
+                except Exception:  # noqa: BLE001
+                    log.exception("shutdown: the final ledger record")
                 from .strategies.dn_report import write_summary
                 write_summary(self)
             except Exception:  # noqa: BLE001
@@ -913,6 +938,9 @@ async def handle(app: DnApp, line: str) -> str:
         return (f"halted: {h[0] if h else 'no'}\npair day pnl: {pr.day_pnl(eq)} (limit -{pr.p['daily_loss_usd']})\n"
                 f"start equity: {pr.start_equity}  pair equity: {eq}\nloss_halt={pr.loss_halt} paused={pr.paused} "
                 f"stop_file={pr.stop_file()} cooldown_until={c.cooldown_until:.0f} delever={c.delever} collateral={c.collateral}\n"
+                # 13 Dec audit 5, cstate-2: a leg's rate halt is not the pair's (above), and it outlives a restart
+                f"rate halt txflow: {c.tx.risk.rate_halt or 'no'}  hedge: {c.hl.risk.rate_halt or 'no'} "
+                f"(`resume` clears it)\n"
                 f"vetoes txflow: {c.tx.risk.vetoes}\nvetoes hedge: {c.hl.risk.vetoes}")
     if cmd in ("kill", "pause"):
         pr.paused, pr.flatten = "killed from console", False
