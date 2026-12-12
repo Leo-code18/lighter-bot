@@ -783,6 +783,11 @@ class PairController:
         self._fill_mid: dict[str, tuple[float, float]] = {}   # sym -> (mid at the last primary fill, when)
         self._loss_seen: float | None = None             # pair loss past the limit since (dn.loss_confirm_s)
         self._loss_carry: tuple[float, float, float] | None = None   # (seen, old day's start, until): clock-5
+        # 13 Dec, O1: both are saved. A pending _loss_seen read back from the state file, (seen, its UTC day, that
+        # day's start equity), until the first trusted equity judges it; and whether _loss_carry was read back (it
+        # then waits for a trusted equity instead of expiring at `until` while the restarted feeds come up). _day
+        self._loss_restored: tuple[float, str, float] | None = None
+        self._carry_restored = False
         self._basis_wait: dict[tuple[str, int], float] = {}   # (sym, order sign) -> waiting for a timed basis since
         self.hedge_fail: dict[str, tuple[int, float]] = {}   # sym -> (venue refusals in a row, retry not before)
         self._trim_wait: dict[str, tuple[float, int, float]] = {}   # sym -> (position, tries, not before): ops-3
@@ -923,6 +928,7 @@ class PairController:
             self.why.update({k: str(v) for k, v in (d.get("why") or {}).items() if k in self.why})
             self._restored_down = {k: float(v) for k, v in (d.get("down_since") or {}).items()
                                    if v and self.clock() - float(v) < 2 * 3600}   # older: stale (audit-3 L2)
+            self._restore_loss(d)                        # 13 Dec, O1
             L = d.get("ledger") or {}
             if L.get("epoch") == self.ledger.epoch:         # same points epoch: keep counting (audit-2 N9)
                 for k, v in L.items():
@@ -950,6 +956,35 @@ class PairController:
             log.exception("dn state file unreadable: starting from the venues' positions, PAUSED")
             self.pair_risk.paused = "dn state file unreadable: check positions, then `resume`"
             self.load_error = True                       # paper.resume: dn_app starts a fresh run instead
+
+    def _restore_loss(self, d: dict) -> None:
+        """13 Dec, O1: the pending daily-loss check as saved: _loss_seen with its UTC day and that day's start
+        equity, and clock-5's _loss_carry. Their times are wall time (self.clock is time.time, as `now` in _day), so
+        they come back as they are. Neither halts on its own: _day judges them on the first trusted equity after the
+        restart. A file written before this has neither key; a value that cannot be read is dropped with a warning
+        and never makes the state file unreadable (that would pause the bot)."""
+        try:
+            c = d.get("loss_carry")
+            if c is not None:
+                if not isinstance(c, list) or len(c) != 3:
+                    raise ValueError(c)
+                seen, ref, until = (float(x) for x in c)
+                if not all(math.isfinite(x) for x in (seen, ref, until)):
+                    raise ValueError(c)
+                self._loss_carry, self._carry_restored = (seen, ref, until), True
+        except (TypeError, ValueError):
+            log.warning("the saved loss check carried over 00:00 UTC is unreadable: dropped")
+        try:
+            s = d.get("loss_seen")
+            if s is not None:
+                if not isinstance(s, list) or len(s) != 3 or not isinstance(s[1], str):
+                    raise ValueError(s)
+                seen, ref = float(s[0]), float(s[2])
+                if not (math.isfinite(seen) and math.isfinite(ref)):
+                    raise ValueError(s)
+                self._loss_restored = (seen, s[1], ref)
+        except (TypeError, ValueError):
+            log.warning("the saved pending loss check is unreadable: dropped")
 
     def _archive_saved(self, L: dict) -> None:
         """12 Dec audit 2, clock-2: a saved ledger of a week that has ended since (a restart over Monday 00:00 UTC)
@@ -1051,6 +1086,15 @@ class PairController:
                      "act_last": self._act_last, "why": self.why,
                      "below_since": self._below_since, "shortfall": self._shortfall,
                      "turned": dict(self.planner.turned),                # 12 Dec audit, gaprule-2
+                     # 13 Dec, O1: the pending loss check (one read back and not judged yet is kept as it came).
+                     # Under the day's loss halt _loss_seen stays set (the loss is still there) but is no longer
+                     # pending: the halt was taken. Saved, a restart over 00:00 UTC would take it a second time
+                     # (review of O1), where a process left running starts the new day trading
+                     "loss_seen": ([self._loss_seen, self.pair_risk.day_key, self.pair_risk.start_equity]
+                                   if self._loss_seen is not None and self.pair_risk.day_key is not None
+                                   and not self.pair_risk.loss_halt
+                                   else list(self._loss_restored) if self._loss_restored is not None else None),
+                     "loss_carry": list(self._loss_carry) if self._loss_carry is not None else None,
                      "ledger": self.ledger.as_dict()}
             if self.gap_auto is not None:
                 state["boost"] = {"dirs": dict(self.planner.boost), "hour": self.gap_hour, "lead": self.gap_lead,
@@ -1950,6 +1994,22 @@ class PairController:
         self._sync_halts()
         eq = trusted = self.trusted_equity()
         pr = self.pair_risk
+        pending = (self._loss_seen, self._loss_carry)
+        if self._loss_restored is not None and trusted is not None:
+            # 13 Dec, O1: a loss check that waited at the restart, judged on the first trusted equity. The same UTC
+            # day needs nothing more: the first trusted equity of a process is judged at once by tick_day below,
+            # against the day's start it loads then (the halt comes no later than seen + loss_confirm_s; still past
+            # the limit or not, as now). A day that has ended since: the old day's loss is judged as clock-5 judges
+            # one still waiting at 00:00 UTC, against that day's start (the new day starts at the equity now, which
+            # forgot it). Still past the old limit on this equity: the halt at seen + loss_confirm_s, or at once
+            # when that is over; recovered: dropped. Its `until` is the end of seen's UTC day + loss_confirm_s, as
+            # clock-5 sets it in a process left running (its first tick after 00:00 UTC + loss_confirm_s): seen +
+            # loss_confirm_s was earlier, and one tick without a trusted equity in between dropped the halt (review)
+            seen, day, ref = self._loss_restored
+            self._loss_restored = None
+            if day != pr.utc_day() and self._loss_carry is None:
+                self._loss_carry = (seen, ref, (seen // 86400 + 1) * 86400 + float(self.d["loss_confirm_s"]))
+                self._carry_restored = True
         if self._loss_seen is not None and not pr.loss_halt and pr.start_equity is not None and \
                 pr.day_key is not None and pr.day_key != pr.utc_day():
             # 12 Dec audit 2, clock-5: UTC midnight came while a loss past the limit waited for loss_confirm_s.
@@ -1966,6 +2026,8 @@ class PairController:
         pr.tick_day(eq)
         if self._loss_carry is not None:
             self._carried_loss(now, trusted)
+        if (self._loss_seen, self._loss_carry) != pending:
+            self.save_state()                            # O1: a restart inside the wait must not forget it
         self._sync_halts()
         if self.pair_risk.loss_halt and not self._was_loss_halted:
             # the day is over for this bot: after the flatten it stays flat until a human says `resume` (audit L4)
@@ -1982,6 +2044,8 @@ class PairController:
         No trusted equity until loss_confirm_s after midnight: dropped, as the same-day wait drops it."""
         seen, ref, until = self._loss_carry
         limit = float(self.pair_risk.p["daily_loss_usd"])
+        if eq is not None:
+            self._carry_restored = False                 # O1: judged on a trusted equity from here on, as any carry
         if eq is not None and eq - ref > -limit:
             self._loss_carry = None
         elif eq is not None and now - seen >= float(self.d["loss_confirm_s"]):
@@ -2010,7 +2074,9 @@ class PairController:
             if not self.exit_all or flat or newly:
                 self.exit_all = True
                 self.save_state()
-        elif now > until:
+        elif now > until and not self._carry_restored:
+            # 13 Dec, O1: one read back at a restart waits for the first trusted equity instead (the feeds of the new
+            # process take up to a few minutes, longer than the wait); never a halt on its own
             self._loss_carry = None
 
     def _guards(self, now: float) -> None:
@@ -2090,15 +2156,25 @@ class PairController:
         the halted branch did not). The off-grid part is trimmed with a reduce-only IOC, down to the floor the hedge
         matches, never below it, and never a new entry. Not under STOP (it sends nothing but cancels), not while our
         entry's cancel is still on its way, and not when the part is under the smallest order _unwind sends (it would
-        round that up and cut below the floor)."""
+        round that up and cut below the floor).
+
+        13 Dec, O4: nor under a rate halt (the primary's or the pair's: that halt is there to send nothing; the gate
+        lets a reduce-only IOC through it), nor while the primary venue is down or this market's primary book is
+        missing, stale or crossed (an order cannot be judged on it; _unwind's own venue check still counted a try
+        and the back-off grew to 30 s, so the trim came late once the venue was back). Such a wait counts no try:
+        the trim runs on the first tick after the rate halt or the outage ends, while the pause is still on."""
         h = self.tx.risk.halted()
         if h is not None and not h[1]:
             return                                       # STOP file: nothing but cancels
+        blocked = bool(self.tx.risk.rate_halt or self.pair_risk.rate_halt) or not self.venue_up(self.tx)
         now = self.clock()
         for s in self.markets:
             pos = self.tx.exchange.pos_units(s)
             if not pos or self.on_pair_grid(s, pos):
                 self._trim_wait.pop(s, None)             # flat or on the grid: nothing waits
+                continue
+            if blocked or {"book-not-ready", "book-stale", "book-crossed"} & set(self.book_problems(self.tx, s)):
+                self._trim_wait.pop(s, None)             # O4: no try made; the next one is not held back
                 continue
             if self.work[s] is not None or self.tx_unsettled(s):
                 continue

@@ -10,7 +10,8 @@ Start it ONLY through Explorer (double-click the .lnk that tools/make_shortcuts.
 processes its sessions started when it restarts. Plain Python on purpose: Defender audits scheduled
 tasks and -ExecutionPolicy Bypass shells on this laptop.
 
-It restarts the bot 30 s after a crash, kills and restarts a bot whose logs/bot.log has been quiet for
+It restarts the bot 30 s after a crash (after 3 crashes in a row within 2 minutes of their start: 60 s, 120 s,
+then every 300 s, until a run lasts 10 minutes), kills and restarts a bot whose logs/bot.log has been quiet for
 5 minutes (the bot logs a status line every 30 s), never starts a second bot (the bot's own named
 mutex), and stops when a STOP file exists, when the bot exits cleanly (exit 0: requested stop, or
 --hours reached), or when the bot reports a config/credential problem (exit 2).
@@ -33,6 +34,15 @@ QUIET_S = 300
 RESTART_S = 30
 TICK_S = 10
 CREATE_NO_WINDOW = 0x08000000
+# 13 Dec, O5: a bot that keeps exiting soon after its start (a venue that stays down: the start-up waits 40 s for the
+# order books, then exits 1) was restarted every 30 s for the rest of the run, each start adding log lines and
+# connections. After QUICK_IN_ROW exits in a row whose run lasted under QUICK_S, the waits grow by BACKOFF_S (the
+# last one is the cap); a run of RESET_S or more starts the count again. A run in between neither counts nor resets.
+QUICK_S = 120
+QUICK_IN_ROW = 3
+BACKOFF_S = (60, 120, 300)
+RESET_S = 600
+WAIT_STEP_S = 2              # a wait re-checks the STOP file and the run's end time this often
 
 
 def note(mode: str, msg: str) -> None:
@@ -83,6 +93,43 @@ def hours_args(hours: float | None, deadline: float | None, first: bool, now: fl
     return None if left <= 0 else ["--hours", f"{max(left, 0.0001):.4f}"]
 
 
+def quick_exits(count: int, ran_s: float) -> int:
+    """13 Dec, O5: the count of quick exits in a row after a run that lasted `ran_s` seconds."""
+    if ran_s < QUICK_S:
+        return count + 1
+    return 0 if ran_s >= RESET_S else count
+
+
+def restart_wait(count: int) -> float:
+    """13 Dec, O5: seconds to wait before the next start, after `count` quick exits in a row: RESTART_S until there
+    are QUICK_IN_ROW of them, then each step of BACKOFF_S, the last one for good."""
+    if count < QUICK_IN_ROW:
+        return float(RESTART_S)
+    return float(BACKOFF_S[min(count - QUICK_IN_ROW, len(BACKOFF_S) - 1)])
+
+
+def pause(secs: float, deadline: float | None, stop, sleep=None, clock=None) -> None:
+    """13 Dec, O5: wait `secs` in steps of at most WAIT_STEP_S, and return early when `stop()` (the STOP file) is
+    true or the run's end time has come; the caller's loop then acts on either, as after any wait. `sleep` and
+    `clock` default to this module's time functions at call time; run_dn passes its own (its tests replace them)."""
+    sleep, clock = sleep or time.sleep, clock or time.time
+    end = clock() + secs
+    while not stop():
+        now = clock()
+        left = min(end, deadline) - now if deadline is not None else end - now
+        if left <= 0:
+            return
+        sleep(min(WAIT_STEP_S, left))
+
+
+def backoff_note(count: int, wait: float) -> str | None:
+    """13 Dec, O5: the supervisor log line for a back-off step, None while the wait is the plain RESTART_S."""
+    if wait <= RESTART_S:
+        return None
+    return (f"{count} exits in a row within {QUICK_S} s of their start: waiting {wait:.0f} s before the next start "
+            f"(back-off; a run of {RESET_S} s or more resets it to {RESTART_S} s)")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["paper", "testnet", "live"], required=True)
@@ -108,7 +155,7 @@ def main() -> int:
     if mode == "live":
         cmd.append("--live")
     deadline = time.time() + a.hours * 3600 if a.hours else None
-    first = True
+    first, quick = True, 0
     while True:
         if (ROOT / "STOP").exists():
             note(mode, "STOP file present; not starting the bot")
@@ -124,6 +171,7 @@ def main() -> int:
         run, first = cmd + hrs, False
         with open(ROOT / "logs" / f"console-{channel}-out.txt", "ab") as out, \
                 open(ROOT / "logs" / f"console-{channel}-err.txt", "ab") as err:
+            t0 = time.time()
             p = subprocess.Popen(run, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                  creationflags=CREATE_NO_WINDOW)
             note(mode, f"bot started, pid {p.pid}: {' '.join(run[1:])}")
@@ -135,7 +183,11 @@ def main() -> int:
         if code == 2:
             note(mode, "bot reports a config/key problem (exit 2); supervisor exits")
             return 0
-        time.sleep(RESTART_S)
+        quick = quick_exits(quick, time.time() - t0)                 # O5
+        wait = restart_wait(quick)
+        if backoff_note(quick, wait):
+            note(mode, backoff_note(quick, wait))
+        pause(wait, deadline, lambda: (ROOT / "STOP").exists())
 
 
 if __name__ == "__main__":

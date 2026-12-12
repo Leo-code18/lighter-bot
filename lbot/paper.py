@@ -54,6 +54,20 @@ SKEW_WARMUP_S = 60.0
 # warm-up that follows it, and expires this long after it was last learnt. Not saved: after a restart it is rebuilt
 # from the trades, and until then the bare check applies, as before.
 SKEW_KEEP_S = 3600.0
+# 13 Dec, O3: two messages of one connection that reach the venue at the same instant are handled in the order they
+# were sent, and an order is always sent before its cancel or Modify: a tie goes to the order. Arrival times closer
+# than this are a tie (a cancel sent 0.1 s after its order with 0.1 s less latency lands at the same time, give or
+# take the float rounding of a clock near 1.8e9 s).
+SAME_INSTANT_S = 1e-6
+
+
+def _synced(bk) -> bool:
+    """13 Dec, O2: the venue's book is known: a snapshot came and no resync is under way (a reset or a nonce gap sets
+    the nonce to None). Unlike Book.ready it holds with one side empty: an order's queue is then the size at its price
+    on its own side (0 when that side is empty: the only order there), and with the other side empty a post-only
+    order has nothing to cross. The venue rests such an order; paper used to leave it unmeasured until both sides
+    were back, taking no trade."""
+    return bk.nonce is not None
 
 
 def _venue_s(ts: int) -> float:
@@ -116,6 +130,7 @@ class PaperExchange(Exchange):
         # 12 Dec audit 3, papersim-5: orders that reached the venue while their book was not ready (a data-socket
         # reconnect resets every book). Their queue and the post-only check wait for the first ready book; until then
         # they take no trade (as if the queue ahead were endless), so they never jump to the front of the level.
+        # 13 Dec, O2: "ready" is _synced (a snapshot and no resync); a book with one side empty no longer holds them.
         self._unmeasured: set[int] = set()
         # 12 Dec audit 3, review F (papersim-6): cid -> when the order last opened on the venue (_activate; a Modify
         # that re-queues opens it again). A trade the paper-3 check skips uses up only the cuts recorded before then,
@@ -158,7 +173,7 @@ class PaperExchange(Exchange):
                     reduce_only=op.reduce_only, tag=op.tag, tif=op.tif,
                     active_at=now + (self.lat_taker if op.tif == "ioc" else self.lat_place))
                 bk = self.feed.books.get(op.symbol)
-                if op.tif != "ioc" and bk is not None and bk.ready:   # 12 Dec audit 2, paper2-1: see on_book
+                if op.tif != "ioc" and bk is not None and _synced(bk):   # 12 Dec audit 2, paper2-1: see on_book
                     self._seen[op.cid] = bk.size_at(op.price, op.is_ask)
                 rep.results.append(OpResult(True, "accepted"))
             elif isinstance(op, Modify):
@@ -169,7 +184,7 @@ class PaperExchange(Exchange):
                     continue
                 self._pending_mod[op.cid] = (op.price, op.size, now + max(self.lat_place, self.lat_cancel))
                 bk = self.feed.books.get(o.symbol)
-                if o.tif != "ioc" and bk is not None and bk.ready:   # review E: paper2-1 for a re-queue, see on_book
+                if o.tif != "ioc" and bk is not None and _synced(bk):   # review E: paper2-1 for a re-queue, see on_book
                     prev = self._seen_mod.get(op.cid)
                     since = prev[2] if prev is not None and abs(prev[0] - op.price) <= 1e-12 else now
                     self._seen_mod[op.cid] = (op.price, bk.size_at(op.price, o.is_ask), since)
@@ -274,8 +289,8 @@ class PaperExchange(Exchange):
         return self.specs[o.symbol].floor_sz(room) or room
 
     def _crosses(self, o: LiveOrder, bk) -> bool:
-        """A post-only order that would cross the (ready) book is refused, as on the exchange: counted, reported,
-        removed. True when it was refused."""
+        """A post-only order that would cross the (synced) book is refused, as on the exchange: counted, reported,
+        removed. True when it was refused. An empty other side has nothing to cross (O2)."""
         ba, bb = bk.best_ask, bk.best_bid
         if (not o.is_ask and ba is not None and o.price >= ba) or (o.is_ask and bb is not None and o.price <= bb):
             self.post_only_rejects += 1
@@ -289,11 +304,12 @@ class PaperExchange(Exchange):
     def _measure(self, sym: str) -> None:
         """12 Dec audit 3, papersim-5: orders that arrived while the book of `sym` was not ready get the post-only
         check and their queue from the first ready book. Stricter than the venue, never looser: the level may have
-        shrunk during the gap, and a crossing book refuses an order the venue may have taken."""
+        shrunk during the gap, and a crossing book refuses an order the venue may have taken. 13 Dec, O2: "ready" here
+        is _synced: the first snapshot measures it even with one side empty."""
         if not self._unmeasured:
             return
         bk = self.feed.books[sym]
-        if not bk.ready:
+        if not _synced(bk):
             return
         for cid in list(self._unmeasured):
             o = self.orders.get(cid)
@@ -323,6 +339,15 @@ class PaperExchange(Exchange):
         for cid in list(self.orders):
             o = self.orders[cid]
             pm = self._pending_mod.get(cid)
+            if (pm and now >= pm[2] and o.status == "pending" and o.tif != "ioc"
+                    and o.active_at <= pm[2] + SAME_INSTANT_S):
+                # 13 Dec, O3: the order reached the venue no later than its Modify (sent after it), so the venue checks
+                # it first: a post-only order that would cross is refused there, and the Modify then finds nothing.
+                # Paper used to move it first and rest it at the new price. Its queue is still measured when the
+                # Modify re-queues it just below.
+                bk = self.feed.books[o.symbol]
+                if _synced(bk) and self._crosses(o, bk):    # papersim-4: _crosses also drops the Modify
+                    continue
             if pm and now >= pm[2] and o.status != "cancelling":
                 del self._pending_mod[cid]
                 seen_mod = self._seen_mod.pop(cid, None)
@@ -358,17 +383,20 @@ class PaperExchange(Exchange):
             if o.status == "pending" and now >= o.active_at:
                 self._activate(o, now)
             elif (cid in self._unopened and now >= o.active_at
-                  and (o.cancel_at is None or o.active_at < o.cancel_at)):
-                # review E: cancelled on its way, but it reached the venue before the cancel did: it rests until then
+                  and (o.cancel_at is None or o.active_at <= o.cancel_at + SAME_INSTANT_S)):
+                # review E: cancelled on its way, but it reached the venue before the cancel did: it rests until then.
+                # 13 Dec, O3: at the same instant too, as the order was sent first (SAME_INSTANT_S)
                 self._unopened.discard(cid)
                 self._activate(o, now)
                 if cid not in self.orders:         # refused as post-only
                     continue
             elif (o.tif == "ioc" and o.status == "cancelling" and now >= o.active_at
-                  and (o.cancel_at is None or o.active_at < o.cancel_at)):
+                  and (o.cancel_at is None or o.active_at <= o.cancel_at + SAME_INSTANT_S)):
                 # 12 Dec audit 3, papersim-2/papersim-3: an IOC cancelled on its way that reached the venue before
                 # its cancel executes there as an IOC (Lighter runs an account's transactions in nonce order, so a
                 # later cancel cannot stop it). It never rests: on_trades skips IOCs. _activate_ioc removes it.
+                # 13 Dec, O3: so does one that lands at the same instant as its cancel (the hedge leg's equal
+                # latencies): the IOC was sent first, and the cancel then finds nothing.
                 self._activate(o, now)
                 continue
             if o.status == "cancelling" and o.cancel_at is not None and now >= o.cancel_at:
@@ -424,7 +452,7 @@ class PaperExchange(Exchange):
         # time of this call, not active_at: a flight cut can be stamped after active_at while a due order waits for
         # advance(). (Removed again if it is refused just below: _forget.)
         self._rested_at[o.cid] = now
-        if bk.ready:
+        if _synced(bk):                            # 13 Dec, O2: one side may be empty (see _synced)
             if self._crosses(o, bk):               # papersim-4: removed with its pending Modify and cuts
                 return
             o.queue_ahead = bk.size_at(o.price, o.is_ask)
@@ -446,7 +474,7 @@ class PaperExchange(Exchange):
         self._measure(sym)                          # papersim-5: orders that arrived while this book resynced
         for o in self.orders.values():
             if (o.symbol == sym and (o.status == "pending" or o.cid in self._unopened) and o.tif != "ioc"
-                    and bk.ready):
+                    and _synced(bk)):                 # O2: tracked on a one-sided book too, as it opens on one
                 # 12 Dec audit 2, paper2-1/paper2-2: the order is on its way (or due, but not yet opened: the strategy
                 # advances paper only on its tick, a submit or a trade batch). It will open on the level as the book
                 # shows it then, so a trade this update already shows must not shorten its queue again when its
@@ -467,7 +495,7 @@ class PaperExchange(Exchange):
         # a cut for the re-queued order, exactly as for a Place on its way (above)
         for cid, (mp, seen, since) in list(self._seen_mod.items()):
             o = self.orders.get(cid)
-            if o is None or o.symbol != sym or o.status == "cancelling" or not bk.ready:
+            if o is None or o.symbol != sym or o.status == "cancelling" or not _synced(bk):
                 continue
             lvl = bk.size_at(mp, o.is_ask)
             if lvl < seen:

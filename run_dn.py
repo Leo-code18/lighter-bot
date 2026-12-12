@@ -5,8 +5,9 @@
     pythonw.exe run_dn.py --mode live        (passes --live; the bot STILL refuses without `live: true` and
                                               TxFlow's written bot permission in the config)
 
-Same rules as run_bot.py, whose watchdog it reuses (restart 30 s after a crash, stop on a STOP file, on a clean
-exit 0, or on a config/key problem exit 2), with one change: a pair bot whose log has been quiet 2 minutes
+Same rules as run_bot.py, whose watchdog it reuses (restart 30 s after a crash, with its back-off when the bot keeps
+exiting within 2 minutes of its start; stop on a STOP file, on a clean exit 0, or on a config/key problem exit 2),
+with one change: a pair bot whose log has been quiet 2 minutes
 (it logs every 30 s) is killed and restarted after 5 s, because TxFlow orders have no expiry and a hung bot
 cannot hedge their fills. Every start cancels orphan orders on both venues before trading. Start it
 ONLY through Explorer (the dn-*.lnk shortcuts from tools/make_dn_shortcuts.py): the Claude app kills the
@@ -71,7 +72,7 @@ def main() -> int:
         cmd.append("--live")
     started = time.time()
     deadline = started + a.hours * 3600 if a.hours else None
-    first, fresh = True, bool(a.fresh)
+    first, fresh, quick = True, bool(a.fresh), 0
     while True:
         if (ROOT / "STOP").exists():
             run_bot.note(channel, "STOP file present; not starting the bot")
@@ -89,6 +90,7 @@ def main() -> int:
         run, first = cmd + hrs + (["--fresh"] if fresh else []), False
         with open(ROOT / "logs" / f"console-{channel}-out.txt", "ab") as out, \
                 open(ROOT / "logs" / f"console-{channel}-err.txt", "ab") as err:
+            t0 = time.time()
             p = subprocess.Popen(run, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                  creationflags=CREATE_NO_WINDOW)
             run_bot.note(channel, f"bot started, pid {p.pid}: {' '.join(run[1:])}")
@@ -101,7 +103,13 @@ def main() -> int:
         if code == 2:
             run_bot.note(channel, "bot reports a config/key problem (exit 2); supervisor exits")
             return 0
-        time.sleep(5 if code == "killed (quiet log)" else RESTART_S)   # a hung bot left orders unwatched
+        # 13 Dec, O5: a bot that keeps exiting soon after its start (a venue that stays down) is retried less and less
+        # often (run_bot.restart_wait); the wait still ends at once on a STOP file or at the run's end time
+        quick = run_bot.quick_exits(quick, time.time() - t0)
+        wait = 5 if code == "killed (quiet log)" else run_bot.restart_wait(quick)   # a hung bot left orders unwatched
+        if code != "killed (quiet log)" and run_bot.backoff_note(quick, wait):
+            run_bot.note(channel, run_bot.backoff_note(quick, wait))
+        run_bot.pause(wait, deadline, lambda: (ROOT / "STOP").exists(), sleep=time.sleep, clock=time.time)
 
 
 if __name__ == "__main__":
