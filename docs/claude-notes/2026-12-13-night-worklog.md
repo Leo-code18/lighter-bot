@@ -174,11 +174,58 @@ Robinhood chain; 28,720 raw messages; no reconnect, no rate limit. Files and scr
   error. The threshold T reads its default 3.0% for the first hour after this restart (the old state files held no
   price range; from now on a restart keeps it). Pushed at 03:21.
 
-## 6. Check of tonight's change and a fifth audit (started 03:23)
+## 6. Check of tonight's change and a fifth audit (03:23-04:05)
 
 Workflow `wf_ae26e153-5a5`, worktree `aud6` (branch `aud6-dec13`, at `c9979b1`), tests under `tests/audit_dec13b/`.
-Three reviewers of the merged change (saved state and restarts; the safety logic across the three commits; a
-mutation check: does each fix have a test that fails without it, in worktree `mut6`) and three new angles (the
-first Monday week roll on 14 Dec 08:00 local and the end of the runs on 18 Dec, rehearsed with copies of the real
-state; the whole controller replayed on the recorded real messages; the hourly direction rule against the funding
-history). Each finding is checked by a second reviewer.
+Three reviewers of the merged change and three new angles, each finding checked by a second reviewer. Nothing that
+loses money was found, but three gaps that tonight's own change had opened (the first three rows).
+
+| Id | Rated | What is wrong |
+|---|---|---|
+| csafe-3 | MED | Since a one-sided book no longer takes its venue down (jrnl-1), the urgent deleverage could cut the primary of a market whose hedge book has one side empty: the hedge cannot follow. Needs a leg under 0.6 x T (the runs: 34% against 3%) |
+| csafe-2 | LOW | The same root for exits: a primary exit could rest and fill while that market's hedge book is one-sided |
+| csafe-1 | LOW | The trim size (risk-1): a small market whose paper distance reads the capped 100% makes the trim about twice as deep as needed |
+| cstate-1 | LOW | A state save that fails after a fill is not tried again 2 s later (the next save is up to 60 s away) |
+| cstate-2 | LOW | A rate halt restored at a restart is not shown in the log, `ctl status` or `risk` (testnet/live only) |
+| cstate-3 | none | A null in `trimmed_at` or an infinite minute in `moves` would cost the saved run. The writer cannot produce either; hardened anyway |
+| gap-1 | LOW | After a stop of more than about 172 h the first settled-funding read is too short for the rule's 48 h window |
+| gap-2 | LOW | After a flatten and a resume within the min hold, the planner re-opens from flat the direction the hourly rule has left |
+| end-1 | LOW | `python -m lbot.dn --config <cfg> report` ignores `--config` and looks in `logs/dn-paper` |
+| end-2 | LOW | The shutdown at a run's end writes no final `ledger` record: a finished run's journal trails by up to 5 minutes |
+| sim-1 | LOW | A half-second legging moment (seen in a flatten on the recording) raises a "move money between the accounts" alert |
+| sim-2 | LOW | The basis average is not saved: every restart blocks entries for 300 s and then centres the band on a fresh average |
+
+**The mutation check** (100 one-hunk mutations of tonight's fixes, each run against the tests): no fault in the
+fixes; ten fixes had no test that fails without them (the joint trim size, the choice of maintenance in the joint
+distance, "a REST read the socket overtook never wins", the rate halt saved at once, the kill reaching the gates,
+`journal-down` as a hard blocker, two clock-step call sites, the judged loss carry, two details of the 52002 rule,
+the core paper exchange's funding offset). 14 pin tests written (`test_ctests_*.py`). The five tests changed
+tonight were adapted to intended changes, not weakened. Left unpinned and worth a test before live: a REST read
+that started before a fill gap aged must not settle it.
+
+**The first Monday week roll and the end of the runs**, rehearsed on copies of the real state files: clean. No
+money lost or counted twice across the roll at 08:00 local on 14 Dec, with and without a restart at 08:01; the old
+week's last hour goes into the old week. At the end (18 Dec, 06:38:22 / :30 / :47 local) each bot logs "requested
+run length reached", leaves its positions open and hedged, writes `summary.md` and the state, exits 0, and its
+supervisor exits; a later start does not resume the finished run.
+
+**The whole controller on the recorded real messages** (BTC, RH primary and Core hedge, about 45 replays with a
+kill and resume, a flatten, a direction change, crashes with restarts, a 10 s feed gap): no exception, no failed
+stage, the hedge equal to minus the primary after every episode, no order while paused, never above the planned
+size, the ledger equal to a recount, equity equal across every restart, at most 33 requests a minute on the primary
+and 7 on the hedge (budget 60). Measured on those real books: the full BTC entry ($712) took 127 s after the 300 s
+warm-up, in 5 maker fills with 36 reprices; hedges all filled at the first try; legging cost $0.017; five naked
+moments of 0.48 to 0.64 s, up to $200.
+
+**The hourly direction rule against history** (settled funding of 11 Jul to 11 Dec 2026, five markets): the
+controller, an independent 20-line version of the rule and `tools/dn_gap_backtest.py` agree hour by hour; the live
+runs' two turns (NVDA at 04:00 on 12 Dec, lead -8; GOOGL at 18:00 on 12 Dec, lead -7) are the rule's; the ledgers'
+boosted / wrong / no-gap hours equal a recount (BTC 15/8/20, SOL+XRP 28/14/44, stocks 7/32/45 at the time).
+Numbers for the reader, not advice: the rule turns 0.5 to 0.9 times a week per market; it holds the boosted side
+32 to 49% of all hours (hindsight: 43 to 58%; 42 to 57% of hours have no gap at all); a turn on the live paper
+runs cost about 2 bps of the position ($0.07 on $335) and took 3 to 12 minutes, hedged throughout.
+
+Noted, not changed: six wall-clock comparisons that the clock-step fix did not convert (all need a backward step of
+minutes); a held market with a one-sided book counts as zero in the leverage caps (needs the same market one-sided
+on both venues); the entry floor for a market not yet held uses the configured maintenance, the guard the venue's
+(live only); live Lighter keeps the old liquidation price when a message reports 0 (confirm before live).
