@@ -170,7 +170,15 @@ async def test_standard_limit_error_is_fatal(ex):
     ex.signer.script = [SendError(400, 52002, "You've reached the limit of Standard trading")]
     await ex.submit([place(1)])
     assert ex.fatal and "Standard" in ex.fatal
-    assert not ex.healthy()
+    # 13 Dec audit, live-1: the account is reduce-only, not down (a leg read as down is never hedged or unwound):
+    # healthy() stays True, an opening order is refused before it is signed, a reduce-only one still goes
+    ex._ws_connected, ex._rest_at = True, ex.clock()                 # account socket and REST current
+    assert ex.healthy()
+    n = len(ex.signer.batches)
+    rep = await ex.submit([place(2)])
+    assert rep.results[0].detail == "fatal-reduce-only" and len(ex.signer.batches) == n
+    rep = await ex.submit([A(Place("BTC", True, 79990.0, 0.001, 3, "ioc", True, "unwind"))])
+    assert rep.results[0].ok and len(ex.signer.batches) == n + 1
 
 
 @pytest.mark.asyncio

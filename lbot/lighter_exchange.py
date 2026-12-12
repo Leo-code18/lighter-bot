@@ -11,7 +11,7 @@ Safety properties (each is tested, see tests/test_lighter_exchange.py):
   * a rate-limit answer (HTTP 429/405, code 23000) is reported to the engine, which backs off and
     counts it toward the rate halt;
   * error 52002 (Standard trading limit reached) sets `fatal`, which halts quoting (reduce-only exits
-    stay possible);
+    stay possible: the account is reduce-only, not down);
   * the account WebSocket is the source of truth for fills and order state, a REST poll every
     `reconcile_s` cross-checks it (positions, equity, orphan orders).
 """
@@ -44,6 +44,10 @@ DEAD_STATUSES = {"filled", "canceled", "canceled-post-only", "canceled-reduce-on
                  "canceled-position-not-allowed", "canceled-margin-not-allowed", "canceled-too-much-slippage",
                  "canceled-not-enough-liquidity", "canceled-self-trade", "canceled-expired", "canceled-oco",
                  "canceled-child", "canceled-liquidation", "canceled-invalid-balance"}
+GAP_S = 3.0           # 13 Dec audit, live-2: a fill the orders channel reported waits this long for its trade
+POLL_RETRY_S = 7.0    # live-6: a failed REST poll is tried again this soon ...
+POLL_RETRIES = 3      # ... this many times in a row, then every reconcile_s again
+WS_QUIET_S = 5.0      # live-5: the account socket down and silent this long before a REST read: REST wins at once
 
 
 def _f(x, default=0.0) -> float:
@@ -103,6 +107,15 @@ class LighterExchange(Exchange):
         self.send_timeout_s = 10.0
         self._fills_since_poll: list[tuple[str, float, float]] = []   # (sym, signed qty, price)
         self._last_fill_ms = int(clock() * 1000)       # fills older than our start are history
+        # 13 Dec audit: what the two account channels and REST have each said, so their order does not matter
+        self._fills: dict[int, list] = {}              # live-2: our cid -> [sym, traded, venue filled, gap since]
+        self._pos_ver: dict[str, int] = {}             # race-1: +1 whenever the socket moves a position
+        self._mismatch_ver: dict[str, int] = {}
+        self._mismatch_since: dict[str, float] = {}
+        self._dropped: dict[int, float] = {}           # race-2: cid -> when the socket said the order ended
+        self._ws_rx_at = 0.0                           # live-5: the last account_all message
+        self._acct_read_at = 0.0                       # when the last REST account read started
+        self._sleep = asyncio.sleep                    # the poll loop's sleep (a test passes one on its own clock)
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self, background: bool = True) -> None:
@@ -180,7 +193,16 @@ class LighterExchange(Exchange):
         return abs(m - lp) / m * 100.0
 
     def healthy(self) -> bool:
-        return self._ws_connected and self.clock() - self._rest_at < 120 and self.fatal is None
+        # 13 Dec audit, live-1: `fatal` (52002) is not "down". The account may still reduce, and a leg read as down
+        # is never hedged or unwound (a naked hedge stayed open for good). _precheck refuses opening orders instead
+        return self._ws_connected and self.clock() - self._rest_at < 120
+
+    def unsettled(self, sym: str) -> bool:
+        """13 Dec audit, live-2: True while the orders channel has reported a fill of ours in `sym` (an order dead or
+        smaller) whose trade, and so its position, has not come on account_all yet: the controller must not hedge
+        against a position that is about to move (hedge_busy). Cleared by the trades, or once GAP_S has passed by a
+        REST account read started after that (the poll loop reads early then), never by a guess."""
+        return any(g[0] == sym and g[3] is not None for g in self._fills.values())
 
     # ------------------------------------------------------------------ nonce
     async def _fetch_nonce(self) -> int:
@@ -259,6 +281,7 @@ class LighterExchange(Exchange):
     async def submit(self, ops: list[Approved]) -> SubmitReport:
         self.require_approved(ops)
         rep = SubmitReport(requests_used=1)
+        fatal0 = self.fatal                  # live-1: `fatal` stays set; only a 52002 in THIS submit skips the rest
         results: dict[int, OpResult] = {}
         flat: list[tuple[int, Approved]] = []
         for i, a in enumerate(ops):
@@ -277,7 +300,7 @@ class LighterExchange(Exchange):
             res = await self._send_chunk([a for _, a in chunk], rep)
             for (i, _), r in zip(chunk, res):
                 results[i] = r
-            if rep.rate_limited or self.fatal:
+            if rep.rate_limited or (self.fatal and not fatal0):
                 for i, _ in flat[k + 12:]:
                     results[i] = OpResult(False, "skipped-after-error")
                 break
@@ -295,6 +318,12 @@ class LighterExchange(Exchange):
         h = self.halt_check() if self.halt_check else None
         if h is not None and not (isinstance(op, Place) and op.reduce_only and h[1]):
             return "halted-before-send"
+        if self.fatal:
+            # 13 Dec audit, live-1: after 52002 the account may only close or reduce. The leg stays up so reduce-only
+            # hedges and unwinds go out; anything that could open is refused here, never sent to be refused there
+            ro = op.reduce_only if isinstance(op, Place) else getattr(self.orders.get(op.cid), "reduce_only", False)
+            if not ro:
+                return "fatal-reduce-only"
         return None
 
     async def _send_chunk(self, chunk: list[Approved], rep: SubmitReport) -> list[OpResult]:
@@ -393,10 +422,12 @@ class LighterExchange(Exchange):
                     cid=op.cid, symbol=op.symbol, is_ask=op.is_ask, price=op.price, size=op.size,
                     orig_size=op.size, created=now, modified=now, status="pending",
                     reduce_only=op.reduce_only, tag=op.tag, tif=op.tif)
+                self._fills[op.cid] = [op.symbol, 0.0, 0.0, None]     # live-2: traded, venue filled, gap since
             elif isinstance(op, Modify):
                 o = self.orders.get(op.cid)
                 if o:
                     o._prev = (o.price, o.size)                       # type: ignore[attr-defined]
+                    o._prev_at = now                                  # type: ignore[attr-defined]
                     o.price, o.size, o.modified = op.price, op.size, now
             elif isinstance(op, Cancel):
                 o = self.orders.get(op.cid)
@@ -421,7 +452,9 @@ class LighterExchange(Exchange):
                 self.orders.pop(op.cid, None)
             elif isinstance(op, Modify):
                 o = self.orders.get(op.cid)
-                if o and hasattr(o, "_prev"):
+                # 13 Dec audit, race-3: an orders message since the modify was marked is the venue's own word on the
+                # (unmodified) order, fills taken off: keep it, do not put back the size from before the send
+                if o and hasattr(o, "_prev") and getattr(o, "ws_at", -1e18) < getattr(o, "_prev_at", 1e18):
                     o.price, o.size = o._prev                          # type: ignore[attr-defined]
             elif isinstance(op, Cancel):
                 # never back to `open`: the order stays `cancelling` and stuck_cancels() re-sends the
@@ -448,7 +481,10 @@ class LighterExchange(Exchange):
         accts = d.get("accounts") or []
         return accts[0] if accts else None
 
-    def _ingest_account(self, acct: dict) -> None:
+    def _ingest_account(self, acct: dict, t0: float | None = None, v0: dict | None = None,
+                        quiet: bool = False) -> None:
+        """A REST account read that started at t0, when the socket's position versions were v0 (reconcile; start()
+        passes neither). quiet: the account socket was down and silent since well before the read (live-5)."""
         eq = acct.get("total_asset_value")
         if eq is None:
             eq = acct.get("collateral")
@@ -456,6 +492,9 @@ class LighterExchange(Exchange):
         self._rest_at = self.clock()
         self._rest_pos, self._rest_mark = {}, {}
         self._fills_since_poll = []
+        # live-2: a fill gap past GAP_S when this read started is settled by it (unless the socket overtook it)
+        settle = {g[0] for g in self._fills.values() if g[3] is not None and t0 is not None and t0 >= g[3] + GAP_S}
+        moved = {s for s in self.specs if v0 is not None and self._pos_ver.get(s, 0) != v0.get(s, 0)}
         for p in acct.get("positions", []) or []:
             sym = self.by_id.get(int(p.get("market_id", -1)))
             if sym is None:
@@ -471,23 +510,49 @@ class LighterExchange(Exchange):
                 self.liq_price[sym] = lp
             else:
                 self.liq_price.pop(sym, None)
-            self._adopt_rest_position(sym, units)
+            self._adopt_rest_position(sym, units, sym in moved, quiet, sym in settle)
         for s in self.specs:
             if s not in self._rest_pos:
-                self._adopt_rest_position(s, 0.0)    # REST lists every market with a position
+                self._adopt_rest_position(s, 0.0, s in moved, quiet, s in settle)  # REST lists every held market
+        for cid, g in list(self._fills.items()):
+            if g[0] in settle and g[0] not in moved and g[3] is not None and t0 >= g[3] + GAP_S:
+                log.warning("order %s: its fill never came on the socket; the REST position settles it", cid)
+                g[1], g[3] = max(g[1], g[2]), None
+                if cid not in self.orders:
+                    del self._fills[cid]
 
-    def _adopt_rest_position(self, sym: str, units: float) -> None:
+    def _adopt_rest_position(self, sym: str, units: float, moved: bool = False, quiet: bool = False,
+                             settle: bool = False) -> None:
         """The WebSocket is faster than REST, so one disagreement can just be REST lagging a fill; a
-        second one in a row (a poll later) means our view is wrong and REST wins."""
+        second one in a row (a poll later) means our view is wrong and REST wins.
+        13 Dec audit, race-1: only while our position stood still. A disagreement where the socket moved the position
+        during this read (or since the last disagreeing read) is REST lagging a fill, not a lasting disagreement: it
+        restarts the count. A read the socket overtook never wins; any other wins after 3 x reconcile_s of
+        disagreement, so steady fills cannot keep a wrong position forever.
+        live-5: with the account socket down and silent since well before the read, REST is the only source and
+        wins at once; live-2: so does a read that settles a fill the socket never brought (`settle`)."""
+        now = self.clock()
         if abs(self.positions.get(sym, 0.0) - units) > self.specs[sym].step * 1.5:
-            self._mismatch[sym] = self._mismatch.get(sym, 0) + 1
-            log.warning("position mismatch %s: ws %.6f vs rest %.6f (%d)", sym, self.positions.get(sym, 0.0),
-                        units, self._mismatch[sym])
-            if self._mismatch[sym] >= 2 or not self._first_snapshot.is_set():
+            ver = self._pos_ver.get(sym, 0)
+            if moved:
+                self._mismatch[sym] = 0
+            elif self._mismatch_ver.get(sym) != ver:
+                self._mismatch[sym] = 1                  # the socket moved since the last disagreement: a new one
+            else:
+                self._mismatch[sym] = self._mismatch.get(sym, 0) + 1
+            self._mismatch_ver[sym] = ver
+            since = self._mismatch_since.setdefault(sym, now)
+            log.warning("position mismatch %s: ws %.6f vs rest %.6f (%d%s)", sym, self.positions.get(sym, 0.0),
+                        units, self._mismatch[sym], ", the socket moved during the read" if moved else "")
+            every = float(self.cfg["limits"]["reconcile_s"])
+            if not self._first_snapshot.is_set() or (not moved and (
+                    self._mismatch[sym] >= 2 or quiet or settle or now - since >= 3 * every)):
                 self.positions[sym] = units
                 self._mismatch[sym] = 0
+                self._mismatch_since.pop(sym, None)
         else:
             self._mismatch[sym] = 0
+            self._mismatch_since.pop(sym, None)
 
     async def _active_orders_rest(self) -> list[dict]:
         tok = self.signer.auth_token(600)
@@ -540,35 +605,71 @@ class LighterExchange(Exchange):
                 log.warning("leverage not set: no request budget")
                 return
             try:
-                await asyncio.wait_for(self.signer.send(sigs), self.send_timeout_s)
-                self._nonce += len(sigs)
-                log.info("leverage set to %.1fx on %s", want, list(self.specs))
+                resp = await asyncio.wait_for(self.signer.send(sigs), self.send_timeout_s)
             except Exception as e:  # noqa: BLE001 - not fatal; re-read the nonce
                 self._nonce_dirty = True
                 log.warning("leverage update refused or unknown: %s", e)
+                return
+            if resp.get("code") != 200:
+                # 13 Dec audit, live-8: an answer that is not 200 is a refusal, as _send_locked reads it: nothing
+                # executed, so the nonces are not counted (re-read before the next send) and nothing was set
+                self._nonce_dirty = True
+                log.warning("leverage update refused: code %s %s", resp.get("code"), resp.get("message"))
+                return
+            self._nonce += len(sigs)
+            log.info("leverage set to %.1fx on %s", want, list(self.specs))
+
+    def _gap_read_due(self, now: float) -> bool:
+        """live-2: a fill gap older than GAP_S needs a REST read started after that (again POLL_RETRY_S later if the
+        socket overtook that read)."""
+        return any(g[3] is not None and now - g[3] >= GAP_S and (self._acct_read_at < g[3] + GAP_S or
+                                                                  now - self._acct_read_at >= POLL_RETRY_S)
+                   for g in self._fills.values())
 
     async def _poll_loop(self) -> None:
+        """A REST reconcile every limits.reconcile_s. 13 Dec audit, live-6: a failed one is tried again POLL_RETRY_S
+        later (POLL_RETRIES times in a row), not a whole reconcile_s later: one REST timeout no longer ages the
+        account data past healthy()'s 120 s while the socket is live. Reads that keep failing still mark the venue
+        down 120 s after the last good one, as before. live-2: a fill gap past GAP_S gets its read early."""
         every = float(self.cfg["limits"]["reconcile_s"])
+        fails, last = 0, self.clock()
         while not self._stop:
-            await asyncio.sleep(every)
+            await self._sleep(1.0)
+            now = self.clock()
+            if now - last < (POLL_RETRY_S if 0 < fails <= POLL_RETRIES else every) and not self._gap_read_due(now):
+                continue
             try:
                 await self.reconcile()
+                fails = 0
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001
-                log.warning("reconcile failed: %r", e)
+                fails += 1
+                log.warning("reconcile failed (%d in a row): %r", fails, e)
+            last = self.clock()
 
     async def reconcile(self) -> None:
         """REST cross-check: equity, positions, liquidation prices, and orphan / ghost orders."""
+        t0, v0 = self.clock(), dict(self._pos_ver)
+        quiet = not self._ws_connected and t0 - self._ws_rx_at >= WS_QUIET_S       # live-5
+        self._acct_read_at = t0
         acct = await self._get_account()
         if acct:
-            self._ingest_account(acct)
+            self._ingest_account(acct, t0, v0, quiet and not self._ws_connected and self._ws_rx_at < t0)
+        t1, known = self.clock(), set(self.orders)
         act = await self._active_orders_rest()
         on_ex = {int(o.get("client_order_index", 0) or 0) or int(o.get("order_index", 0) or 0): o for o in act}
         now = self.clock()
+        every = float(self.cfg["limits"]["reconcile_s"])
         for cid, o in on_ex.items():                     # the venue's price/size wins for settled orders
             lo = self.orders.get(cid)
-            if lo is not None and lo.status in ("open", "pending") and now - lo.modified > 5:
+            # 13 Dec audit, race-3: not over what the socket said about this order (an orders message or a trade)
+            # while this list was on its way: REST's figure is the older one then
+            if lo is not None and lo.status in ("open", "pending") and now - lo.modified > 5 \
+                    and max(getattr(lo, "ws_at", -1e18), getattr(lo, "fill_at", -1e18)) < t1:
+                # 13 Dec review, live-3: REST's remaining may already have a fill whose trade has not come: count it as
+                # the venue's (live-2's gap), so the trade does not take it off the order a second time and drop it
+                self._orders_fill(cid, o, lo)
                 lo.price = _f(o.get("price"), lo.price)
                 lo.size = _f(o.get("remaining_base_amount"), lo.size)
                 lo.alt = None
@@ -578,11 +679,19 @@ class LighterExchange(Exchange):
                 self.orders.pop(cid, None)
             elif cid not in on_ex and lo.status == "pending" and now - lo.created > 30:
                 self.orders.pop(cid, None)
-        orphans = [o for cid, o in on_ex.items() if cid not in self.orders]
-        for o in orphans:
+        for cid in [c for c, g in self._fills.items() if g[3] is None and c not in self.orders]:
+            del self._fills[cid]                         # live-2: records of orders gone with nothing open
+        for cid in [c for c, at in self._dropped.items() if now - at > 2 * every]:
+            del self._dropped[cid]
+        # 13 Dec audit, race-2: an order the socket ended while this list was on its way (known before the read), or
+        # shortly before it (REST lagging), is not an orphan: brought back, it blocked crossing orders as a ghost
+        orphans = [(cid, o) for cid, o in on_ex.items() if cid not in self.orders and cid not in known
+                   and now - self._dropped.get(cid, -1e18) >= every]
+        for cid, o in orphans:
             sym = self.by_id.get(int(o.get("market_index", -1)))
-            cid = int(o.get("client_order_index", 0) or 0)
-            if sym:
+            # 13 Dec audit, live-7: adopted and cancelled under the same index as on_ex (the client index, else the
+            # order index, as _clear_orphans does): by client index alone an order placed by hand was cancelled as 0
+            if sym and cid:
                 log.warning("orphan order %s on %s: cancelling", cid, sym)
                 self.orders[cid] = LiveOrder(cid, sym, bool(o.get("is_ask")), _f(o.get("price")),
                                              _f(o.get("remaining_base_amount")), _f(o.get("initial_base_amount")),
@@ -594,30 +703,59 @@ class LighterExchange(Exchange):
     def handle_account_msg(self, msg: dict) -> None:
         t = msg.get("type", "")
         if t in ("subscribed/account_all", "update/account_all"):
+            self._ws_rx_at = self.clock()
+            final: dict[str, float] = {}
             pos = msg.get("positions") or {}
             for mid, p in pos.items():
                 sym = self.by_id.get(int(p.get("market_id", mid)))
                 if sym is None:
                     continue
                 sign = int(p.get("sign", 1) or 1)
-                self.positions[sym] = _f(p.get("position")) * (1 if sign >= 0 else -1)
+                final[sym] = _f(p.get("position")) * (1 if sign >= 0 else -1)
                 lp = _f(p.get("liquidation_price"))
                 if lp > 0:
                     self.liq_price[sym] = lp
             first = t == "subscribed/account_all"
-            for mkt, tr in (msg.get("trades") or {}).items():
-                items = tr if isinstance(tr, list) else [tr]
-                for t_ in items:
-                    # a (re)subscribe snapshot is history, EXCEPT trades newer than the last fill we
-                    # processed: those happened while the socket was down and must still count
-                    ts = int(t_.get("timestamp", 0) or 0)
-                    self._ingest_trade(t_, history=first and ts <= self._last_fill_ms)
+            # a (re)subscribe snapshot is history, EXCEPT trades newer than the last fill we
+            # processed: those happened while the socket was down and must still count
+            trades = [(t_, first and int(t_.get("timestamp", 0) or 0) <= self._last_fill_ms)
+                      for tr in (msg.get("trades") or {}).values() for t_ in (tr if isinstance(tr, list) else [tr])]
+            # 13 Dec audit, live-4: the message's position is the one after ALL its trades. Start from the position
+            # before them and advance it trade by trade, so each fill's callback sees the position after that fill
+            # only, as paper delivers it (set at once, the first callback saw the whole hedge done and the controller
+            # dropped the piece the second trade's legging cost is booked against)
+            moves: dict[str, float] = {}
+            ids: set[int] = set()
+            for t_, hist in trades:
+                m = self._new_trade_units(t_, hist)
+                if m is not None and m[0] in final and int(t_.get("trade_id", 0)) not in ids:
+                    ids.add(int(t_.get("trade_id", 0)))
+                    moves[m[0]] = moves.get(m[0], 0.0) + m[1]
+            for sym, u in final.items():
+                if abs(u - self.positions.get(sym, 0.0)) > 1e-12:
+                    self._pos_ver[sym] = self._pos_ver.get(sym, 0) + 1     # race-1: the socket moved it
+                self.positions[sym] = u - moves.get(sym, 0.0)
+            for t_, hist in trades:
+                self._ingest_trade(t_, history=hist, advance=moves)
+            for sym, u in final.items():
+                self.positions[sym] = u                  # exactly the venue's figure, whatever the sums did
             if first:
                 self._first_snapshot.set()
         elif t in ("subscribed/account_all_orders", "update/account_all_orders"):
             self._ingest_orders(msg.get("orders") or {}, snapshot=t.startswith("subscribed"))
 
-    def _ingest_trade(self, t: dict, history: bool) -> None:
+    def _new_trade_units(self, t: dict, history: bool) -> tuple[str, float] | None:
+        """(symbol, signed units) of a trade of ours that _ingest_trade would apply now, else None."""
+        if history or int(t.get("trade_id", 0)) in self._seen_trades:
+            return None
+        me = self.creds.account_index
+        ask, bid = int(t.get("ask_account_id", -1)), int(t.get("bid_account_id", -1))
+        sym = self.by_id.get(int(t.get("market_id", -1)))
+        if me not in (ask, bid) or sym is None:
+            return None
+        return sym, -_f(t.get("size")) if ask == me else _f(t.get("size"))
+
+    def _ingest_trade(self, t: dict, history: bool, advance: dict | None = None) -> None:
         tid = int(t.get("trade_id", 0))
         if tid in self._seen_trades:
             return
@@ -644,8 +782,65 @@ class LighterExchange(Exchange):
         self.book.apply(f)
         self._last_fill_ms = max(self._last_fill_ms, int(t.get("timestamp", 0) or 0))
         self._fills_since_poll.append((sym, -size if sold else size, price))
+        self._fill_seen(cid, size)
+        if advance is not None and sym in advance:         # live-4: the position after THIS trade, then its callback
+            self.positions[sym] = self.positions.get(sym, 0.0) + (-size if sold else size)
         if self.on_fill:
             self.on_fill(f)
+
+    def _fill_seen(self, cid: int, size: float) -> None:
+        """13 Dec audit, live-3: a trade of our order `cid` shrinks it now (gone at zero, as paper does), so the
+        controller never compares a hedge with a size the venue has already changed; only the part the orders channel
+        has not already taken off (live-2: that part closes its gap instead), so nothing is shrunk twice."""
+        g = self._fills.get(cid)
+        ahead = 0.0
+        if g is not None:
+            ahead = min(size, max(0.0, g[2] - g[1]))
+            g[1] += size
+            if g[3] is not None and g[2] - g[1] <= self.specs[g[0]].step / 2:
+                g[3] = None                              # the trades now cover what the orders channel reported
+        lo = self.orders.get(cid)
+        if lo is not None and size - ahead > 0:
+            lo.size = max(0.0, lo.size - (size - ahead))
+            lo.fill_at = self.clock()                    # type: ignore[attr-defined]  (race-3)
+            if hasattr(lo, "_prev"):                     # a modify in flight: its fallback size has filled too
+                lo._prev = (lo._prev[0], max(0.0, lo._prev[1] - (size - ahead)))    # type: ignore[attr-defined]
+            # 13 Dec review, live-3: never while a Modify has had no orders message since it was marked: the size is
+            # then the Modify's, not the venue's, and a refused Modify still rests the old order (_unmark puts it back)
+            if lo.size <= self.specs[lo.symbol].step / 2 \
+                    and getattr(lo, "ws_at", -1e18) >= getattr(lo, "_prev_at", -1e18):
+                self._drop(cid)
+        elif lo is None and g is not None and g[3] is None:
+            self._fills.pop(cid, None)
+
+    def _drop(self, cid: int) -> None:
+        """The socket says order `cid` has ended. race-2: remember when, so a REST list read before that does not
+        bring it back as an orphan; live-2: its fill record goes unless a gap is still open."""
+        self.orders.pop(cid, None)
+        self._dropped[cid] = self.clock()
+        g = self._fills.get(cid)
+        if g is not None and g[3] is None:
+            del self._fills[cid]
+
+    def _orders_fill(self, cid: int, o: dict, lo: LiveOrder | None) -> None:
+        """13 Dec audit, live-2: how much of our order `cid` the orders channel says has filled, against the trades
+        account_all has brought. More filled than traded opens a gap: unsettled() until the trades come. Lighter's
+        order carries filled_base_amount; without it, a remaining size below ours is the fill (our size already has
+        every trade we have taken off, see _fill_seen)."""
+        g = self._fills.get(cid)
+        if g is None:
+            return
+        if o.get("filled_base_amount") is not None:
+            g[2] = max(g[2], _f(o.get("filled_base_amount")))
+        elif lo is not None:                             # no remaining size given: no fill claimed
+            rem = 0.0 if o.get("status") == "filled" else _f(o.get("remaining_base_amount"), lo.size)
+            if lo.size - rem > 0:
+                g[2] = max(g[2], g[1]) + (lo.size - rem)
+        gap = g[2] - g[1] > self.specs[g[0]].step / 2
+        if gap and g[3] is None:
+            g[3] = self.clock()
+        elif not gap:
+            g[3] = None
 
     def _ingest_orders(self, orders: dict, snapshot: bool) -> None:
         if snapshot:
@@ -654,7 +849,10 @@ class LighterExchange(Exchange):
             now = self.clock()
             for cid, lo in list(self.orders.items()):          # the snapshot is the venue's whole truth
                 if cid not in listed and lo.status != "pending" and now - lo.modified > 15:
-                    self.orders.pop(cid, None)
+                    # live-2: gone while the socket was down, filled or not: its trades (the account snapshot) or
+                    # a REST read must say which before it is hedged against
+                    self._orders_fill(cid, {"status": "filled"}, lo)
+                    self._drop(cid)
         for mkt, lst in orders.items():
             for o in lst if isinstance(lst, list) else [lst]:
                 sym = self.by_id.get(int(o.get("market_index", mkt)))
@@ -662,12 +860,14 @@ class LighterExchange(Exchange):
                 if sym is None or not cid:
                     continue
                 st = o.get("status", "")
-                if st in DEAD_STATUSES:
-                    self.orders.pop(cid, None)
-                    continue
                 lo = self.orders.get(cid)
+                self._orders_fill(cid, o, lo)                  # live-2: a fill reported before its trade
+                if st in DEAD_STATUSES:
+                    self._drop(cid)
+                    continue
                 if lo is None:
                     continue
+                lo.ws_at = self.clock()                        # type: ignore[attr-defined]  (race-3)
                 lo.exch_id = int(o.get("order_index", 0) or 0) or lo.exch_id
                 rem = _f(o.get("remaining_base_amount"), lo.size)
                 if lo.status != "cancelling":

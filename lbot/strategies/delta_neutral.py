@@ -67,7 +67,7 @@ TX, HEDGE = "txflow", "hedge"
 # Entry blockers that also cancel a resting TxFlow order. The others (a fill being hedged, the basis drifting
 # out of its band) only stop NEW orders and modifies: cancelling on every partial fill would churn.
 HARD_BLOCKERS = {"txflow-down", "hedge-down", "legging-cooldown", "exiting", "hold-only", "funding-stale",
-                 "hedge-no-book",
+                 "hedge-no-book", "reduce-only",
                  "hedge-book", "hedge-spread", "hedge-leverage", "liq-headroom", "delever", "event-leverage",
                  "volguard"}
 # The hedge gate's vetoes that waiting does not cure: the hedge LEG has no room for this hedge (its inventory cap,
@@ -1376,6 +1376,8 @@ class PairController:
             out.append("txflow-down")
         if not self.venue_up(self.hl):
             out.append("hedge-down")
+        if getattr(self.tx.exchange, "fatal", None) or getattr(self.hl.exchange, "fatal", None):
+            out.append("reduce-only")          # 13 Dec audit, live-1: an account answered 52002 (it stays up)
         if self.clock() < self.cooldown_until:
             out.append("legging-cooldown")
         if self.exit_all or self.urgent_flatten or self.flattening or self._closing:
